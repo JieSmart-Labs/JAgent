@@ -1,0 +1,9 @@
+{
+  "name": "JAgent",
+  "identifier": "com.example.jagent",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": { "minimumSystemVersion": "13.0" },
+  "ios": { "minimumSystemVersion": "17.0" },
+  "android": { "minSdk": 26 }
+}
