@@ -1,0 +1,60 @@
+package app
+
+import (
+	"context"
+
+	"jagent/internal/mcp"
+	"jagent/internal/tool"
+)
+
+// MCP 的类型与客户端在 internal/mcp；这里保留短名与 app 编排。
+type (
+	McpManager      = mcp.Manager
+	McpState        = mcp.State
+	McpServerStatus = mcp.ServerStatus
+)
+
+// McpToolPrefix 是 MCP 工具名的固定前缀。
+const McpToolPrefix = tool.MCPPrefix
+
+const (
+	McpIdle         = mcp.StateIdle
+	McpConnecting   = mcp.StateConnecting
+	McpReady        = mcp.StateReady
+	McpFailed       = mcp.StateFailed
+	McpUnconfigured = mcp.StateUnconfigured
+)
+
+func NewMCPManager(workspace string, changed func()) *McpManager {
+	return mcp.NewManager(workspace, changed)
+}
+
+func mcpServerConfigured(cfg McpServerConfig) bool { return mcp.Configured(cfg) }
+
+func McpTransportLabel(transport string) string { return mcp.TransportLabel(transport) }
+
+func SplitMCPToolName(name string) (string, string, bool) { return mcp.SplitToolName(name) }
+
+// callMCPTool routes a prefixed call to its server.
+func (a *App) callMCPTool(ctx context.Context, call *ToolCall) ToolResult {
+	if a.Mcp == nil {
+		return ToolResult{Text: "MCP 客户端不可用。", IsError: true}
+	}
+	return a.Mcp.Call(ctx, call.Name, ToolArguments(call))
+}
+
+// McpStatuses is the settings page's view of the manager, safe before the
+// manager exists (as in a bare test app).
+func (a *App) McpStatuses() []McpServerStatus {
+	if a.Mcp == nil {
+		return nil
+	}
+	return a.Mcp.Statuses()
+}
+
+// ReloadMCP applies the configured servers to the manager.
+func (a *App) ReloadMCP() {
+	if a.Mcp != nil {
+		a.Mcp.Reload(a.McpServers)
+	}
+}

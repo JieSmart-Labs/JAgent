@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"jagent/internal/chat"
-	"time"
 )
 
 func openTestStore(t *testing.T) *Store {

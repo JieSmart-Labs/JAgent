@@ -19,9 +19,8 @@ import (
 
 	"jagent/internal/config"
 	"jagent/internal/logx"
-	"jagent/internal/tool"
-
 	"jagent/internal/textutil"
+	"jagent/internal/tool"
 	"jagent/internal/version"
 )
 

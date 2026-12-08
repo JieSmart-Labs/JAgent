@@ -1,0 +1,424 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"jagent/internal/chat"
+	"jagent/internal/logx"
+	"jagent/internal/ui/kit"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// 对话领域类型定义在 internal/chat；下面的别名让视图与 agent 继续使用短名。
+type (
+	ChatRole     = chat.Role
+	ChatStatus   = chat.Status
+	PartKind     = chat.PartKind
+	ToolStatus   = chat.ToolStatus
+	ToolCall     = chat.ToolCall
+	ChatPart     = chat.Part
+	ChatMessage  = chat.Message
+	Conversation = chat.Conversation
+)
+
+const (
+	ChatUser      = chat.RoleUser
+	ChatAssistant = chat.RoleAssistant
+	ChatLocal     = chat.RoleLocal
+
+	ChatStreaming = chat.StatusStreaming
+	ChatDone      = chat.StatusDone
+	ChatStopped   = chat.StatusStopped
+	ChatFailed    = chat.StatusFailed
+
+	PartText     = chat.PartText
+	PartThinking = chat.PartThinking
+	PartTool     = chat.PartTool
+	PartRaw      = chat.PartRaw
+
+	ToolPending  = chat.ToolPending
+	ToolAwaiting = chat.ToolAwaiting
+	ToolRunning  = chat.ToolRunning
+	ToolDone     = chat.ToolDone
+	ToolError    = chat.ToolError
+	ToolRejected = chat.ToolRejected
+)
+
+// newConversation 开始一条空会话。
+func NewConversation() *Conversation { return chat.NewConversation() }
+
+// EnsureMarkdownTheme 在每次外观切换时构建一次 Markdown 样式。不能每帧
+// 新建主题：视图会比较主题来决定何时重新排版代码块。
+func (a *App) EnsureMarkdownTheme(t *ui.Theme) {
+	if a.MdReady && a.MdDark == t.Dark {
+		return
+	}
+	theme := markdown.DefaultTheme(t)
+	theme.FontSize = kit.TextBody
+	a.Md.Theme = theme
+
+	// 工具卡的代码采用卡片的密度，并且换行：命令或输出沿页面纵向阅读，
+	// 而不是在卡片内横向滚动。
+	tool := markdown.DefaultTheme(t)
+	tool.FontSize = kit.TextSmall
+	a.MdTool.Theme = tool
+	a.MdTool.WrapCode = true
+
+	a.MdReady, a.MdDark = true, t.Dark
+}
+
+// startExchange 追加用户消息与助手占位消息、写入存储，并运行本轮：
+// 流式回复、执行工具、再次流式回复，直到模型完成。
+func (a *App) startExchange(text string, namedSkills []string) {
+	if a.Chat == nil {
+		a.Chat = NewConversation()
+	}
+	if a.Chat.Workspace == "" {
+		a.Chat.Workspace = a.WorkspaceRoot
+	}
+	a.cancelStream()
+	a.Busy, a.Stopping = true, false
+	a.StreamMsg = nil
+
+	if a.EditingKey != 0 {
+		a.TruncateForEdit(a.EditingKey)
+		a.EditingKey = 0
+	}
+	for _, m := range a.Chat.Messages {
+		if m.Role == ChatAssistant {
+			m.ThinkingOpen = false
+		}
+	}
+
+	user := a.Chat.Add(ChatUser, text, ChatDone)
+	assistant := a.Chat.Add(ChatAssistant, "", ChatStreaming)
+	assistant.ThinkingOpen = true
+
+	a.ChatEpoch++
+	epoch := a.ChatEpoch
+	a.persistExchange(user, assistant)
+
+	turn, ok := a.newTurn(namedSkills)
+	if !ok {
+		logx.Eventf("chat", "send Conversation=%s: no provider configured", a.Chat.ID)
+		a.failAssistant(epoch, assistant, "没有可用的模型提供商。请在设置 → 模型里添加提供商和模型。")
+		return
+	}
+
+	history := a.RequestHistory(assistant)
+	logx.Noticef("chat", "send Conversation=%s provider=%s model=%s level=%d history=%d tools=%d text=%d bytes",
+		a.Chat.ID, DisplayProviderName(turn.provider), turn.model.ID, turn.level, len(history), len(turn.tools), len([]byte(text)))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	a.StreamCancel = cancel
+	a.StreamMsg = assistant
+
+	if a.Win == nil {
+		// 测试不创建窗口就构建视图：此时回合在当前线程运行，点击会在检查
+		// 帧之前完成。
+		a.runExchange(ctx, epoch, assistant, turn)
+		return
+	}
+	go a.runExchange(ctx, epoch, assistant, turn)
+}
+
+// endStream 收尾占位消息：标记完成、停止或出错，并保存回复到达的最后
+// 文本。
+func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
+	if epoch != a.ChatEpoch {
+		return
+	}
+	if a.StreamCancel != nil {
+		a.StreamCancel()
+		a.StreamCancel = nil
+	}
+	a.StreamMsg = nil
+	switch {
+	case err == nil:
+		if strings.TrimSpace(m.Text) == "" && strings.TrimSpace(m.Thinking) == "" && len(m.Parts) == 0 {
+			m.Status = ChatFailed
+			m.Error = "模型没有返回内容"
+		} else {
+			m.Status = ChatDone
+		}
+	case errors.Is(err, context.Canceled):
+		m.Status = ChatStopped
+	case errors.Is(err, context.DeadlineExceeded):
+		logx.Warnf("chat", "request timeout Conversation=%s", a.Chat.ID)
+		m.Status = ChatFailed
+		m.Error = "请求超时"
+	default:
+		m.Status = ChatFailed
+		m.Error = err.Error()
+	}
+	a.Busy, a.Stopping = false, false
+	// 停止可能落在调用中途；工具卡不能永远转圈。
+	if m.InterruptedTools() {
+		m.Aggregate()
+	}
+	logx.Noticef("chat", "reply Conversation=%s status=%s text=%d thinking=%d input=%d cache_read=%d cache_write=%d output=%d error=%q",
+		a.Chat.ID, m.Status, len(m.Text), len(m.Thinking),
+		m.Usage.InputTokens, m.Usage.CacheReadTokens, m.Usage.CacheWriteTokens, m.Usage.OutputTokens, m.Error)
+	a.persistMessage(m)
+}
+
+// failAssistant 结束一次从未到达提供商的回合。
+func (a *App) failAssistant(epoch int, m *ChatMessage, message string) {
+	if epoch != a.ChatEpoch {
+		return
+	}
+	m.Status = ChatFailed
+	m.Error = message
+	a.Busy, a.Stopping = false, false
+	a.StreamCancel = nil
+	a.StreamMsg = nil
+	logx.Warnf("chat", "reply Conversation=%s failed: %s", a.Chat.ID, message)
+	a.persistMessage(m)
+}
+
+// stop 取消正在运行的请求；取消结果返回时，流会以停止状态收尾。
+func (a *App) Stop() {
+	if !a.Busy || a.Stopping {
+		return
+	}
+	logx.Noticef("chat", "stop requested Conversation=%s", a.Chat.ID)
+	a.Stopping = true
+	if a.StreamCancel != nil {
+		a.StreamCancel()
+		return
+	}
+	a.Busy, a.Stopping = false, false
+}
+
+// cancelStream 取消请求但不改动 busy 状态，用于新建对话或退出。
+func (a *App) cancelStream() {
+	if a.StreamCancel != nil {
+		a.StreamCancel()
+		a.StreamCancel = nil
+	}
+}
+
+// settleStreamForReset 取消正在进行的回复并写入停止状态，让被留下的会话
+// 不再保留流式中的行。
+func (a *App) settleStreamForReset() {
+	a.cancelStream()
+	if a.StreamMsg != nil {
+		logx.Noticef("chat", "settle running reply Conversation=%s status=%s", a.Chat.ID, a.StreamMsg.Status)
+		if a.StreamMsg.Status == ChatStreaming {
+			a.StreamMsg.Status = ChatStopped
+			a.persistMessage(a.StreamMsg)
+		}
+		a.StreamMsg = nil
+	}
+}
+
+// onMain 在视图线程上运行 fn。
+func (a *App) onMain(fn func()) {
+	if a.Win == nil {
+		fn()
+		return
+	}
+	a.Win.Update(fn)
+}
+
+// onMainSync 在视图线程上运行 fn 并等待完成。goroutine 用它作为投递更新
+// 后的屏障，也用于在不与视图竞争的情况下读取应用状态。
+func (a *App) onMainSync(fn func()) {
+	if a.Win == nil {
+		fn()
+		return
+	}
+	mygo.RunOnMain(fn)
+}
+
+// requestHistory 是下一次请求携带的历史；过滤规则在 internal/chat。
+func (a *App) RequestHistory(last *ChatMessage) []ChatMessage {
+	if a.Chat != nil && strings.TrimSpace(a.Chat.Summary) != "" && a.Chat.SummaryAt > 0 {
+		logx.Verbosef("chat", "history uses summary at=%d bytes=%d", a.Chat.SummaryAt, len(a.Chat.Summary))
+	}
+	return chat.RequestHistory(a.Chat, last)
+}
+
+// beginEdit 把消息文本放回输入卡。再次发送会替换这条消息及其之后的
+// 所有内容。
+func (a *App) BeginEdit(m *ChatMessage) {
+	if a.Busy || a.Chat == nil || m.Role != ChatUser {
+		return
+	}
+	a.EditingKey = m.Key
+	a.Doc.SetText(richtext.NewText(m.Text))
+	n := len([]rune(m.Text))
+	a.Doc.SetSelection(n, n)
+	a.Completion = Completion{}
+	a.FocusComposer = true
+	logx.Noticef("chat", "edit Conversation=%s message=%d text=%d bytes", a.Chat.ID, m.Key, len([]byte(m.Text)))
+}
+
+// cancelEdit 取消编辑并清空载入的草稿。
+func (a *App) CancelEdit() {
+	if a.EditingKey == 0 {
+		return
+	}
+	a.EditingKey = 0
+	a.Doc.SetText(richtext.NewText(""))
+	a.Completion = Completion{}
+	a.FocusComposer = true
+}
+
+// truncateForEdit 删除被编辑的消息及其之后的内容，内存与数据库中已存储
+// 的部分都会移除。
+func (a *App) TruncateForEdit(key int) {
+	index := -1
+	for i, m := range a.Chat.Messages {
+		if m.Key == key {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return
+	}
+	from := a.Chat.Messages[index]
+	logx.Noticef("chat", "replace Conversation=%s from message=%d, removing %d messages",
+		a.Chat.ID, key, len(a.Chat.Messages)-index)
+	if a.ChatStore != nil && from.ID != 0 {
+		if err := a.ChatStore.DeleteFrom(a.Chat.ID, from.ID); err != nil {
+			a.setChatError(err)
+		}
+	}
+	// 跨越压缩点编辑会让摘要描述已不存在的文本；丢弃摘要，保留可见
+	// 对话。
+	if a.Chat.SummaryAt > 0 && from.ID != 0 && from.ID <= a.Chat.SummaryAt {
+		a.Chat.Summary, a.Chat.SummaryAt = "", 0
+		if a.ChatStore != nil {
+			if err := a.ChatStore.SaveSummary(a.Chat); err != nil {
+				a.setChatError(err)
+			}
+		}
+	}
+	a.Chat.Messages = a.Chat.Messages[:index]
+	a.ChatEpoch++
+}
+
+// persistExchange 一起写入用户回合与助手占位消息。
+func (a *App) persistExchange(user, assistant *ChatMessage) {
+	if a.ChatStore == nil {
+		return
+	}
+	if err := a.ChatStore.AppendExchange(a.Chat, user, assistant); err != nil {
+		a.setChatError(err)
+		return
+	}
+	a.clearChatError()
+	a.ProjectsDirty = true
+	logx.Infof("chat store", "appended Conversation=%s user=%d assistant=%d",
+		a.Chat.ID, user.ID, assistant.ID)
+}
+
+// persistMessage 写入消息最新的文本与状态。
+func (a *App) persistMessage(m *ChatMessage) {
+	if a.ChatStore == nil || a.Chat == nil || m.ID == 0 {
+		return
+	}
+	if err := a.ChatStore.UpdateMessage(a.Chat.ID, m); err != nil {
+		a.setChatError(err)
+		return
+	}
+	a.clearChatError()
+}
+
+// setChatError 让最新的数据库故障保持可见，只记录一次，而不是每个流式
+// token 都记录。
+func (a *App) setChatError(err error) {
+	if err == nil {
+		return
+	}
+	message := err.Error()
+	if a.ChatError == message {
+		return
+	}
+	a.ChatError = message
+	logx.Warnf("chat store", "%v", err)
+}
+
+// clearChatError 在写入恢复正常后移除提示条。
+func (a *App) clearChatError() {
+	if a.ChatError != "" {
+		logx.Noticef("chat store", "recovered")
+		a.ChatError = ""
+	}
+}
+
+// copyText 把消息放入剪贴板。
+func (a *App) CopyText(text string) {
+	if a.Clipboard != nil {
+		a.Clipboard(text)
+	}
+}
+
+// loadChat 打开数据库并恢复最后更新的对话。失败时应用退化为仅内存模式，
+// 由提示条说明。
+func (a *App) loadChat() {
+	store, err := OpenChatStore(ChatDatabaseFile())
+	if err != nil {
+		a.setChatError(err)
+		return
+	}
+	a.ChatStore = store
+	conv, err := store.LatestConversation()
+	if err != nil {
+		a.setChatError(err)
+		return
+	}
+	if conv != nil {
+		a.Chat = conv
+		// 会话所在的文件夹就是当前项目：工具、技能、MCP 根目录、文件树与
+		// 终端都从它出发工作。
+		if conv.Workspace != "" {
+			if !a.SetWorkspace(conv.Workspace, false) {
+				logx.Warnf("chat store", "workspace %s unavailable, keeping %s", logx.SafePath(conv.Workspace), logx.SafePath(a.WorkspaceRoot))
+				conv.Workspace = a.WorkspaceRoot
+			}
+		} else {
+			conv.Workspace = a.WorkspaceRoot
+		}
+		a.ChatError = ""
+		a.ProjectsDirty = true
+		logx.Noticef("chat store", "restored Conversation=%s workspace=%s messages=%d", conv.ID, logx.SafePath(conv.Workspace), len(conv.Messages))
+		return
+	}
+	if a.Chat != nil {
+		a.Chat.Workspace = a.WorkspaceRoot
+		a.Chat.ProjectID = a.projectIDForRoot(a.WorkspaceRoot)
+	}
+	a.ProjectsDirty = true
+	logx.Infof("chat store", "no saved Conversation")
+}
+
+// closeChat 取消流并关闭数据库。仍在进行的回复会以停止状态保存。
+func (a *App) closeChat() {
+	a.settleStreamForReset()
+	a.ChatEpoch++
+	if a.ChatStore != nil {
+		if err := a.ChatStore.Close(); err != nil {
+			logx.Warnf("chat store", "close: %v", err)
+		}
+		a.ChatStore = nil
+	}
+}
+
+// attachmentMessage 在没有文本可发送时，列出本次发送携带的文件名。文件
+// 本身尚未读取。
+func attachmentMessage(attachments []Attachment) string {
+	names := make([]string, len(attachments))
+	for i, att := range attachments {
+		names[i] = att.Name
+	}
+	return "（附件：" + strings.Join(names, "、") + "）"
+}

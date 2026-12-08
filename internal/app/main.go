@@ -1,0 +1,337 @@
+package app
+
+import (
+	"context"
+	"os"
+	"time"
+
+	"jagent/internal/ui/kit"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// 窗口按原设计 720×520 的 1.5 倍打开，侧栏是页面左侧的玻璃导轨。
+const (
+	WindowWidth     = 1080
+	WindowHeight    = 780
+	MinWindowWidth  = 840
+	MinWindowHeight = 630
+	// 默认尺寸：侧栏与文件栏的宽度、终端面板的高度。用户拖动它们之间的
+	// 玻璃带后由 app 中的字段接管，这些默认值留给双击复位。
+	DefaultSidebarWidth   = 232
+	DefaultExplorerWidth  = 272
+	DefaultTerminalHeight = 250
+	// 用户能把三块视图拖到的范围。
+	SidebarMinWidth   = 180
+	SidebarMaxWidth   = 360
+	ExplorerMinWidth  = 200
+	ExplorerMaxWidth  = 420
+	TerminalMinHeight = 140
+	// TerminalFirstMin 是终端打开时对话列至少保留的高度，PaneGap 是两列
+	// 之间的间隔。
+	TerminalFirstMin = 220
+	PaneGap          = 12
+	// ResizeBand 是视图之间玻璃带的拖动厚度：整条带都能按下去拖动，
+	// 两侧各探入一两个像素。
+	ResizeBand = float32(7)
+	// MinContentWidth 是聊天栏收窄的下限；再窄时右侧导轨让出空间，
+	// 好让输入卡的工具行仍然放得下。
+	MinContentWidth = 420
+	// ContentBottomInset 是内容列离窗口底部的距离。终端洞只离窗口边
+	// HoleEdge，因此终端面板的下沿比洞底高出一段。
+	ContentBottomInset = float32(20)
+	// HoleEdge 是玻璃上挖掉的洞离窗口边、以及洞与洞之间的玻璃带宽。
+	// 洞的左右边贴着侧栏与文件浏览区的边缘，不额外留间隙。洞的圆角与
+	// 窗口外框一致，避免窗角处两条弧度并排显得割裂。
+	HoleEdge   = float32(5)
+	HoleRadius = float32(12)
+)
+
+// app 是窗口展示的状态。
+type App struct {
+	Win      *mygo.Window
+	Doc      *richtext.Document
+	Composer ui.Handle
+	Now      time.Time
+
+	// 回复流式输出期间，busy 与 stopping 决定发送按钮的状态；stop 会取消
+	// 请求，stopping 一直保持到请求完全收尾。
+	Busy     bool
+	Stopping bool
+
+	// 页面展示的会话、它的滚动列表以及它所在的数据库；chatError 让存储
+	// 故障保持可见。
+	Chat      *Conversation
+	ChatList  ui.ListState
+	ChatStore *ChatStore
+	ChatError string
+	Md        markdown.Options
+	// mdTool 渲染工具调用的代码块：沿用对话的 Markdown 样式，使用卡片
+	// 更小的字号，长行换行而不横向滚动。
+	MdTool  markdown.Options
+	MdReady bool
+	MdDark  bool
+
+	// stream 是提供商请求函数，测试会替换它；streamCancel 结束请求，
+	// streamMsg 是请求填充的回复。chatEpoch 让被替换回合的流不再干扰
+	// 新回合。
+	Stream       StreamFunc
+	StreamCancel context.CancelFunc
+	StreamMsg    *ChatMessage
+	ChatEpoch    int
+
+	// editingKey 是草稿将要替换的用户消息；copiedKey 与 copiedAt 用于
+	// 短暂显示复制成功的确认。
+	EditingKey int
+	CopiedKey  int
+	CopiedAt   time.Time
+	Clipboard  func(string)
+
+	// planMode 会给发送按钮染上琥珀色，并显示计划模式徽标。
+	PlanMode bool
+
+	// 工具运行所在的工作区，以及提示词从中读取的内容：发现的技能与
+	// AGENTS.md。launchRoot 是应用的启动目录，也是未选择工作区时的
+	// 默认值。
+	WorkspaceRoot string
+	LaunchRoot    string
+	HomeDir       string
+	Skills        []Skill
+	Instructions  []InstructionFile
+
+	// 配置列出的 MCP 服务器，以及连接它们的管理器。
+	Mcp        *McpManager
+	McpServers []McpServerConfig
+
+	// MCP 设置页：当前打开的服务器、格式化/JSON 两个视图、传输方式、
+	// 参数草稿、环境变量与 Headers 的键值行、删除确认与 JSON 提示。
+	McpEditor     int
+	McpConfirm    bool
+	McpView       int
+	McpTransport  int
+	McpArgs       []string
+	McpArgInput   string
+	McpEnvRows    []McpPairRow
+	McpHeaderRows []McpPairRow
+	McpNextPairID int
+	McpJSONText   string
+	McpJSONNote   string
+	McpJSONBad    bool
+
+	// pendingApprovals 保存等待中的工具卡所用的应答通道，以消息、轮次
+	// 与流内索引为键。toolAlways 是本会话的始终允许列表；toolApprover
+	// 让测试代替界面作答。
+	PendingApprovals map[string]chan ApprovalChoice
+	ToolAlways       map[string]bool
+	ToolApprover     func(*ToolCall, ToolSpec) bool
+
+	// attachments 是下一条消息携带的文件。
+	Attachments  []Attachment
+	NextAttachID int
+
+	Permission int
+	Model      int
+	Level      int
+	// levelValue 是滑杆的值，最终会对齐到某个档位。
+	LevelValue float64
+	// cloudPhase 驱动强度滑杆的画布动画；effort 各字段是参考滑杆的视觉
+	// 值及其果冻回弹效果。
+	CloudPhase  float64
+	EffortValue float64
+	EffortPress float32
+	EffortBody  float32
+	EffortLean  float32
+	EffortBoost float32
+	// 档位间补间：起点、终点、开始时间以及是否正在运行。
+	EffortFrom     float64
+	EffortTarget   float64
+	EffortTweenAt  time.Time
+	EffortTweening bool
+	// effortPressed 与 effortDragged 用于区分点击轨道和拖动。
+	EffortPressed   bool
+	EffortDragged   bool
+	EffortPressFrom float64
+	LastLevelValue  float64
+	LastJellyAt     time.Time
+	LastFrame       time.Time
+
+	PlusOpen       bool
+	PermissionOpen bool
+	ModelOpen      bool
+	ContextOpen    bool
+	SettingsOpen   bool
+
+	// appearance 是选中的主题（浅色或深色）；settingsFile 是跨启动保存
+	// 偏好的文件。lastAppearance 与 themeFade 让场景在切换外观时交叉淡化。
+	Appearance     int
+	LastAppearance int
+	ThemeFadeFrom  int
+	ThemeFadeAt    time.Time
+	SettingsFile   string
+
+	// ~/.jagent/config.json 中的提供商配置：已加载的内容、保存位置，以及
+	// 设置对话框模型区当前所处的位置（列表、某个提供商、它拉取的模型清单或
+	// 其中某个模型）。
+	ConfigFile     string
+	ConfigError    string
+	Providers      []ProviderConfig
+	ConfigProvider int
+	ConfigModel    int
+	ConfigFetched  int
+	ConfigCatalog  []CatalogModel
+	ConfigProtocol string
+	ConfigReveal   bool
+	ConfigConfirm  bool
+
+	// 模型编辑器的草稿，其中的文本可能还无法解析。
+	ConfigContext string
+	ConfigOutput  string
+	ConfigEfforts string
+
+	// configNotes 按写入任务记录拉取或测试的结果；configRunning 防止同一
+	// 任务重复启动。
+	ConfigNotes   map[string]ProviderNote
+	ConfigRunning map[string]bool
+
+	// section 是当前选中的侧栏条目；settingsTab 是对话框展示的设置分区。
+	Section     int
+	SettingsTab int
+	// sidebarW 与 explorerW 是用户拖动玻璃带后侧栏、右侧文件栏的宽度。
+	// 它们只记录用户的意图，布局时仍会按窗口宽度收紧。
+	SidebarW  float32
+	ExplorerW float32
+	// sidebarCollapsed 隐藏侧栏，空出的空间交给页面。
+	SidebarCollapsed bool
+
+	// 右侧导轨浏览会话所在目录：哪些文件夹已展开以及各自列出的内容；
+	// 监听会在目录变化时让对应缓存作废。rightView 是导轨当前视图：
+	// 选择页、文件或终端，零值即展开后先看到的选择页。
+	ExplorerOpen        bool
+	RightView           int
+	ExplorerExpanded    map[string]bool
+	ExplorerDirs        map[string]ExplorerListing
+	ExplorerScroll      ui.ScrollState
+	ExplorerWatchCancel context.CancelFunc
+
+	// 终端在会话所在目录中运行：首次显示时启动，面板关闭后继续运行，
+	// 目录变化时重启。底部面板与右侧栏各持有一个独立会话。
+	Term       TerminalSession
+	TermOpen   bool
+	TermHeight float32
+	RailTerm   TerminalSession
+
+	// 项目页与侧栏项目树共用的显式项目及其会话。
+	Projects      []ProjectGroup
+	ProjectsOpen  map[string]bool
+	ProjectsDirty bool
+
+	// 侧栏分组的展开状态，以及不归属项目的会话列表；项目会话在
+	// a.Projects 里按项目分组。
+	ChatsExpanded     bool
+	ProjectsExpanded  bool
+	ChatConversations []ConversationSummary
+
+	// 设置「归档」分区：已归档会话、是否需要重读，以及正在二次确认删除
+	// 的会话 ID。
+	ArchivedConversations []ConversationSummary
+	ArchivedDirty         bool
+	ArchiveConfirmID      string
+
+	// 重命名会话与删除确认对话框的状态。renameFocus 让输入框在对话框
+	// 出现后的下一帧获得焦点。
+	RenameOpen  bool
+	RenameID    string
+	RenameText  string
+	RenameFocus bool
+
+	ConfirmOpen bool
+	ConfirmKind int
+	ConfirmID   string
+	ConfirmName string
+
+	Completion Completion
+
+	Files []string
+
+	AutoFocused     bool
+	ComposerFocused bool
+	// focusComposer 让输入卡在下一帧获得焦点，即发送消息的点击处理完成
+	// 之后。
+	FocusComposer bool
+}
+
+func NewApp() *App {
+	a := &App{
+		Doc:              richtext.NewDocument(richtext.NewText("")),
+		Level:            1,
+		LevelValue:       1,
+		EffortValue:      1,
+		EffortFrom:       1,
+		EffortTarget:     1,
+		EffortPress:      1,
+		EffortBoost:      1,
+		Appearance:       kit.AppearanceDark,
+		LastAppearance:   kit.AppearanceDark,
+		ConfigProvider:   -1,
+		ConfigModel:      -1,
+		ConfigFetched:    -1,
+		ConfigNotes:      map[string]ProviderNote{},
+		ConfigRunning:    map[string]bool{},
+		Chat:             NewConversation(),
+		Stream:           StreamProvider,
+		Clipboard:        mygo.Clipboard.WriteText,
+		PendingApprovals: map[string]chan ApprovalChoice{},
+		ToolAlways:       map[string]bool{},
+		McpEditor:        -1,
+		ExplorerExpanded: map[string]bool{},
+		ExplorerDirs:     map[string]ExplorerListing{},
+		ProjectsOpen:     map[string]bool{},
+		ChatsExpanded:    true,
+		ProjectsExpanded: true,
+		ArchivedDirty:    true,
+		SidebarW:         DefaultSidebarWidth,
+		ExplorerW:        DefaultExplorerWidth,
+		TermHeight:       DefaultTerminalHeight,
+		Term:             TerminalSession{name: "bottom"},
+		RailTerm:         TerminalSession{name: "rail"},
+	}
+	if wd, err := os.Getwd(); err == nil {
+		a.LaunchRoot = wd
+		a.WorkspaceRoot = wd
+		a.Files = LoadWorkspaceFiles(wd)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		a.HomeDir = home
+	}
+	a.LoadSkills()
+	a.loadInstructions()
+	a.Mcp = NewMCPManager(a.WorkspaceRoot, a.mcpChanged)
+	return a
+}
+
+// themeFadeScene 返回淡化期间垫在底下的旧配色、新场景的不透明度和是否
+// 仍在淡化。
+func (a *App) ThemeFadeScene(current kit.SceneColors) (kit.SceneColors, float32, bool) {
+	if a.ThemeFadeAt.IsZero() {
+		return current, 0, false
+	}
+	p := float32(a.Now.Sub(a.ThemeFadeAt)) / float32(kit.MotionTheme)
+	if p >= 1 {
+		a.ThemeFadeAt = time.Time{}
+		return current, 0, false
+	}
+	if p < 0 {
+		p = 0
+	}
+	return kit.ScenePaletteFor(a.ThemeFadeFrom), kit.EaseOutCubic(p), true
+}
+
+// mcpChanged 在服务器状态或工具列表变化后请求重绘。
+func (a *App) mcpChanged() {
+	if a.Win != nil {
+		a.Win.Update(func() {})
+	}
+}

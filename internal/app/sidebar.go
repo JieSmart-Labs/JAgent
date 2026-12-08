@@ -1,0 +1,38 @@
+package app
+
+import (
+	"jagent/internal/logx"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+)
+
+// NavItem 是侧栏导航中的一项。
+type NavItem struct {
+	Label string
+	Icon  *ui.SVG
+}
+
+// newChat 结束正在进行的回复并开始一条新会话。被留下的会话已经保存。
+// 新会话沿用当前工作区；若该目录是一个项目，则归入该项目。
+func (a *App) NewChat() {
+	previous, previousCount := "", 0
+	if a.Chat != nil {
+		previous, previousCount = a.Chat.ID, len(a.Chat.Messages)
+	}
+	a.settleStreamForReset()
+	a.ChatEpoch++
+	a.Busy, a.Stopping = false, false
+	a.Doc.SetText(richtext.NewText(""))
+	a.Completion = Completion{}
+	a.Attachments = nil
+	a.PlanMode = false
+	a.Section = 0
+	a.Chat = NewConversation()
+	a.Chat.Workspace = a.WorkspaceRoot
+	a.Chat.ProjectID = a.projectIDForRoot(a.WorkspaceRoot)
+	a.ChatList = ui.ListState{}
+	a.EditingKey = 0
+	a.CopiedKey = 0
+	logx.Noticef("chat", "new Conversation=%s previous=%s messages=%d project=%s", a.Chat.ID, previous, previousCount, a.Chat.ProjectID)
+}

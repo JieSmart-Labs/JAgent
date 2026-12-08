@@ -13,9 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"jagent/internal/config"
-	"time"
 )
 
 // TestMCPHelperProcess is a fake MCP server for the stdio transport. The

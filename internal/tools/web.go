@@ -12,11 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"jagent/internal/version"
-
 	"jagent/internal/chat"
-
 	"jagent/internal/tool"
+	"jagent/internal/version"
 
 	"github.com/egoist/mygo/netproxy"
 )

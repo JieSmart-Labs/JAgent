@@ -4,33 +4,36 @@
 
 - Go 1.27+（`go.mod` 固定 1.27.4），MyGo v0.11.1，原生 UI（`github.com/egoist/mygo/ui`）
 - 毛玻璃：`github.com/egoist/mygo/plugins/glass`
-- 图标：Kubai Icons 的 line 模式（1.2 描边）；`icons_motion.go` 按上游 `fx` 逐帧播放悬停动效，数据在 `icons_motion_gen.go`
+- 图标：Kubai Icons 的 line 模式（1.2 描边）；`internal/ui/kit/icons_motion.go` 按上游 `fx` 逐帧播放悬停动效，数据在 `icons_motion_gen.go`
 - SQLite：MyGo 自带 `plugins/sqlite`（无 cgo）
 - 无 Web 前端：不引入 HTML/JS/Vite/Bun，窗口内容用 `ui.View`
 
 ## 目录结构
 
-根目录保持 `package main`：入口、`app` 状态、agent 循环与全部 `ui.View` 视图。可独立测试的逻辑在 `internal/`，依赖单向向下。
+根目录只有 `main.go`（调用 `root.Run()`）。应用状态与逻辑在 `internal/app`，界面按功能拆成 `internal/ui/` 下的包。依赖单向向下，包之间不得成环。
 
 ```
-main.go / agent.go / chat.go / composer.go / ...   视图、app 状态、agent
+main.go                     启动入口
 internal/
-  chat/     会话、消息、片段、工具调用、用量模型
-  config/   提供商、模型、MCP、偏好配置
-  store/    SQLite 会话库
-  llm/      三协议流式、SSE、历史编码、模型列表与测试
-  mcp/      MCP 管理器与 stdio / Streamable HTTP 传输
-  skills/   技能与 AGENTS.md 的发现解析
-  tools/    文件、命令、网页执行器
-  tool/     工具类型、风险分类、审批策略
-  prompt/   系统提示构建
-  logx/     1-10 分级日志、脱敏、轮转
-  sse/ textutil/ execenv/ version/   共用小工具
+  app/      App 状态、agent 循环、工具、命令、MCP 编排、持久化、配置
+  ui/
+    kit/        字号/圆角 token、主题、毛玻璃、图标与动效、场景、通用控件
+    chat/       对话列表、消息渲染、工具卡
+    composer/   输入卡、补全、附件、上下文环、弹出菜单、强度滑杆
+    settings/   设置对话框：外观、模型、MCP、归档
+    sidebar/    侧栏、会话树、项目树、项目页、重命名/删除对话框
+    skills/     技能页
+    explorer/   右侧文件树
+    terminal/   终端面板（底部与右栏共用）
+    rail/       右侧导轨与视图选择
+    root/       根布局、玻璃洞、拖动带、顶栏、弹层组合、Run()
+  chat/ config/ store/ llm/ mcp/ skills/ tools/ tool/ prompt/ logx/
+  sse/ textutil/ execenv/ version/
 ```
 
-依赖方向：`main → {chat, store, config, llm, mcp, skills, tools, prompt, logx}`；`llm → {chat, config, tool, sse}`；`mcp → {config, tool, sse, execenv, textutil, version}`；`tools → {tool, execenv, textutil, version}`；`skills → {logx, textutil}`；所有包 → `logx`。`internal` 各包不 import `ui`，也不 import 根目录。
+依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit}`，`rail` 可单向 import `explorer`/`terminal`；`app → 逻辑包`，`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
 
-**为什么 UI 与 agent 不拆包**：MyGo v0.11.1 的 view 每帧重建，所有视图是 `func (a *app) xxxView(c *ui.Context)` 方法；Go 不允许跨包定义方法。agent 依赖 `a.stream/onMain/chatEpoch/persistMessage` 等 UI 线程状态机，抽 Host 接口会引入宽接口与并发风险，因此留在根目录。
+**视图签名**：视图是普通函数 `func View(a *app.App, c *ui.Context)`（Go 无法跨包定义方法）。跨域动作走 `app.App` 的导出方法，通用控件放 `kit`，`root` 是唯一组合全部功能包的地方。
 
 ## 命令
 
@@ -38,13 +41,13 @@ internal/
 - 完整检查：`test -z "$(gofmt -l .)" && go tool mygo vet . && CGO_ENABLED=0 go test ./...`
 - `go tool mygo vet .` 内部执行 `go vet ./...` 并对所有包做原生 UI 生命周期检查；不要传 `./...` 作为参数（CLI 只接受一个目录）。
 - 打包：`go tool mygo build`
-- 视觉截图：`CGO_ENABLED=0 go test -tags visual -run TestVisual .`（默认 `go test ./...` 不跑截图）
-- 真实冒烟（消耗额度）：`go test -tags live -run TestLiveExchange -v`、`TestLiveToolCall`、`TestTerminalRunsInWorkspace`。
+- 视觉截图：`CGO_ENABLED=0 go test -tags visual -run TestVisual ./internal/app//internal/app/`（默认 `go test ./...` 不跑截图）
+- 真实冒烟（消耗额度）：`go test -tags live -run TestLiveExchange -v ./internal/app/`、`TestLiveToolCall`、`TestTerminalRunsInWorkspace`。
 
 ## 代码约定
 
-- `view` 每帧重建；状态放 `app`，不缓存 `ui.Element`、`ui.Context` 或部件。
-- 有状态控件用稳定的 `c.Key`；跨帧句柄用 `ui.Handle` 并存为应用字段。
+- 视图每帧重建；状态放 `internal/app.App`，视图函数不缓存 `ui.Element`、`ui.Context` 或部件。
+- 有状态控件用稳定的 `c.Key`；跨帧句柄用 `ui.Handle` 并存为 `App` 字段。
 - 慢任务离开 UI 线程，结果经 `Window.Update` 回主线程；跨线程读状态用 `RunOnMain` 做屏障。
 - 玻璃读取同窗口内先绘制的内容；绝对定位元素绘制在普通流内容之上，覆盖层（玻璃卡片）必须同样定位，并最后创建。
 - `RadialGradient` 光斑设 `Radius = 边长/2`，否则方块边界出现接缝。
@@ -67,12 +70,12 @@ internal/
 
 ## 测试
 
-- 视图测试用 `ui.NewTester`；`newTester(t)` 已把 home 与工作区指向临时目录并固定文件索引。
+- 视图测试用 `ui.NewTester`；`newTester(t)` 在 `internal/app` 的外部测试包，把 home 与工作区指向临时目录，并通过 `root.View` 渲染完整界面。
 - `t.TempDir()` 隔离配置、设置、数据库；不要读写真实 `~/.jagent`。
 - MCP 协议测试在 `internal/mcp`：stdio 用测试二进制自执行（`TestMCPHelperProcess`），HTTP 用 `httptest`。
 - 平台相关测试加 `runtime.GOOS` 跳过（文件权限、`pwd`、`/tmp`）。
 - 视觉测试用 `//go:build visual` 隔离；它们只生成截图，不做像素断言。
-- 新增包时把可独立测试的逻辑放 `internal/`，根目录只留视图与 app 包装。
+- 新增功能时：状态与逻辑放 `internal/app`，视图放 `internal/ui/<域>`，通用件放 `kit`；不要新建根目录 Go 文件。
 
 ## 参考
 

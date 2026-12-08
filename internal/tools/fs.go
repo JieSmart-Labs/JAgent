@@ -10,10 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"jagent/internal/textutil"
-
 	"jagent/internal/chat"
-
+	"jagent/internal/textutil"
 	"jagent/internal/tool"
 )
 

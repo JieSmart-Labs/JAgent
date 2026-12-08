@@ -9,12 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"jagent/internal/logx"
-
-	"jagent/internal/execenv"
-
 	"jagent/internal/chat"
-
+	"jagent/internal/execenv"
+	"jagent/internal/logx"
 	"jagent/internal/tool"
 )
 

@@ -14,9 +14,8 @@ import (
 	"jagent/internal/chat"
 	"jagent/internal/config"
 	"jagent/internal/logx"
-	"jagent/internal/tool"
-
 	"jagent/internal/sse"
+	"jagent/internal/tool"
 )
 
 // EventKind 标识回调收到的一块回复内容。
