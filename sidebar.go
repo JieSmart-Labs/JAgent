@@ -1,13 +1,13 @@
 package main
 
 import (
-	"log"
+	"jagent/internal/logx"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// navItem is one entry of the sidebar's navigation.
+// navItem 是侧栏导航中的一项。
 type navItem struct {
 	Label string
 	Icon  *ui.SVG
@@ -19,9 +19,8 @@ var navItems = []navItem{
 	{Label: "技能", Icon: iconSparkles},
 }
 
-// titleBand is the strip the window controls take at the top of the
-// window. Without them, as in full screen or a view test, the sidebar
-// toggle keeps a strip of its own.
+// titleBand 返回窗口顶部留给窗口控件的高度。没有窗口控件时（例如全屏或
+// 视图测试），侧栏开关仍会保留自己的高度。
 func titleBand(bar ui.TitleBar) float32 {
 	band := max(bar.Height, bar.Bottom)
 	if band <= 0 {
@@ -30,89 +29,103 @@ func titleBand(bar ui.TitleBar) float32 {
 	return band
 }
 
-// sidebar is the frosted rail on the left: a new chat button, the sections,
-// and the settings entry at its bottom. It starts under the window
-// controls, which it leaves room for, and drags the window as a title bar
-// does. Its wrapper clips and fades it as the user collapses it.
+// sidebar 绘制左侧的磨砂栏：新对话按钮、可展开的对话与项目树、技能入口，
+// 以及底部的设置入口。它从窗口控件下方开始并为其留出空间，可以像标题栏
+// 一样拖动窗口。外层容器在用户收起它时负责裁剪和淡出。
 func (a *app) sidebar(c *ui.Context) {
-	t := c.Theme()
 	top := titleBand(c.TitleBar())
 
-	rail := ui.Column(c).Absolute().Left(0).Top(0).Bottom(0).Width(sidebarWidth).
+	rail := ui.Column(c).Absolute().Left(0).Top(0).Bottom(0).Width(a.sidebarW).
 		Padding(top+10, 10, 12, 10).Gap(2).DragWindow()
-	frost(rail, t, 30, func() {
-		newChat := ui.ButtonBase(c).FillWidth().Height(36).
-			Padding(0, 10).Gap(8).Radius(10).
-			AlignItems(ui.Center).Justify(ui.Start).Label("新对话").Cursor(ui.CursorPointer)
-		newChat.Background(t.SurfaceHover.Alpha(0.5))
-		if newChat.Hovered() {
-			newChat.Background(t.SurfaceHover.Alpha(0.85))
-		}
-		newChat.Children(func() {
-			appIcon(c, iconPlus, 13, t.TextMuted, newChat.Hovered())
-			ui.Text(c, "新对话").FontSize(textBody).FontWeight(500).TextColor(t.Text)
-		})
-		if newChat.Clicked() {
-			a.newChat()
-			a.focusComposer = true
-		}
+	rail.Children(func() {
+		a.sidebarNewChat(c)
 
-		ui.Box(c).Height(10)
-
-		for i, item := range navItems {
-			selected := a.section == i
-			row := ui.ButtonBase(c).FillWidth().Height(34).
-				Padding(0, 10).Gap(10).Radius(9).
-				AlignItems(ui.Center).Justify(ui.Start).Label(item.Label).Cursor(ui.CursorPointer)
-			switch {
-			case selected:
-				selectedPane(row, t)
-			case row.Hovered():
-				row.Background(t.SurfaceHover.Alpha(0.38))
-			}
-			row.Children(func() {
-				color, weight := t.TextMuted, 400
-				if selected {
-					color, weight = t.Text, 500
-				}
-				appIcon(c, item.Icon, 16, color, row.Hovered())
-				ui.Text(c, item.Label).FontSize(textBody).FontWeight(weight).
-					TextColor(color).SingleLine()
+		// 会话树可能比窗口高，中间部分单独滚动；新对话与设置保持固定。
+		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				a.sidebarChatSection(c)
+				a.sidebarProjectSection(c)
+				a.sidebarNavRow(c, 2)
 			})
-			if row.Clicked() {
-				a.section = i
-			}
-		}
-
-		ui.Spacer(c)
-		ui.Divider(c).Margin(4, 6)
-
-		settings := ui.ButtonBase(c).FillWidth().Height(34).
-			Padding(0, 10).Gap(10).Radius(9).
-			AlignItems(ui.Center).Justify(ui.Start).Label("设置").Cursor(ui.CursorPointer)
-		switch {
-		case a.settingsOpen:
-			selectedPane(settings, t)
-		case settings.Hovered():
-			settings.Background(t.SurfaceHover.Alpha(0.38))
-		}
-		settings.Children(func() {
-			color, weight := t.TextMuted, 400
-			if a.settingsOpen {
-				color, weight = t.Text, 500
-			}
-			appIcon(c, iconGear, 16, color, settings.Hovered())
-			ui.Text(c, "设置").FontSize(textBody).FontWeight(weight).
-				TextColor(color).SingleLine()
 		})
-		if settings.Clicked() {
-			a.openSettings()
-		}
+
+		ui.Divider(c).Margin(4, 6)
+		a.sidebarSettingsRow(c)
 	})
 }
 
-// newChat cancels a running reply and starts a fresh thread. The one left
-// behind is already stored.
+// sidebarNewChat 是侧栏顶部的「新对话」按钮。
+func (a *app) sidebarNewChat(c *ui.Context) {
+	t := c.Theme()
+	newChat := ui.ButtonBase(c).FillWidth().Height(36).
+		Padding(0, 10).Gap(8).Radius(10).
+		AlignItems(ui.Center).Justify(ui.Start).Label("新对话").Cursor(ui.CursorPointer)
+	newChat.Background(hoverTint(newChat, t.SurfaceHover.Alpha(0.5), t.SurfaceHover.Alpha(0.85)))
+	newChat.Children(func() {
+		appIcon(c, iconPlus, 13, t.TextMuted, newChat.Hovered())
+		ui.Text(c, "新对话").FontSize(textBody).FontWeight(500).TextColor(t.Text)
+	})
+	newChat = pressFeedback(newChat)
+	if newChat.Clicked() {
+		a.newChat()
+		a.focusComposer = true
+	}
+}
+
+// sidebarNavRow 是侧栏里的普通导航项；目前用于「技能」。
+func (a *app) sidebarNavRow(c *ui.Context, i int) {
+	t := c.Theme()
+	item := navItems[i]
+	selected := a.section == i && !a.settingsOpen
+	row := ui.ButtonBase(c).FillWidth().Height(34).
+		Padding(0, 10).Gap(10).Radius(9).
+		AlignItems(ui.Center).Justify(ui.Start).Label(item.Label).Cursor(ui.CursorPointer)
+	if selected {
+		selectedPane(row, t)
+	} else {
+		row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
+	}
+	row.Children(func() {
+		color, weight := t.TextMuted, 400
+		if selected {
+			color, weight = t.Text, 500
+		}
+		appIcon(c, item.Icon, 16, color, row.Hovered())
+		ui.Text(c, item.Label).FontSize(textBody).FontWeight(weight).
+			TextColor(color).SingleLine()
+	})
+	if row.Clicked() {
+		a.section = i
+	}
+}
+
+// sidebarSettingsRow 是侧栏底部的设置入口。
+func (a *app) sidebarSettingsRow(c *ui.Context) {
+	t := c.Theme()
+	settings := ui.ButtonBase(c).FillWidth().Height(34).
+		Padding(0, 10).Gap(10).Radius(9).
+		AlignItems(ui.Center).Justify(ui.Start).Label("设置").Cursor(ui.CursorPointer)
+	if a.settingsOpen {
+		selectedPane(settings, t)
+	} else {
+		settings.Background(hoverTint(settings, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
+	}
+	settings.Children(func() {
+		color, weight := t.TextMuted, 400
+		if a.settingsOpen {
+			color, weight = t.Text, 500
+		}
+		appIcon(c, iconGear, 16, color, settings.Hovered())
+		ui.Text(c, "设置").FontSize(textBody).FontWeight(weight).
+			TextColor(color).SingleLine()
+	})
+	if settings.Clicked() {
+		a.openSettings()
+	}
+}
+
+// newChat 结束正在进行的回复并开始一条新会话。被留下的会话已经保存。
+// 新会话沿用当前工作区；若该目录是一个项目，则归入该项目。
 func (a *app) newChat() {
 	previous, previousCount := "", 0
 	if a.chat != nil {
@@ -128,15 +141,15 @@ func (a *app) newChat() {
 	a.section = 0
 	a.chat = newConversation()
 	a.chat.Workspace = a.workspaceRoot
+	a.chat.ProjectID = a.projectIDForRoot(a.workspaceRoot)
 	a.chatList = ui.ListState{}
 	a.editingKey = 0
 	a.copiedKey = 0
-	log.Printf("chat: new conversation=%s previous=%s messages=%d", a.chat.ID, previous, previousCount)
+	logx.Noticef("chat", "new conversation=%s previous=%s messages=%d project=%s", a.chat.ID, previous, previousCount, a.chat.ProjectID)
 }
 
-// sidebarToggle collapses or shows the rail. It sits right of the window
-// controls, where the system puts a sidebar button, and stays there while
-// the rail is away.
+// sidebarToggle 收起或展开侧栏。它位于窗口控件右侧，也就是系统放置侧栏按钮
+// 的位置；侧栏收起时它仍留在原处。
 func (a *app) sidebarToggle(c *ui.Context) {
 	t := c.Theme()
 	bar := c.TitleBar()
@@ -151,9 +164,7 @@ func (a *app) sidebarToggle(c *ui.Context) {
 		Left(bar.Left+8).Top((band-size)/2).
 		Size(size, size).Radius(7).Center().
 		Label(label).Cursor(ui.CursorPointer).Tooltip(label)
-	if b.Hovered() {
-		b.Background(t.SurfaceHover.Alpha(0.6))
-	}
+	b.Background(hoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
 	b.Children(func() {
 		appIcon(c, icon, 16, t.TextMuted, b.Hovered())
 	})

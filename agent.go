@@ -5,21 +5,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"jagent/internal/logx"
 
 	"github.com/egoist/mygo"
 )
 
-// The agent loop keeps asking the model after a tool round, up to these
-// limits, so a model that keeps calling tools cannot run forever.
+// agent 循环在工具轮之后继续询问模型，但受以下上限约束，避免持续调用
+// 工具的模型无限运行。
 const (
 	maxToolRounds = 25
 	maxToolCalls  = 60
 )
 
-// approvalChoice is what the user answers to a tool card.
+// approvalChoice 是用户对工具卡的答复。
 type approvalChoice int
 
 const (
@@ -28,9 +29,9 @@ const (
 	approvalAlways
 )
 
-// turnContext is everything a turn decides on the main thread: which model
-// to ask, what to allow, and the prompt and tool list built from the state
-// at send time. The loop never reads live UI state.
+// turnContext 保存一轮在主线程上确定下来的全部内容：询问哪个模型、允许
+// 什么，以及发送时根据当时状态构建的提示词与工具列表。循环不读取实时
+// 的界面状态。
 type turnContext struct {
 	provider   providerConfig
 	model      modelConfig
@@ -39,16 +40,13 @@ type turnContext struct {
 	planMode   bool
 	system     string
 	tools      []toolSpec
-	// conversationID names the turn's conversation, so repeated requests
-	// route to the same prompt cache.
+	// conversationID 标识本轮所在会话，让重复请求进入同一个提示词缓存。
 	conversationID string
-	// skills is the turn's snapshot, so a workspace change mid-turn cannot
-	// race the skill tool.
+	// skills 是本轮的技能快照，避免轮次中途切换工作区时与技能工具竞争。
 	skills []skill
 }
 
-// newTurn captures the turn's settings. It reports false when no provider
-// is configured.
+// newTurn 捕获本轮的设置；没有配置提供商时返回 false。
 func (a *app) newTurn(namedSkills []string) (turnContext, bool) {
 	provider, model, ok := a.selectedModel()
 	if !ok {
@@ -67,9 +65,11 @@ func (a *app) newTurn(namedSkills []string) (turnContext, bool) {
 	}, true
 }
 
-// runExchange drives one assistant turn: stream a round, run its tool
-// calls, send the results back, until the model answers without tools.
+// runExchange 驱动一轮助手回合：流式输出一轮回复、执行其中的工具调用、
+// 回传结果，直到模型不再调用工具作答。
 func (a *app) runExchange(ctx context.Context, epoch int, msg *chatMessage, turn turnContext) {
+	logx.Eventf("agent", "turn start conversation=%s provider=%s model=%s level=%d permission=%d plan=%v tools=%d",
+		turn.conversationID, displayProviderName(turn.provider), turn.model.ID, turn.level, turn.permission, turn.planMode, len(turn.tools))
 	totalCalls := 0
 	for round := 0; round < maxToolRounds; round++ {
 		if ctx.Err() != nil {
@@ -85,6 +85,7 @@ func (a *app) runExchange(ctx context.Context, epoch int, msg *chatMessage, turn
 			Tools:    turn.tools,
 			CacheKey: turn.conversationID,
 		}
+		logx.Eventf("agent", "round %d start history=%d tools=%d", round, len(req.History), len(req.Tools))
 		var calls []*toolCall
 		roundStart := time.Now()
 		deltas, textDeltas := 0, 0
@@ -105,9 +106,9 @@ func (a *app) runExchange(ctx context.Context, epoch int, msg *chatMessage, turn
 		})
 		a.barrier()
 		if deltas > 0 {
-			// The provider's pacing, not the view's: a buffered upstream
-			// shows up here as a late first text delta and a burst.
-			log.Printf("chat: round %d deltas=%d text=%d first_text=%v stream_end=%v",
+			// 这里测的是提供商的节奏而非视图的节奏：上游有缓冲时，会表现为
+			// 首个文本增量迟到，随后突增。
+			logx.Debugf("chat", "round %d deltas=%d text=%d first_text=%v stream_end=%v",
 				round, deltas, textDeltas, firstText.Round(time.Millisecond), time.Since(roundStart).Round(time.Millisecond))
 		}
 		if err != nil {
@@ -131,6 +132,7 @@ func (a *app) runExchange(ctx context.Context, epoch int, msg *chatMessage, turn
 		for _, call := range pending {
 			totalCalls++
 			if totalCalls > maxToolCalls {
+				logx.Warnf("agent", "tool call limit reached calls=%d", totalCalls)
 				a.finishOnMain(epoch, msg, errors.New("工具调用次数过多，已停止。"))
 				return
 			}
@@ -141,16 +143,16 @@ func (a *app) runExchange(ctx context.Context, epoch int, msg *chatMessage, turn
 			}
 		}
 	}
+	logx.Warnf("agent", "tool round limit reached rounds=%d", maxToolRounds)
 	a.finishOnMain(epoch, msg, errors.New("工具调用轮数过多，已停止。"))
 }
 
-// finishOnMain settles the message on the view's thread.
+// finishOnMain 在视图线程上收尾这条消息。
 func (a *app) finishOnMain(epoch int, msg *chatMessage, err error) {
 	a.onMain(func() { a.endStream(epoch, msg, err) })
 }
 
-// barrier waits until work posted to the view's thread has run, so the next
-// round's history sees every part.
+// barrier 等待投递到视图线程的工作执行完毕，使下一轮历史能看到所有部分。
 func (a *app) barrier() {
 	if a.win == nil {
 		return
@@ -158,15 +160,15 @@ func (a *app) barrier() {
 	mygo.RunOnMain(func() {})
 }
 
-// historyOnMain builds the request history without racing the view.
+// historyOnMain 在不与视图竞争的前提下构建请求历史。
 func (a *app) historyOnMain(msg *chatMessage) []chatMessage {
 	var history []chatMessage
 	a.onMainSync(func() { history = a.requestHistory(msg) })
 	return history
 }
 
-// assembleToolCalls grows the loop's own view of a round's calls from the
-// stream events. The loop owns this slice; the view keeps its own copy.
+// assembleToolCalls 根据流事件增长循环自己维护的本轮调用列表。这个切片
+// 归循环所有，视图另有自己的副本。
 func assembleToolCalls(calls []*toolCall, ev streamEvent) []*toolCall {
 	switch ev.Kind {
 	case streamToolStart:
@@ -208,8 +210,8 @@ func assembleToolCalls(calls []*toolCall, ev streamEvent) []*toolCall {
 	return calls
 }
 
-// applyStreamEvent grows the message's parts on the view's thread and
-// writes them to the database as they come.
+// applyStreamEvent 在视图线程上增长消息的各部分，并在内容到达时写入
+// 数据库。
 func (a *app) applyStreamEvent(epoch int, m *chatMessage, round int, ev streamEvent) {
 	a.onMain(func() {
 		if epoch != a.chatEpoch || m.Status != chatStreaming {
@@ -217,16 +219,16 @@ func (a *app) applyStreamEvent(epoch int, m *chatMessage, round int, ev streamEv
 		}
 		switch ev.Kind {
 		case streamText:
-			part := m.lastPart(round, partText)
+			part := m.LastPart(round, partText)
 			if part == nil {
-				part = m.appendPart(chatPart{Kind: partText, Round: round})
+				part = m.AppendPart(chatPart{Kind: partText, Round: round})
 			}
 			part.Text += ev.Text
 			m.Text += ev.Text
 		case streamThinking:
-			part := m.lastPart(round, partThinking)
+			part := m.LastPart(round, partThinking)
 			if part == nil {
-				part = m.appendPart(chatPart{Kind: partThinking, Round: round})
+				part = m.AppendPart(chatPart{Kind: partThinking, Round: round})
 			}
 			part.Text += ev.Text
 			m.Thinking += ev.Text
@@ -239,9 +241,9 @@ func (a *app) applyStreamEvent(epoch int, m *chatMessage, round int, ev streamEv
 				}
 			}
 		case streamRedacted:
-			m.appendPart(chatPart{Kind: partThinking, Round: round, Redacted: true, Text: ev.Text})
+			m.AppendPart(chatPart{Kind: partThinking, Round: round, Redacted: true, Text: ev.Text})
 		case streamToolStart:
-			if call := m.toolPart(round, ev.Index); call != nil {
+			if call := m.ToolPart(round, ev.Index); call != nil {
 				if ev.ID != "" {
 					call.ID = ev.ID
 				}
@@ -252,7 +254,7 @@ func (a *app) applyStreamEvent(epoch int, m *chatMessage, round int, ev streamEv
 					call.Name = ev.Name
 				}
 			} else {
-				m.appendPart(chatPart{Kind: partTool, Round: round, Tool: &toolCall{
+				m.AppendPart(chatPart{Kind: partTool, Round: round, Tool: &toolCall{
 					ID:          ev.ID,
 					ItemID:      ev.ItemID,
 					Name:        ev.Name,
@@ -261,34 +263,35 @@ func (a *app) applyStreamEvent(epoch int, m *chatMessage, round int, ev streamEv
 				}})
 			}
 		case streamToolArguments:
-			if call := m.toolPart(round, ev.Index); call != nil {
+			if call := m.ToolPart(round, ev.Index); call != nil {
 				call.Arguments += ev.Text
 			} else {
-				m.appendPart(chatPart{Kind: partTool, Round: round, Tool: &toolCall{
+				m.AppendPart(chatPart{Kind: partTool, Round: round, Tool: &toolCall{
 					Status:      toolPending,
 					StreamIndex: ev.Index,
 					Arguments:   ev.Text,
 				}})
 			}
 		case streamRawItem:
-			m.appendPart(chatPart{Kind: partRaw, Round: round, Raw: append(json.RawMessage(nil), ev.Raw...)})
+			m.AppendPart(chatPart{Kind: partRaw, Round: round, Raw: append(json.RawMessage(nil), ev.Raw...)})
 		case streamUsage:
-			// Each tool round reports its own usage; the turn's totals
-			// are what the message keeps.
-			m.Usage = m.Usage.add(ev.Usage)
+			// 每个工具轮各自报告用量；消息保留的是整个回合的累计值。
+			m.Usage = m.Usage.Add(ev.Usage)
 		}
 		a.persistMessage(m)
 	})
 }
 
-// executeToolCall approves, runs and records one call.
+// executeToolCall 审批、执行并记录一次调用。
 func (a *app) executeToolCall(ctx context.Context, epoch, msgKey, round int, call *toolCall, turn turnContext) {
 	spec, ok := a.toolSpecNamed(call.Name)
 	if !ok {
+		logx.Warnf("tool", "unknown tool %q", call.Name)
 		a.setToolResult(epoch, msgKey, round, call, toolResult{Text: "未知工具：" + call.Name, IsError: true})
 		return
 	}
 	if turn.planMode && spec.Mutating {
+		logx.Eventf("tool", "%s blocked by plan mode", call.Name)
 		a.setToolResult(epoch, msgKey, round, call, toolResult{
 			Text:    "当前是计划模式，不执行会修改内容或运行命令的工具。请先给出计划。",
 			IsError: true,
@@ -296,14 +299,21 @@ func (a *app) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 		return
 	}
 	if !json.Valid([]byte(toolArguments(call))) {
+		logx.Warnf("tool", "%s arguments are not valid JSON", call.Name)
 		a.setToolResult(epoch, msgKey, round, call, toolResult{Text: "工具参数不是合法 JSON：" + call.Arguments, IsError: true})
 		return
 	}
 	risk := a.toolRiskOf(call, spec)
 	key := approvalKey(call)
 	if needsApproval(turn.permission, risk, spec, call) && !a.toolAlwaysAllowed(key) {
-		log.Printf("tool: %s asks approval risk=%s", call.Name, risk.label())
-		if !a.askToolApproval(ctx, epoch, msgKey, round, call, spec, risk) {
+		logx.Noticef("tool", "%s asks approval risk=%s", call.Name, risk.Label())
+		approved := a.askToolApproval(ctx, epoch, msgKey, round, call, spec, risk)
+		if approved {
+			logx.Eventf("tool", "%s approved risk=%s", call.Name, risk.Label())
+		} else {
+			logx.Eventf("tool", "%s denied risk=%s", call.Name, risk.Label())
+		}
+		if !approved {
 			if ctx.Err() != nil {
 				return
 			}
@@ -316,9 +326,8 @@ func (a *app) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 	a.setToolResult(epoch, msgKey, round, call, res)
 }
 
-// askToolApproval pauses the turn until the card's buttons answer or the
-// turn is stopped. Without a window there is no one to ask, so it denies;
-// tests inject toolApprover.
+// askToolApproval 暂停回合，直到用户点击工具卡按钮或回合被停止。没有
+// 窗口时无人可问，因此拒绝；测试通过注入 toolApprover 作答。
 func (a *app) askToolApproval(ctx context.Context, epoch, msgKey, round int, call *toolCall, spec toolSpec, risk toolRisk) bool {
 	if a.toolApprover != nil {
 		return a.toolApprover(call, spec)
@@ -336,12 +345,12 @@ func (a *app) askToolApproval(ctx context.Context, epoch, msgKey, round int, cal
 		if m == nil {
 			return
 		}
-		part := m.toolPart(round, call.StreamIndex)
+		part := m.ToolPart(round, call.StreamIndex)
 		if part == nil {
 			return
 		}
 		part.Status = toolAwaiting
-		part.Approval = risk.label()
+		part.Approval = risk.Label()
 		a.pendingApprovals[channelKey] = ch
 		a.persistMessage(m)
 	})
@@ -358,7 +367,7 @@ func (a *app) askToolApproval(ctx context.Context, epoch, msgKey, round int, cal
 	}
 }
 
-// resolveToolApproval is the card's answer, sent from the view's thread.
+// resolveToolApproval 是工具卡的答复，由视图线程发送。
 func (a *app) resolveToolApproval(msgKey, round, index int, choice approvalChoice) {
 	channelKey := toolApprovalKey(msgKey, round, index)
 	ch, ok := a.pendingApprovals[channelKey]
@@ -370,9 +379,9 @@ func (a *app) resolveToolApproval(msgKey, round, index int, choice approvalChoic
 	default:
 	}
 	delete(a.pendingApprovals, channelKey)
-	// Take the buttons away now; the loop reports the real state.
+	// 先移除按钮；真实状态由循环汇报。
 	if m := a.messageByKey(msgKey); m != nil {
-		if call := m.toolPart(round, index); call != nil {
+		if call := m.ToolPart(round, index); call != nil {
 			call.Status = toolPending
 			a.chatList.HoldPlace()
 			a.persistMessage(m)
@@ -380,20 +389,19 @@ func (a *app) resolveToolApproval(msgKey, round, index int, choice approvalChoic
 	}
 }
 
-// toolApprovalKey names one card's pending answer across the loop and the
-// view.
+// toolApprovalKey 为循环与视图之间的同一张待答复工具卡命名。
 func toolApprovalKey(msgKey, round, index int) string {
 	return fmt.Sprintf("%d:%d:%d", msgKey, round, index)
 }
 
-// toolAlwaysAllowed reads the session allowlist on the view's thread.
+// toolAlwaysAllowed 在视图线程上读取会话的始终允许列表。
 func (a *app) toolAlwaysAllowed(key string) bool {
 	var allowed bool
 	a.onMainSync(func() { allowed = a.toolAlways[key] })
 	return allowed
 }
 
-// updateTool changes one card's call on the view's thread.
+// updateTool 在视图线程上修改一张工具卡对应的调用。
 func (a *app) updateTool(epoch, msgKey, round int, call *toolCall, fn func(*toolCall)) {
 	a.onMain(func() {
 		if epoch != a.chatEpoch {
@@ -403,7 +411,7 @@ func (a *app) updateTool(epoch, msgKey, round int, call *toolCall, fn func(*tool
 		if m == nil {
 			return
 		}
-		part := m.toolPart(round, call.StreamIndex)
+		part := m.ToolPart(round, call.StreamIndex)
 		if part == nil {
 			return
 		}
@@ -412,7 +420,7 @@ func (a *app) updateTool(epoch, msgKey, round int, call *toolCall, fn func(*tool
 	})
 }
 
-// setToolResult settles one card with what the tool returned.
+// setToolResult 用工具返回的结果收尾一张工具卡。
 func (a *app) setToolResult(epoch, msgKey, round int, call *toolCall, res toolResult) {
 	a.updateTool(epoch, msgKey, round, call, func(t *toolCall) {
 		t.Status = toolDone
@@ -427,8 +435,9 @@ func (a *app) setToolResult(epoch, msgKey, round int, call *toolCall, res toolRe
 	})
 }
 
-// rejectTool marks a call the user refused.
+// rejectTool 标记用户拒绝的调用。
 func (a *app) rejectTool(epoch, msgKey, round int, call *toolCall) {
+	logx.Eventf("tool", "%s rejected by user", call.Name)
 	a.updateTool(epoch, msgKey, round, call, func(t *toolCall) {
 		t.Status = toolRejected
 		t.IsError = true
@@ -436,7 +445,7 @@ func (a *app) rejectTool(epoch, msgKey, round int, call *toolCall) {
 	})
 }
 
-// messageByKey finds a message by its list key. View thread only.
+// messageByKey 按列表键查找消息，仅限视图线程调用。
 func (a *app) messageByKey(key int) *chatMessage {
 	if a.chat == nil {
 		return nil

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -43,6 +44,9 @@ func TestIconsHaveMotion(t *testing.T) {
 		{"panel-left-open", iconPanelLeftOpen},
 		{"panel-right-close", iconPanelRightClose},
 		{"panel-right-open", iconPanelRightOpen},
+		{"copy", iconCopy},
+		{"pencil", iconPencil},
+		{"archive", iconArchive},
 	}
 	for _, entry := range icons {
 		def := iconMotionDefs[entry.icon]
@@ -53,5 +57,35 @@ func TestIconsHaveMotion(t *testing.T) {
 		if def.span <= 0 {
 			t.Errorf("%s: motion has no length", entry.name)
 		}
+	}
+}
+
+// TestOrbitMotionSettles 检查铅笔的轨道效果从静止点出发、跑完一圈回到
+// 原点，且整段动画里不产生 NaN。
+func TestOrbitMotionSettles(t *testing.T) {
+	def := iconMotionDefs[iconPencil]
+	if def == nil {
+		t.Fatal("pencil has no motion")
+	}
+	var fx iconFx
+	for _, f := range def.fxs {
+		if f.kind == "orbit" {
+			fx = f
+		}
+	}
+	if fx.kind != "orbit" {
+		t.Fatalf("pencil motion %+v", def.fxs)
+	}
+	for _, at := range []float64{0, def.span / 4, def.span / 2, def.span} {
+		p := fxPose(fx, at, 0, 1)
+		if math.IsNaN(p.x) || math.IsNaN(p.y) {
+			t.Fatalf("pose at %.0f is NaN", at)
+		}
+	}
+	if p := fxPose(fx, 0, 0, 1); p.x != 0 || p.y != 0 {
+		t.Fatalf("starts at %v,%v", p.x, p.y)
+	}
+	if p := fxPose(fx, def.span, 0, 1); math.Abs(p.x) > 1e-9 || math.Abs(p.y) > 1e-9 {
+		t.Fatalf("ends at %v,%v", p.x, p.y)
 	}
 }

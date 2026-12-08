@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -13,7 +14,7 @@ func openTestStore(t *testing.T) *chatStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.close() })
+	t.Cleanup(func() { store.Close() })
 	return store
 }
 
@@ -29,13 +30,16 @@ func storeMessage(key int, role chatRole, text string, status chatStatus) *chatM
 }
 
 func TestChatStoreFilePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix file modes")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "conversations.db")
 	store, err := openChatStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.close()
+	defer store.Close()
 
 	info, err := os.Stat(path)
 	if err != nil {
@@ -59,7 +63,7 @@ func TestChatStoreRoundTrip(t *testing.T) {
 	user := storeMessage(1, chatUser, "你好 世界", chatDone)
 	reply := storeMessage(2, chatAssistant, "", chatStreaming)
 
-	if err := store.appendExchange(conv, user, reply); err != nil {
+	if err := store.AppendExchange(conv, user, reply); err != nil {
 		t.Fatal(err)
 	}
 	if user.ID == 0 || reply.ID == 0 {
@@ -70,11 +74,11 @@ func TestChatStoreRoundTrip(t *testing.T) {
 	reply.Text = "你好，有什么可以帮你？"
 	reply.Status = chatDone
 	reply.Usage = usageInfo{InputTokens: 100, OutputTokens: 20, CacheReadTokens: 60, CacheWriteTokens: 10}
-	if err := store.updateMessage(conv.ID, reply); err != nil {
+	if err := store.UpdateMessage(conv.ID, reply); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,10 +104,10 @@ func TestChatStoreRoundTrip(t *testing.T) {
 	if got.Usage != reply.Usage {
 		t.Fatalf("reply usage %+v, want %+v", got.Usage, reply.Usage)
 	}
-	if !got.thinkingOpen {
+	if !got.ThinkingOpen {
 		t.Fatal("latest thinking did not open on load")
 	}
-	if loaded.Messages[0].thinkingOpen {
+	if loaded.Messages[0].ThinkingOpen {
 		t.Fatal("user message has a thinking fold")
 	}
 }
@@ -113,11 +117,11 @@ func TestChatStoreInterrupted(t *testing.T) {
 	conv := newConversation()
 	user := storeMessage(1, chatUser, "你好", chatDone)
 	reply := storeMessage(2, chatAssistant, "半截回复", chatStreaming)
-	if err := store.appendExchange(conv, user, reply); err != nil {
+	if err := store.AppendExchange(conv, user, reply); err != nil {
 		t.Fatal(err)
 	}
 
-	first, err := store.latestConversation()
+	first, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +133,7 @@ func TestChatStoreInterrupted(t *testing.T) {
 	}
 
 	// The database was repaired too.
-	second, err := store.latestConversation()
+	second, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,20 +147,20 @@ func TestChatStoreDeleteFrom(t *testing.T) {
 	conv := newConversation()
 	user1 := storeMessage(1, chatUser, "第一问", chatDone)
 	reply1 := storeMessage(2, chatAssistant, "第一答", chatDone)
-	if err := store.appendExchange(conv, user1, reply1); err != nil {
+	if err := store.AppendExchange(conv, user1, reply1); err != nil {
 		t.Fatal(err)
 	}
 	user2 := storeMessage(3, chatUser, "第二问", chatDone)
 	reply2 := storeMessage(4, chatAssistant, "第二答", chatDone)
-	if err := store.appendExchange(conv, user2, reply2); err != nil {
+	if err := store.AppendExchange(conv, user2, reply2); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := store.deleteFrom(conv.ID, user2.ID); err != nil {
+	if err := store.DeleteFrom(conv.ID, user2.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,20 +175,20 @@ func TestChatStoreDeleteFrom(t *testing.T) {
 func TestChatStoreLatestConversation(t *testing.T) {
 	store := openTestStore(t)
 	first := newConversation()
-	if err := store.appendExchange(first,
+	if err := store.AppendExchange(first,
 		storeMessage(1, chatUser, "旧的", chatDone),
 		storeMessage(2, chatAssistant, "旧的回复", chatDone)); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond)
 	second := newConversation()
-	if err := store.appendExchange(second,
+	if err := store.AppendExchange(second,
 		storeMessage(1, chatUser, "新的", chatDone),
 		storeMessage(2, chatAssistant, "新的回复", chatDone)); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,20 +213,20 @@ func TestChatStorePartsRoundTrip(t *testing.T) {
 		}},
 		{Kind: partText, Round: 1, Text: "读完了。"},
 	}
-	if err := store.appendExchange(conv, user, assistant); err != nil {
+	if err := store.AppendExchange(conv, user, assistant); err != nil {
 		t.Fatal(err)
 	}
 	assistant.Text, assistant.Thinking = "我读一下。读完了。", "先读"
 	assistant.Status = chatDone
-	if err := store.updateMessage(conv.ID, assistant); err != nil {
+	if err := store.UpdateMessage(conv.ID, assistant); err != nil {
 		t.Fatal(err)
 	}
 	note := storeMessage(3, chatLocal, "## 帮助", chatDone)
-	if err := store.appendMessage(conv, note); err != nil {
+	if err := store.AppendMessage(conv, note); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +240,7 @@ func TestChatStorePartsRoundTrip(t *testing.T) {
 	if len(reply.Parts) != 4 {
 		t.Fatalf("parts %+v", reply.Parts)
 	}
-	tool := reply.toolPart(0, 0)
+	tool := reply.ToolPart(0, 0)
 	if tool == nil || tool.Result != "内容" || tool.Name != "read_file" {
 		t.Fatalf("tool %+v", tool)
 	}
@@ -253,15 +257,15 @@ func TestChatStoreSummaryRoundTrip(t *testing.T) {
 	conv := newConversation()
 	user := storeMessage(1, chatUser, "问", chatDone)
 	assistant := storeMessage(2, chatAssistant, "答", chatDone)
-	if err := store.appendExchange(conv, user, assistant); err != nil {
+	if err := store.AppendExchange(conv, user, assistant); err != nil {
 		t.Fatal(err)
 	}
 	conv.Summary = "之前聊了问与答。"
 	conv.SummaryAt = assistant.ID
-	if err := store.saveSummary(conv); err != nil {
+	if err := store.SaveSummary(conv); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,14 +283,14 @@ func TestChatStoreInterruptsTools(t *testing.T) {
 	assistant.Parts = []chatPart{{Kind: partTool, Round: 0, Tool: &toolCall{
 		ID: "call_1", Name: "bash", Arguments: "{}", Status: toolRunning,
 	}}}
-	if err := store.appendExchange(conv, storeMessage(1, chatUser, "跑", chatDone), assistant); err != nil {
+	if err := store.AppendExchange(conv, storeMessage(1, chatUser, "跑", chatDone), assistant); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool := loaded.Messages[1].toolPart(0, 0)
+	tool := loaded.Messages[1].ToolPart(0, 0)
 	if tool == nil || tool.Status != toolError || !tool.IsError {
 		t.Fatalf("tool %+v", tool)
 	}

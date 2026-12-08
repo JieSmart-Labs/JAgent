@@ -1,181 +1,65 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
-	"log"
-	"math"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
+
+	"jagent/internal/config"
+	"jagent/internal/logx"
 )
 
-// The protocols a provider can speak. The values are what the config file
-// stores; the labels are what the settings dialog shows.
+// 配置类型与协议元数据定义在 internal/config；这里保留短名与 app 状态
+// 相关的薄层。
+type (
+	llmConfig       = config.LLMConfig
+	providerConfig  = config.Provider
+	modelConfig     = config.Model
+	mcpServerConfig = config.MCPServer
+	protocolInfo    = config.ProtocolInfo
+)
+
 const (
-	protocolOpenAIChat        = "openai-chat"
-	protocolOpenAIResponses   = "openai-responses"
-	protocolAnthropicMessages = "anthropic-messages"
+	protocolOpenAIChat        = config.ProtocolOpenAIChat
+	protocolOpenAIResponses   = config.ProtocolOpenAIResponses
+	protocolAnthropicMessages = config.ProtocolAnthropicMessages
 )
 
-// protocolInfo names a protocol and the endpoint its requests default to.
-type protocolInfo struct {
-	Value   string
-	Label   string
-	BaseURL string
-}
+func protocolInfoOf(value string) config.ProtocolInfo { return config.ProtocolInfoOf(value) }
+func protocolLabel(value string) string               { return config.ProtocolLabel(value) }
+func protocolValue(label string) string               { return config.ProtocolValue(label) }
+func protocolLabels() []string                        { return config.ProtocolLabels() }
+func defaultEfforts() []string                        { return config.DefaultEfforts() }
 
-// protocolList is every protocol the app can talk to.
-var protocolList = []protocolInfo{
-	{Value: protocolOpenAIChat, Label: "OpenAI Chat", BaseURL: "https://api.openai.com/v1"},
-	{Value: protocolOpenAIResponses, Label: "OpenAI Responses", BaseURL: "https://api.openai.com/v1"},
-	{Value: protocolAnthropicMessages, Label: "Claude Messages", BaseURL: "https://api.anthropic.com/v1"},
-}
+func llmConfigFile() string                           { return config.FilePath() }
+func readLLMConfig(path string) (llmConfig, error)    { return config.Read(path) }
+func writeLLMConfig(path string, cfg llmConfig) error { return config.Write(path, cfg) }
+func displayModelName(m modelConfig) string           { return config.DisplayModelName(m) }
+func displayProviderName(p providerConfig) string     { return config.DisplayProviderName(p) }
+func providerBaseURL(p providerConfig) string         { return config.ProviderBaseURL(p) }
+func providerDefaultBaseURL(p providerConfig) string  { return config.ProviderDefaultBaseURL(p) }
+func modelMeta(m modelConfig) string                  { return config.ModelMeta(m) }
+func providerMeta(p providerConfig) string            { return config.ProviderMeta(p) }
+func formatTokens(n int) string                       { return config.FormatTokens(n) }
+func parseTokenCount(s string) (int, bool)            { return config.ParseTokenCount(s) }
+func parseEfforts(s string) []string                  { return config.ParseEfforts(s) }
 
-// protocolInfoOf finds a protocol, falling back to the first.
-func protocolInfoOf(value string) protocolInfo {
-	for _, p := range protocolList {
-		if p.Value == value {
-			return p
-		}
-	}
-	return protocolList[0]
-}
-
-// protocolLabel is the display name of a protocol value.
-func protocolLabel(value string) string {
-	return protocolInfoOf(value).Label
-}
-
-// protocolValue turns a display name back into its stored value.
-func protocolValue(label string) string {
-	for _, p := range protocolList {
-		if p.Label == label {
-			return p.Value
-		}
-	}
-	return protocolOpenAIChat
-}
-
-// protocolLabels is the list the protocol select shows.
-func protocolLabels() []string {
-	labels := make([]string, len(protocolList))
-	for i, p := range protocolList {
-		labels[i] = p.Label
-	}
-	return labels
-}
-
-// defaultEfforts are the reasoning levels a new model starts with.
-func defaultEfforts() []string {
-	return []string{"低", "中", "高"}
-}
-
-// modelConfig is one model a provider offers.
-type modelConfig struct {
-	Name    string   `json:"name"`
-	ID      string   `json:"id"`
-	Context int      `json:"context,omitempty"`
-	Output  int      `json:"output,omitempty"`
-	Efforts []string `json:"efforts,omitempty"`
-}
-
-// providerConfig is one provider account: what it is called, how to reach
-// it, the key it authenticates with, and the models chosen from it.
-type providerConfig struct {
-	Name     string        `json:"name"`
-	ID       string        `json:"id"`
-	Protocol string        `json:"protocol"`
-	BaseURL  string        `json:"base_url,omitempty"`
-	APIKey   string        `json:"api_key,omitempty"`
-	Models   []modelConfig `json:"models,omitempty"`
-}
-
-// mcpServerConfig is one MCP server the app can connect to: a local
-// command over stdio, or a Streamable HTTP endpoint.
-type mcpServerConfig struct {
-	Name      string            `json:"name"`
-	Enabled   bool              `json:"enabled"`
-	Transport string            `json:"transport,omitempty"` // stdio | http
-	Command   string            `json:"command,omitempty"`
-	Args      []string          `json:"args,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
-}
-
-// llmConfig is the whole file at ~/.jagent/config.json.
-type llmConfig struct {
-	Providers  []providerConfig  `json:"providers"`
-	MCPServers []mcpServerConfig `json:"mcp_servers,omitempty"`
-}
-
-// llmConfigFile returns where the provider settings live. The key sits in
-// the file as it is, without encryption.
-func llmConfigFile() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".jagent", "config.json")
-}
-
-// readLLMConfig loads the provider settings at path.
-func readLLMConfig(path string) (llmConfig, error) {
-	var cfg llmConfig
-	if path == "" {
-		return cfg, fs.ErrNotExist
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return cfg, err
-	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		return cfg, err
-	}
-	return cfg, nil
-}
-
-// writeLLMConfig saves the provider settings at path, readable by the
-// owner alone since it holds the keys.
-func writeLLMConfig(path string, cfg llmConfig) error {
-	if path == "" {
-		return errors.New("没有配置路径")
-	}
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		return err
-	}
-	// An existing file keeps its old mode; tighten it.
-	return os.Chmod(path, 0o600)
-}
-
-// loadConfig reads the provider settings into the app. A missing file
-// leaves the built-in demo models in place until a provider is added.
+// loadConfig 把提供商设置读进应用。文件缺失时保留内置示例模型，直到用户
+// 添加提供商。
 func (a *app) loadConfig() {
 	a.configFile = llmConfigFile()
 	if a.configFile == "" {
-		log.Printf("config: no config path")
+		logx.Warnf("config", "no config path")
 		return
 	}
 	cfg, err := readLLMConfig(a.configFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		log.Printf("config: %s not found, using demo models", a.configFile)
+		logx.Infof("config", "%s not found, using demo models", logx.SafePath(a.configFile))
 		return
 	}
 	if err != nil {
 		a.configError = err.Error()
-		log.Printf("config: read %s: %v", a.configFile, err)
+		logx.Warnf("config", "read %s: %v", logx.SafePath(a.configFile), err)
 		return
 	}
 	a.providers = cfg.Providers
@@ -184,28 +68,27 @@ func (a *app) loadConfig() {
 	for _, p := range a.providers {
 		models += len(p.Models)
 	}
-	log.Printf("config: loaded %d providers, %d models, %d mcp servers from %s",
-		len(a.providers), models, len(a.mcpServers), a.configFile)
+	logx.Infof("config", "loaded %d providers, %d models, %d mcp servers from %s",
+		len(a.providers), models, len(a.mcpServers), logx.SafePath(a.configFile))
 }
 
-// saveConfig writes the provider settings back, once the app has a file.
+// saveConfig 把提供商设置写回文件。
 func (a *app) saveConfig() {
 	if a.configFile == "" {
-		log.Printf("config: no path to save")
+		logx.Warnf("config", "no path to save")
 		return
 	}
 	if err := writeLLMConfig(a.configFile, llmConfig{Providers: a.providers, MCPServers: a.mcpServers}); err != nil {
 		a.configError = err.Error()
-		log.Printf("config: save %s: %v", a.configFile, err)
+		logx.Errorf("config", "save %s: %v", logx.SafePath(a.configFile), err)
 		return
 	}
 	a.configError = ""
-	log.Printf("config: saved %d providers, %d mcp servers to %s", len(a.providers), len(a.mcpServers), a.configFile)
+	logx.Infof("config", "saved %d providers, %d mcp servers to %s", len(a.providers), len(a.mcpServers), logx.SafePath(a.configFile))
 }
 
-// models flattens every configured provider into the list the composer
-// and its menus use. Until a provider with models exists, the demo models
-// stand in.
+// models 把每个配置的提供商摊平成输入卡与菜单使用的列表。没有配置
+// 提供商时，返回内置示例模型。
 func (a *app) models() []modelInfo {
 	if len(a.providers) == 0 {
 		return modelList
@@ -226,9 +109,8 @@ func (a *app) models() []modelInfo {
 	return out
 }
 
-// selectedModel returns the provider and model the composer sends to, in
-// the same order models() lists them. It reports false before a provider
-// is configured, or when the chosen index has no model behind it.
+// selectedModel 返回输入卡发送到的提供商与模型，顺序与 models() 一致。
+// 未配置提供商或索引后面没有模型时报告 false。
 func (a *app) selectedModel() (providerConfig, modelConfig, bool) {
 	if len(a.providers) == 0 {
 		return providerConfig{}, modelConfig{}, false
@@ -248,46 +130,8 @@ func (a *app) selectedModel() (providerConfig, modelConfig, bool) {
 	return providerConfig{}, modelConfig{}, false
 }
 
-// displayModelName is the name a model shows by, falling back to its id.
-func displayModelName(m modelConfig) string {
-	if strings.TrimSpace(m.Name) != "" {
-		return m.Name
-	}
-	if strings.TrimSpace(m.ID) != "" {
-		return m.ID
-	}
-	return "未命名模型"
-}
-
-// displayProviderName is the name a provider shows by, falling back to its
-// id and then to a generic name.
-func displayProviderName(p providerConfig) string {
-	if strings.TrimSpace(p.Name) != "" {
-		return p.Name
-	}
-	if strings.TrimSpace(p.ID) != "" {
-		return p.ID
-	}
-	return "未命名提供商"
-}
-
-// providerBaseURL is the endpoint a provider's requests go to, empty when
-// the protocol's default applies.
-func providerBaseURL(p providerConfig) string {
-	if base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/"); base != "" {
-		return base
-	}
-	return strings.TrimRight(protocolInfoOf(p.Protocol).BaseURL, "/")
-}
-
-// providerDefaultBaseURL is the hint the Base URL field shows.
-func providerDefaultBaseURL(p providerConfig) string {
-	return protocolInfoOf(p.Protocol).BaseURL
-}
-
-// mergeModels adds the models a provider returned, keeping what the user
-// already set for models that are there and filling what the API knows.
-// It returns how many models were added.
+// mergeModels 把提供商返回的模型并进配置：已有模型保留用户设置的字段，
+// 只补空缺；新模型追加。返回新增数量。
 func (a *app) mergeModels(pi int, fetched []modelConfig) int {
 	if pi < 0 || pi >= len(a.providers) {
 		return 0
@@ -324,12 +168,11 @@ func (a *app) mergeModels(pi int, fetched []modelConfig) int {
 		added++
 	}
 	a.clampSelectedModel()
-	log.Printf("config: merged %d of %d models into %s", added, len(fetched), displayProviderName(*p))
+	logx.Noticef("config", "merged %d of %d models into %s", added, len(fetched), displayProviderName(*p))
 	return added
 }
 
-// clampSelectedModel keeps the chosen model and effort inside the list the
-// providers now offer.
+// clampSelectedModel 把选中的模型与档位收在提供商当前提供的范围内。
 func (a *app) clampSelectedModel() {
 	n := len(a.models())
 	if n == 0 {
@@ -345,88 +188,4 @@ func (a *app) clampSelectedModel() {
 	if levels := a.currentLevels(); len(levels) > 0 && a.level >= len(levels) {
 		a.level = len(levels) - 1
 	}
-}
-
-// formatTokens writes a token count the way model lists read, as 200k or
-// 1M, and an em dash for a count that is not set.
-func formatTokens(n int) string {
-	if n <= 0 {
-		return "—"
-	}
-	switch {
-	case n >= 1_000_000:
-		return trimDecimal(float64(n)/1_000_000) + "M"
-	case n >= 1000:
-		return trimDecimal(float64(n)/1000) + "k"
-	default:
-		return strconv.Itoa(n)
-	}
-}
-
-func trimDecimal(v float64) string {
-	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
-}
-
-// parseTokenCount reads a token count the user typed, as 200000, 200k or
-// 1M. It reports false when the text is not a count.
-func parseTokenCount(s string) (int, bool) {
-	s = strings.TrimSpace(s)
-	s = strings.NewReplacer(",", "", "，", "", "_", "", " ", "").Replace(s)
-	if s == "" {
-		return 0, true
-	}
-	mult := 1.0
-	switch s[len(s)-1] {
-	case 'k', 'K':
-		mult, s = 1000, s[:len(s)-1]
-	case 'm', 'M':
-		mult, s = 1_000_000, s[:len(s)-1]
-	}
-	if s == "" {
-		return 0, false
-	}
-	v, err := strconv.ParseFloat(s, 64)
-	if err != nil || v < 0 {
-		return 0, false
-	}
-	return int(math.Round(v * mult)), true
-}
-
-// parseEfforts splits the thinking levels the user typed, as "低, 中, 高".
-func parseEfforts(s string) []string {
-	fields := strings.FieldsFunc(s, func(r rune) bool {
-		switch r {
-		case ',', '，', '、', '/', '|':
-			return true
-		}
-		return false
-	})
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
-		if f = strings.TrimSpace(f); f != "" {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-// modelMeta is the one-line summary of a model's settings.
-func modelMeta(m modelConfig) string {
-	parts := []string{
-		"上下文 " + formatTokens(m.Context),
-		"输出 " + formatTokens(m.Output),
-	}
-	if len(m.Efforts) > 0 {
-		parts = append(parts, "思考 "+strings.Join(m.Efforts, "·"))
-	}
-	return strings.Join(parts, " · ")
-}
-
-// providerMeta is the one-line summary of a provider in the list.
-func providerMeta(p providerConfig) string {
-	parts := []string{protocolLabel(p.Protocol), fmt.Sprintf("%d 个模型", len(p.Models))}
-	if strings.TrimSpace(p.APIKey) == "" {
-		parts = append(parts, "缺少 API Key")
-	}
-	return strings.Join(parts, " · ")
 }

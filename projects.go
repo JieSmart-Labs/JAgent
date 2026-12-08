@@ -2,56 +2,65 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"jagent/internal/logx"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// projectGroup is one folder and the threads stored under it. Projects are
-// derived from the conversations, so several threads share one folder.
+// projectGroup 是一个显式项目及其下存储的会话。项目由用户在侧栏新建，
+// 会话在创建时按当前文件夹归入项目。
 type projectGroup struct {
+	ID            string
+	Name          string
 	Root          string
 	Conversations []conversationSummary
 }
 
-// loadProjects reads the stored threads and groups them by folder, the
-// newest project first, as the rows were ordered.
+// loadProjects 读取项目与未归档会话，按 project_id 归组；不归属任何项目
+// （或项目已不存在）的会话放进 chatConversations，供侧栏「对话」列表。
+// 项目与会话都保持存储层的更新时间倒序。
 func (a *app) loadProjects() {
 	a.projectsDirty = false
+	a.chatConversations = nil
 	if a.chatStore == nil {
 		a.projects = nil
 		return
 	}
-	list, err := a.chatStore.listConversations()
+	projects, err := a.chatStore.ListProjects()
 	if err != nil {
 		a.setChatError(err)
 		a.projects = nil
 		return
 	}
-	groups := make([]projectGroup, 0, len(list))
-	index := map[string]int{}
+	list, err := a.chatStore.ListConversations()
+	if err != nil {
+		a.setChatError(err)
+		a.projects = nil
+		return
+	}
+	groups := make([]projectGroup, 0, len(projects))
+	index := make(map[string]int, len(projects))
+	for _, project := range projects {
+		index[project.ID] = len(groups)
+		groups = append(groups, projectGroup{ID: project.ID, Name: project.Name, Root: project.Root})
+	}
 	for _, conv := range list {
-		root := conv.Workspace
-		if root == "" {
-			root = a.workspaceRoot
+		if i, ok := index[conv.ProjectID]; ok && conv.ProjectID != "" {
+			groups[i].Conversations = append(groups[i].Conversations, conv)
+			continue
 		}
-		i, ok := index[root]
-		if !ok {
-			i = len(groups)
-			index[root] = i
-			groups = append(groups, projectGroup{Root: root})
-		}
-		groups[i].Conversations = append(groups[i].Conversations, conv)
+		a.chatConversations = append(a.chatConversations, conv)
 	}
 	a.projects = groups
-	log.Printf("project: loaded conversations=%d projects=%d", len(list), len(groups))
+	logx.Infof("project", "loaded conversations=%d projects=%d loose=%d", len(list), len(groups), len(a.chatConversations))
 }
 
-// projectsView is the sidebar's 项目 page: threads grouped by folder.
+// projectsView 是侧栏的「项目」页：逐个列出显式项目及其会话。
 func (a *app) projectsView(c *ui.Context) {
 	t := c.Theme()
 	ui.Scroll(c).FillWidth().Grow(1).Children(func() {
@@ -66,7 +75,7 @@ func (a *app) projectsView(c *ui.Context) {
 					if a.chatError != "" {
 						a.projectEmpty(c, "读取项目失败："+a.chatError, true)
 					} else {
-						a.projectEmpty(c, "还没有会话。发送第一条消息后，当前工作区会成为一个项目。", false)
+						a.projectEmpty(c, "还没有项目。点侧栏「项目」右侧的加号选择一个文件夹新建项目。", false)
 					}
 					return
 				}
@@ -81,31 +90,31 @@ func (a *app) projectsView(c *ui.Context) {
 	})
 }
 
-// projectEmpty is the page's box for no rows, red when storage failed.
+// projectEmpty 是页面在没有行时显示的框，存储失败时用红色。
 func (a *app) projectEmpty(c *ui.Context, message string, failed bool) {
 	t := c.Theme()
 	color := t.TextMuted
 	if failed {
 		color = t.Danger
 	}
-	ui.Box(c).FillWidth().Padding(16, 14).Radius(12).
+	ui.Box(c).FillWidth().Padding(16, 14).Radius(radiusCard).
 		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.22)).Children(func() {
 		ui.Text(c, message).FontSize(textSmall).TextColor(color)
 	})
 }
 
-// projectGroupView is one folder: a header that folds its threads, then
-// the threads themselves.
+// projectGroupView 绘制一个项目：可折叠其会话的标题行，然后是会话本身。
 func (a *app) projectGroupView(c *ui.Context, group projectGroup) {
 	t := c.Theme()
 	open := a.projectOpen(group.Root)
-	name := filepath.Base(group.Root)
+	name := group.Name
+	if name == "" {
+		name = filepath.Base(group.Root)
+	}
 
 	head := ui.ButtonBase(c).FillWidth().Padding(9, 10).Radius(10).
 		AlignItems(ui.Center).Gap(8).Label(name).Cursor(ui.CursorPointer)
-	if head.Hovered() {
-		head.Background(t.SurfaceHover.Alpha(0.38))
-	}
+	head.Background(hoverTint(head, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
 	head.Children(func() {
 		chev := appIcon(c, iconChevronDown, 11, t.TextMuted, head.Hovered())
 		if !open {
@@ -132,7 +141,7 @@ func (a *app) projectGroupView(c *ui.Context, group projectGroup) {
 	})
 }
 
-// projectConversationRow is one stored thread; a click opens it.
+// projectConversationRow 是一条已存储的会话，点击即可打开。
 func (a *app) projectConversationRow(c *ui.Context, conv conversationSummary) {
 	t := c.Theme()
 	selected := a.chat != nil && a.chat.ID == conv.ID
@@ -142,11 +151,10 @@ func (a *app) projectConversationRow(c *ui.Context, conv conversationSummary) {
 	}
 	row := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 10).Radius(8).
 		AlignItems(ui.Center).Gap(8).Label(title).Cursor(ui.CursorPointer)
-	switch {
-	case selected:
+	if selected {
 		row.Background(t.Accent.Alpha(0.12))
-	case row.Hovered():
-		row.Background(t.SurfaceHover.Alpha(0.38))
+	} else {
+		row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
 	}
 	row.Children(func() {
 		color, weight := t.TextMuted, 400
@@ -162,8 +170,7 @@ func (a *app) projectConversationRow(c *ui.Context, conv conversationSummary) {
 	}
 }
 
-// projectOpen says whether a group shows its threads; the active project
-// starts open.
+// projectOpen 报告一个分组是否展开其会话；当前项目默认展开。
 func (a *app) projectOpen(root string) bool {
 	if open, ok := a.projectsOpen[root]; ok {
 		return open
@@ -171,9 +178,8 @@ func (a *app) projectOpen(root string) bool {
 	return root == a.workspaceRoot
 }
 
-// openConversation loads a stored thread, makes its folder the active
-// project, and shows it in the chat section. A running reply is settled
-// first, so the thread left behind keeps what it had.
+// openConversation 加载一条已存储的会话，把它的文件夹设为当前项目，并在
+// 对话分区中显示。正在进行的回复会先结束，让被留下的会话保住已有内容。
 func (a *app) openConversation(id string) {
 	if id == "" || a.chatStore == nil {
 		return
@@ -183,13 +189,13 @@ func (a *app) openConversation(id string) {
 		a.focusComposer = true
 		return
 	}
-	conv, err := a.chatStore.conversationByID(id)
+	conv, err := a.chatStore.ConversationByID(id)
 	if err != nil {
 		a.setChatError(err)
 		return
 	}
 	if conv == nil {
-		log.Printf("project: conversation %s not found", id)
+		logx.Warnf("project", "conversation %s not found", id)
 		return
 	}
 
@@ -210,17 +216,16 @@ func (a *app) openConversation(id string) {
 		root = a.workspaceRoot
 	}
 	if !a.setWorkspace(root, true) {
-		log.Printf("project: workspace %s unavailable for conversation=%s, keeping %s", root, conv.ID, a.workspaceRoot)
+		logx.Warnf("project", "workspace %s unavailable for conversation=%s, keeping %s", logx.SafePath(root), conv.ID, logx.SafePath(a.workspaceRoot))
 		conv.Workspace = a.workspaceRoot
 	}
 	a.clearChatError()
 	a.section = 0
 	a.focusComposer = true
-	log.Printf("chat: opened conversation=%s workspace=%s messages=%d", conv.ID, conv.Workspace, len(conv.Messages))
+	logx.Noticef("chat", "opened conversation=%s workspace=%s messages=%d", conv.ID, logx.SafePath(conv.Workspace), len(conv.Messages))
 }
 
-// relativeTime names when a thread last changed, in the page's local
-// terms.
+// relativeTime 以页面的本地表述说明会话最后变更的时间。
 func relativeTime(ms int64, now time.Time) string {
 	if ms <= 0 {
 		return ""

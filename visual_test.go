@@ -1,3 +1,5 @@
+//go:build visual
+
 package main
 
 import (
@@ -39,10 +41,10 @@ func TestVisualStates(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	click(t, tt, "Context 0%")
+	click(t, tt, contextLabel(a))
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-context.png")
-	click(t, tt, "Context 0%")
+	click(t, tt, contextLabel(a))
 
 	a.addAttachmentPaths([]string{"README.md", "resources/icon.png"})
 	tt.Frame()
@@ -72,10 +74,10 @@ func TestVisualStates(t *testing.T) {
 	saveShot(t, t4, "/tmp/jagent-plus.png")
 
 	a5 := newApp()
-	a5.chat.add(chatUser, "你好", chatDone)
-	reply := a5.chat.add(chatAssistant, "", chatStreaming)
+	a5.chat.Add(chatUser, "你好", chatDone)
+	reply := a5.chat.Add(chatAssistant, "", chatStreaming)
 	reply.Thinking = "先确认用户想聊什么，再给出简短回答。"
-	reply.thinkingOpen = true
+	reply.ThinkingOpen = true
 	a5.busy, a5.stopping = true, true
 	t5 := ui.NewTester(a5.view, windowWidth, windowHeight)
 	t5.Frame()
@@ -86,15 +88,15 @@ func TestVisualStates(t *testing.T) {
 // the model's reply as Markdown, and the thinking fold above it.
 func TestVisualChat(t *testing.T) {
 	a := newApp()
-	a.chat.add(chatUser, "帮我用 Go 写一个带毛玻璃的侧栏，可以收起。", chatDone)
-	older := a.chat.add(chatAssistant, "先检查窗口的最小宽度，再按断点设计侧栏。", chatDone)
+	a.chat.Add(chatUser, "帮我用 Go 写一个带毛玻璃的侧栏，可以收起。", chatDone)
+	older := a.chat.Add(chatAssistant, "先检查窗口的最小宽度，再按断点设计侧栏。", chatDone)
 	older.Thinking = "先确认窗口尺寸和侧栏收起后的布局，再决定断点。"
-	a.chat.add(chatUser, "再加一个对话页，用户消息用气泡，助手回复直接铺在页面上。", chatDone)
-	latest := a.chat.add(chatAssistant,
-		"## 对话页\n\n- 用户消息靠右，气泡下放 `复制` 与 `编辑`\n- 助手回复用 Markdown 直接铺开\n\n```go\nui.List(c, &app.chatList, len(app.chat.Messages), app.chatRow)\n```",
+	a.chat.Add(chatUser, "再加一个对话页，用户消息用气泡，助手回复直接铺在页面上。", chatDone)
+	latest := a.chat.Add(chatAssistant,
+		"## 对话页\n\n- 用户消息靠右，气泡下放复制与编辑图标\n- 助手回复用 Markdown 直接铺开\n\n```go\nui.List(c, &app.chatList, len(app.chat.Messages), app.chatRow)\n```",
 		chatDone)
 	latest.Thinking = "消息列表与输入卡要放进同一列，列表跟随末尾，折叠切换时保持位置。"
-	latest.thinkingOpen = true
+	latest.ThinkingOpen = true
 
 	tt := ui.NewTester(a.view, windowWidth, windowHeight)
 	tt.SetDark(true)
@@ -111,11 +113,11 @@ func TestVisualChat(t *testing.T) {
 	saveShot(t, tt, "/tmp/jagent-chat-edit.png")
 
 	narrow := newApp()
-	narrow.chat.add(chatUser, "窄窗口下气泡也不该撑破内容区。", chatDone)
-	reply := narrow.chat.add(chatAssistant,
+	narrow.chat.Add(chatUser, "窄窗口下气泡也不该撑破内容区。", chatDone)
+	reply := narrow.chat.Add(chatAssistant,
 		"气泡最大 560，助手内容与输入卡同宽，窄窗口时一起收缩。", chatDone)
 	reply.Thinking = "先量可用宽度，再决定气泡上限。"
-	reply.thinkingOpen = true
+	reply.ThinkingOpen = true
 	nt := ui.NewTester(narrow.view, minWindowWidth, minWindowHeight)
 	nt.SetDark(true)
 	nt.Frame()
@@ -270,10 +272,10 @@ func TestVisualProviderSettings(t *testing.T) {
 func TestVisualToolCards(t *testing.T) {
 	a, tt := newTester(t)
 	tt.SetDark(true)
-	a.chat.add(chatUser, "读一下 README，再跑个命令", chatDone)
-	m := a.chat.add(chatAssistant, "", chatDone)
+	a.chat.Add(chatUser, "读一下 README，再跑个命令", chatDone)
+	m := a.chat.Add(chatAssistant, "", chatDone)
 	m.Thinking = "先读再跑。"
-	m.thinkingOpen = true
+	m.ThinkingOpen = true
 	m.Parts = []chatPart{
 		{Kind: partThinking, Round: 0, Text: "先读再跑。"},
 		{Kind: partText, Round: 0, Text: "我先看看 README。"},
@@ -286,7 +288,7 @@ func TestVisualToolCards(t *testing.T) {
 			Status: toolAwaiting, Approval: "执行命令", StreamIndex: 1,
 		}},
 	}
-	m.aggregate()
+	m.Aggregate()
 	a.pendingApprovals[toolApprovalKey(m.Key, 0, 1)] = make(chan approvalChoice, 1)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-tool-cards.png")
@@ -301,6 +303,7 @@ func TestVisualMCPSettings(t *testing.T) {
 	a.mcpServers = []mcpServerConfig{
 		{Name: "everything", Enabled: true, Transport: "stdio", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-everything"}},
 		{Name: "remote", Enabled: false, Transport: "http", URL: "https://example.com/mcp"},
+		{Name: "empty", Enabled: true, Transport: "stdio"},
 	}
 	a.openSettingsTab(settingsMCP)
 	tt.Frame()
@@ -308,7 +311,14 @@ func TestVisualMCPSettings(t *testing.T) {
 	click(t, tt, "everything")
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-mcp-editor.png")
+	a.mcpView = 1
+	a.refreshMCPJSON(a.mcpServers[a.mcpEditor])
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-mcp-json.png")
 	tt.SetDark(false)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-mcp-json-light.png")
+	a.mcpView = 0
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-mcp-editor-light.png")
 }
@@ -339,6 +349,7 @@ func TestVisualWorkspaceSettings(t *testing.T) {
 func TestVisualPanels(t *testing.T) {
 	explorer := newApp()
 	explorer.explorerOpen = true
+	explorer.rightView = rightViewFiles
 	et := ui.NewTester(explorer.view, windowWidth, windowHeight)
 	et.SetDark(true)
 	et.Frame()
@@ -346,15 +357,61 @@ func TestVisualPanels(t *testing.T) {
 
 	narrow := newApp()
 	narrow.explorerOpen = true
+	narrow.rightView = rightViewFiles
 	nt := ui.NewTester(narrow.view, minWindowWidth, minWindowHeight)
 	nt.SetDark(true)
 	nt.Frame()
 	saveShot(t, nt, "/tmp/jagent-explorer-narrow.png")
 
+	chooser := newApp()
+	chooser.explorerOpen = true
+	ct := ui.NewTester(chooser.view, windowWidth, windowHeight)
+	ct.SetDark(true)
+	ct.Frame()
+	saveShot(t, ct, "/tmp/jagent-right-rail.png")
+
+	chooserNarrow := newApp()
+	chooserNarrow.explorerOpen = true
+	cnt := ui.NewTester(chooserNarrow.view, minWindowWidth, minWindowHeight)
+	cnt.SetDark(true)
+	cnt.Frame()
+	saveShot(t, cnt, "/tmp/jagent-right-rail-narrow.png")
+
+	railTerm := newApp()
+	railTerm.explorerOpen = true
+	railTerm.rightView = rightViewTerminal
+	railTerm.railTerm.err = "缺少 libghostty-vt"
+	rt := ui.NewTester(railTerm.view, windowWidth, windowHeight)
+	rt.SetDark(true)
+	rt.Frame()
+	saveShot(t, rt, "/tmp/jagent-right-terminal.png")
+
 	root := t.TempDir()
+	other := "/Users/example/另一个项目"
 	store := openTestStore(t)
-	alpha := storeThread(t, store, root, "右侧栏里展开当前文件夹")
-	storeThread(t, store, "/Users/example/另一个项目", "另一个项目里的会话")
+	alphaProject, err := store.CreateProject("JAgent", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherProject, err := store.CreateProject("另一个项目", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha := storeThreadIn(t, store, root, alphaProject.ID, "侧栏里的项目会话")
+	storeThreadIn(t, store, other, otherProject.ID, "另一个项目里的会话")
+	loose := storeThread(t, store, root, "不归属项目的对话")
+
+	tree := newApp()
+	tree.chatStore = store
+	tree.chat = alpha
+	tree.workspaceRoot = root
+	tree.chat.Workspace = root
+	tree.projectsDirty = true
+	tt := ui.NewTester(tree.view, windowWidth, windowHeight)
+	tt.SetDark(true)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-sidebar-tree.png")
+
 	projects := newApp()
 	projects.chatStore = store
 	projects.chat = alpha
@@ -362,15 +419,30 @@ func TestVisualPanels(t *testing.T) {
 	projects.chat.Workspace = root
 	projects.section = 1
 	projects.projectsDirty = true
+	projects.projectsOpen[root] = true
+	projects.projectsOpen[other] = true
 	pt := ui.NewTester(projects.view, windowWidth, windowHeight)
 	pt.SetDark(true)
 	pt.Frame()
 	saveShot(t, pt, "/tmp/jagent-projects.png")
 
+	if err := store.SetConversationArchived(loose.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	archived := newApp()
+	archived.chatStore = store
+	archived.projectsDirty = true
+	archived.openSettingsTab(settingsArchived)
+	archived.archivedDirty = true
+	at := ui.NewTester(archived.view, windowWidth, windowHeight)
+	at.SetDark(true)
+	at.Frame()
+	saveShot(t, at, "/tmp/jagent-archived.png")
+
 	term := newApp()
-	term.termErr = "缺少 libghostty-vt"
+	term.term.err = "缺少 libghostty-vt"
 	term.termOpen = true
-	tt := ui.NewTester(term.view, windowWidth, windowHeight)
+	tt = ui.NewTester(term.view, windowWidth, windowHeight)
 	tt.SetDark(true)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-terminal-error.png")

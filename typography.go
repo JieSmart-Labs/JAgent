@@ -1,17 +1,15 @@
 package main
 
-// Type scale: 15.5 body, major second (1.125), snapped to half points.
-// Every constant is the size the text actually draws at; the name says
-// what the size is for, so a call site reads as a role, not a number.
+// 字号阶梯：正文 14，各角色在原阶梯上乘 0.9 并取整到整数。
+// 每个常量都是文字实际绘制的字号；名字说明用途，调用处读到的是角色而不是数字。
 //
-//	12.25  13.78  15.50  17.44  19.62  22.07  24.83  27.93  31.42  35.35
-//	12.5   14     15.5   17.5   19.5   22     25     28     31.5   35.5
+//	11  13  14  16  18  20  32
 const (
-	textMeta     float32 = 12.5 // captions, categories, hints
-	textSmall    float32 = 14   // dense UI text, menu rows, pills
-	textBody     float32 = 15.5 // navigation, list titles, editor
-	textHeading  float32 = 17.5 // dialog titles
-	textSection  float32 = 19.5 // section headings, large figures
-	textWordmark float32 = 22   // small wordmark
-	textDisplay  float32 = 35.5 // empty-state wordmark
+	textMeta     float32 = 11 // 说明文字、分类、提示
+	textSmall    float32 = 13 // 密集界面文字、菜单行、胶囊按钮
+	textBody     float32 = 14 // 导航、列表标题、编辑器
+	textHeading  float32 = 16 // 对话框标题
+	textSection  float32 = 18 // 分区标题、大号数字
+	textWordmark float32 = 20 // 小号字标
+	textDisplay  float32 = 32 // 空状态字标
 )

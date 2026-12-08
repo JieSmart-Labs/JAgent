@@ -6,29 +6,33 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// menuPanel gives a popover panel the frosted look the composer's menus
-// share.
-func menuPanel(c *ui.Context, p ui.Element, width float32, t *ui.Theme) ui.Element {
+// menuPanel 给弹出层面板套上输入框各菜单共用的磨砂外观。
+func (a *app) menuPanel(c *ui.Context, p ui.Element, width float32, t *ui.Theme) ui.Element {
 	p = p.Width(width).Padding(6).Radius(24).
 		Shadow(0, 18, 44, 0, ui.RGBA(0, 0, 0, 0.42)).
-		AttachEdgeMargin(8)
+		AttachEdgeMargin(8).
+		Key("menu-panel").
+		Transition(ui.ElementTransition{
+			Duration: a.motionDuration(motionEnter),
+			Enter:    &ui.Motion{Opacity: 0, Scale: 0.96, Y: -4},
+		})
 	frostPanel(p, t, 26)
 	return p
 }
 
-// menuTitle is the small heading above a section of a menu.
+// menuTitle 是菜单分区上方的小标题。
 func menuTitle(c *ui.Context, title string, t *ui.Theme) {
 	ui.Row(c).FillWidth().Padding(2, 6).Children(func() {
 		ui.Text(c, title).FontSize(textMeta).FontWeight(500).TextColor(t.Text)
 	})
 }
 
-// permissionMenu offers the three approval modes with their icons and
-// explanations. The full access mode runs amber, as the reference marks it.
+// permissionMenu 列出三种审批模式及其图标和说明。完全访问模式使用琥珀色，
+// 与参考设计的标注一致。
 func (a *app) permissionMenu(c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	ui.PopoverBase(c, anchor, &a.permissionOpen, func(p ui.Element) {
-		p = menuPanel(c, p, 288, t)
+		p = a.menuPanel(c, p, 288, t)
 		p.Children(func() {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				for i, mode := range permissionList {
@@ -36,13 +40,11 @@ func (a *app) permissionMenu(c *ui.Context, anchor ui.Element) {
 					full := i == 2
 					row := ui.Row(c).Height(50).Padding(8).Gap(7).Radius(12).
 						AlignItems(ui.Start).Cursor(ui.CursorPointer)
-					if row.Hovered() {
-						if full {
-							row.Background(permissionColor(2, t).Alpha(0.12))
-						} else {
-							row.Background(t.SurfaceHover)
-						}
+					hover := t.SurfaceHover
+					if full {
+						hover = permissionColor(2, t).Alpha(0.12)
 					}
+					row.Background(hoverTint(row, ui.Color{}, hover))
 					row.Children(func() {
 						iconColor := t.TextMuted
 						titleColor := t.Text
@@ -74,16 +76,15 @@ func (a *app) permissionMenu(c *ui.Context, anchor ui.Element) {
 	})
 }
 
-// modelMenu lists the models, then the effort slider and its stops under
-// a rule.
+// modelMenu 先列出模型，再在分隔线下列出强度滑杆和它的档位。
 func (a *app) modelMenu(c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	if a.modelOpen {
-		// The clouds animate while the menu shows.
+		// 菜单显示期间星云持续动画。
 		c.After(16 * time.Millisecond)
 	}
 	ui.PopoverBase(c, anchor, &a.modelOpen, func(p ui.Element) {
-		p = menuPanel(c, p, 264, t)
+		p = a.menuPanel(c, p, 264, t)
 		p.Children(func() {
 			menuTitle(c, "模型", t)
 			models := a.models()
@@ -93,11 +94,10 @@ func (a *app) modelMenu(c *ui.Context, anchor ui.Element) {
 						selected := i == a.model
 						row := ui.Row(c).Height(34).Padding(8, 10).Gap(4).Radius(12).
 							AlignItems(ui.Center).Cursor(ui.CursorPointer)
-						switch {
-						case selected:
+						if selected {
 							selectedPane(row, t)
-						case row.Hovered():
-							row.Background(t.SurfaceHover.Alpha(0.5))
+						} else {
+							row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.5)))
 						}
 						row.Children(func() {
 							weight := 400
@@ -135,7 +135,7 @@ func (a *app) modelMenu(c *ui.Context, anchor ui.Element) {
 	})
 }
 
-// levelLabels are the clickable stops under the strength slider.
+// levelLabels 是强度滑杆下方可点击的档位标签。
 func (a *app) levelLabels(c *ui.Context, levels []string) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Padding(3, 0, 4, 0).Children(func() {
@@ -150,6 +150,8 @@ func (a *app) levelLabels(c *ui.Context, levels []string) {
 			if b.Hovered() && !selected {
 				color = t.Text
 			}
+			b.Background(hoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
+			b = pressFeedback(b)
 			b.Children(func() {
 				ui.Text(c, level).FontSize(textMeta).FontWeight(weight).TextColor(color).SingleLine()
 			})
@@ -161,18 +163,15 @@ func (a *app) levelLabels(c *ui.Context, levels []string) {
 	})
 }
 
-// plusMenu attaches a file, then offers the three kinds of reference the
-// composer can insert.
+// plusMenu 提供添加文件、插入技能或文件引用，以及 MCP 服务器入口。
 func (a *app) plusMenu(c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	ui.PopoverBase(c, anchor, &a.plusOpen, func(p ui.Element) {
-		p = menuPanel(c, p, 200, t)
+		p = a.menuPanel(c, p, 200, t)
 		p.Children(func() {
 			attach := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			if attach.Hovered() {
-				attach.Background(t.SurfaceHover)
-			}
+			attach.Background(hoverTint(attach, ui.Color{}, t.SurfaceHover))
 			attach.Children(func() {
 				appIcon(c, iconPaperclip, 16, t.TextMuted, attach.Hovered())
 				ui.Text(c, "添加文件").FontSize(textSmall).TextColor(t.Text)
@@ -194,9 +193,7 @@ func (a *app) plusMenu(c *ui.Context, anchor ui.Element) {
 			for _, entry := range rows {
 				row := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
 					AlignItems(ui.Center).Cursor(ui.CursorPointer)
-				if row.Hovered() {
-					row.Background(t.SurfaceHover)
-				}
+				row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover))
 				row.Children(func() {
 					appIcon(c, entry.icon, 16, t.TextMuted, row.Hovered())
 					ui.Text(c, entry.label).FontSize(textSmall)
@@ -208,9 +205,7 @@ func (a *app) plusMenu(c *ui.Context, anchor ui.Element) {
 			}
 			mcpRow := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			if mcpRow.Hovered() {
-				mcpRow.Background(t.SurfaceHover)
-			}
+			mcpRow.Background(hoverTint(mcpRow, ui.Color{}, t.SurfaceHover))
 			mcpRow.Children(func() {
 				appIcon(c, iconBlocks, 16, t.TextMuted, mcpRow.Hovered())
 				ui.Text(c, "MCP 服务器").FontSize(textSmall)

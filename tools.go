@@ -2,204 +2,60 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"jagent/internal/logx"
+	"jagent/internal/tool"
+	"jagent/internal/tools"
 )
 
-// The app's tools are what the model can call beside talking: files, search,
-// a shell, the network, skills, and whatever MCP servers offer. Each one
-// carries the schema the model reads and the risk the approval policy uses.
+// 应用的工具是模型在对话之外可以调用的能力：文件、搜索、shell、网络、
+// 技能，以及 MCP 服务器提供的工具。每个工具都带有模型读取的 schema，
+// 审批策略再按调用判定它的风险等级。
 
-const toolResultLimit = 32 << 10
+const toolResultLimit = tools.ResultLimit
 
-// permissionAsk, permissionAuto and permissionFull are the three approval
-// modes the composer's pill chooses.
-const (
-	permissionAsk  = 0
-	permissionAuto = 1
-	permissionFull = 2
+// 工具目录的类型与审批策略在 internal/tool；下面的别名让执行层与视图
+// 继续使用短名。
+type (
+	toolSpec   = tool.Spec
+	toolResult = tool.Result
+	toolRisk   = tool.Risk
 )
-
-// toolSpec is one tool as the model sees it, plus what the app needs to know
-// before running it.
-type toolSpec struct {
-	Name        string
-	Description string
-	InputSchema map[string]any
-	// Mutating marks a tool that changes files or runs commands; plan mode
-	// leaves those out of the request.
-	Mutating bool
-	// Network marks a tool that reaches the internet.
-	Network bool
-	// ReadOnly is the MCP readOnlyHint; MCP tools without it are mutating.
-	ReadOnly bool
-	// Destructive is the MCP destructiveHint, which always asks in the
-	// auto-approval mode.
-	Destructive bool
-}
-
-// toolResult is what a tool hands back. A tool that fails to run says so as
-// a result, so the model can correct itself instead of the turn dying.
-type toolResult struct {
-	Text    string
-	IsError bool
-}
-
-// toolRisk is the category an approval decision is made from.
-type toolRisk int
 
 const (
-	riskRead toolRisk = iota
-	riskReadOutside
-	riskWrite
-	riskWriteOutside
-	riskExec
-	riskNetwork
-	riskMCP
+	permissionAsk  = tool.PermissionAsk
+	permissionAuto = tool.PermissionAuto
+	permissionFull = tool.PermissionFull
+
+	riskRead         = tool.RiskRead
+	riskReadOutside  = tool.RiskReadOutside
+	riskWrite        = tool.RiskWrite
+	riskWriteOutside = tool.RiskWriteOutside
+	riskExec         = tool.RiskExec
+	riskNetwork      = tool.RiskNetwork
+	riskMCP          = tool.RiskMCP
 )
 
-func (r toolRisk) label() string {
-	switch r {
-	case riskRead:
-		return "读取工作区"
-	case riskReadOutside:
-		return "读取工作区外"
-	case riskWrite:
-		return "写入工作区"
-	case riskWriteOutside:
-		return "写入工作区外"
-	case riskExec:
-		return "执行命令"
-	case riskNetwork:
-		return "访问网络"
-	case riskMCP:
-		return "MCP 工具"
-	}
-	return "工具"
-}
-
-// objectSchema is a JSON Schema object for a tool's parameters.
 func objectSchema(props map[string]any, required ...string) map[string]any {
-	schema := map[string]any{"type": "object", "properties": props}
-	if len(required) > 0 {
-		schema["required"] = required
-	}
-	return schema
+	return tool.ObjectSchema(props, required...)
 }
 
-func stringProperty(description string) map[string]any {
-	return map[string]any{"type": "string", "description": description}
-}
+func stringProperty(description string) map[string]any  { return tool.StringProperty(description) }
+func integerProperty(description string) map[string]any { return tool.IntegerProperty(description) }
+func booleanProperty(description string) map[string]any { return tool.BooleanProperty(description) }
 
-func integerProperty(description string) map[string]any {
-	return map[string]any{"type": "integer", "description": description}
-}
+func builtinToolSpecs() []toolSpec { return tool.BuiltinSpecs() }
 
-func booleanProperty(description string) map[string]any {
-	return map[string]any{"type": "boolean", "description": description}
-}
-
-// builtinToolSpecs is every tool the app ships. The descriptions follow the
-// model's idiom: what the tool does, what it returns, and when to use it.
-func builtinToolSpecs() []toolSpec {
-	return []toolSpec{
-		{
-			Name:        "read_file",
-			Description: "Read a text file from the workspace and return its lines with line numbers. Use it before editing a file.",
-			InputSchema: objectSchema(map[string]any{
-				"path":   stringProperty("File path, relative to the workspace or absolute."),
-				"offset": integerProperty("Zero-based line to start at. Defaults to 0."),
-				"limit":  integerProperty("Maximum lines to return. Defaults to 2000."),
-			}, "path"),
-			ReadOnly: true,
-		},
-		{
-			Name:        "write_file",
-			Description: "Create or overwrite a text file with the given content. Parent directories are created; the write replaces the file atomically.",
-			InputSchema: objectSchema(map[string]any{
-				"path":    stringProperty("File path, relative to the workspace or absolute."),
-				"content": stringProperty("The complete new contents of the file."),
-			}, "path", "content"),
-			Mutating: true,
-		},
-		{
-			Name:        "edit_file",
-			Description: "Replace an exact string in a text file. Fails when old_string is missing, and fails when it appears more than once unless replace_all is true.",
-			InputSchema: objectSchema(map[string]any{
-				"path":        stringProperty("File path, relative to the workspace or absolute."),
-				"old_string":  stringProperty("The exact text to replace."),
-				"new_string":  stringProperty("The replacement text."),
-				"replace_all": booleanProperty("Replace every occurrence instead of requiring a unique match."),
-			}, "path", "old_string", "new_string"),
-			Mutating: true,
-		},
-		{
-			Name:        "list_dir",
-			Description: "List a directory's entries, with a trailing slash on directories.",
-			InputSchema: objectSchema(map[string]any{
-				"path": stringProperty("Directory path, relative to the workspace. Defaults to the workspace root."),
-			}),
-			ReadOnly: true,
-		},
-		{
-			Name:        "glob",
-			Description: "Find files by glob pattern, for example **/*.go or cmd/*.sh. Matches paths relative to the workspace.",
-			InputSchema: objectSchema(map[string]any{
-				"pattern": stringProperty("Glob pattern. ** crosses directories."),
-				"path":    stringProperty("Directory to search in. Defaults to the workspace root."),
-			}, "pattern"),
-			ReadOnly: true,
-		},
-		{
-			Name:        "grep",
-			Description: "Search file contents with a regular expression and return matching lines as path:line: text.",
-			InputSchema: objectSchema(map[string]any{
-				"pattern":     stringProperty("Regular expression (Go RE2 syntax)."),
-				"path":        stringProperty("File or directory to search. Defaults to the workspace root."),
-				"glob":        stringProperty("Only search files whose relative path matches this glob, for example **/*.go."),
-				"ignore_case": booleanProperty("Match case-insensitively."),
-			}, "pattern"),
-			ReadOnly: true,
-		},
-		{
-			Name:        "bash",
-			Description: "Run a shell command in the workspace and return its exit code and combined output. Prefer file tools when they do the job; commands that change the machine are subject to approval.",
-			InputSchema: objectSchema(map[string]any{
-				"command":    stringProperty("The command line to run."),
-				"timeout_ms": integerProperty("Timeout in milliseconds. Defaults to 120000, maximum 600000."),
-			}, "command"),
-			Mutating: true,
-		},
-		{
-			Name:        "fetch",
-			Description: "Fetch a URL over HTTP(S) and return its status, content type and text. HTML is reduced to readable text.",
-			InputSchema: objectSchema(map[string]any{
-				"url": stringProperty("The absolute http:// or https:// URL to fetch."),
-			}, "url"),
-			Network:  true,
-			ReadOnly: true,
-		},
-		{
-			Name:        "skill",
-			Description: "Load the full instructions of a skill by name. Call it when a skill's description matches the task, or when the user names a skill.",
-			InputSchema: objectSchema(map[string]any{
-				"name": stringProperty("The skill's name, as listed in the system prompt."),
-			}, "name"),
-			ReadOnly: true,
-		},
-	}
-}
-
-// toolSpecs is the catalog a request carries: built-ins plus MCP tools. Plan
-// mode drops everything that could change the machine.
+// toolSpecs 是请求携带的工具目录：内置工具加上 MCP 工具。计划模式会去掉
+// 所有可能改动机器的工具。
 func (a *app) toolSpecs(planMode bool) []toolSpec {
 	specs := builtinToolSpecs()
 	if a.mcp != nil {
-		specs = append(specs, a.mcp.specs()...)
+		specs = append(specs, a.mcp.Specs()...)
 	}
 	if !planMode {
 		return specs
@@ -213,7 +69,7 @@ func (a *app) toolSpecs(planMode bool) []toolSpec {
 	return kept
 }
 
-// toolSpecNamed finds one tool by name.
+// toolSpecNamed 按名称查找一个工具。
 func (a *app) toolSpecNamed(name string) (toolSpec, bool) {
 	for _, spec := range a.toolSpecs(false) {
 		if spec.Name == name {
@@ -223,8 +79,8 @@ func (a *app) toolSpecNamed(name string) (toolSpec, bool) {
 	return toolSpec{}, false
 }
 
-// toolRiskOf classifies a call so the permission mode can decide whether to
-// ask. It reads arguments, so a malformed call still gets a plausible risk.
+// toolRiskOf 对调用分类，供权限模式决定是否询问。它只读取参数，因此
+// 格式错误的调用也能得到合理的风险等级。
 func (a *app) toolRiskOf(call *toolCall, spec toolSpec) toolRisk {
 	switch {
 	case strings.HasPrefix(call.Name, mcpToolPrefix):
@@ -248,79 +104,19 @@ func (a *app) toolRiskOf(call *toolCall, spec toolSpec) toolRisk {
 	}
 }
 
-// needsApproval applies the three modes to a risk. Workspace reads and writes
-// run unattended; outside access, commands and the network are what the modes
-// moderate.
+// needsApproval 是 internal/tool 审批策略的薄封装。
 func needsApproval(mode int, risk toolRisk, spec toolSpec, call *toolCall) bool {
-	if mode >= permissionFull {
-		return false
-	}
-	switch risk {
-	case riskRead, riskWrite:
-		return false
-	case riskReadOutside:
-		return mode == permissionAsk
-	case riskWriteOutside:
-		return mode <= permissionAuto
-	case riskExec:
-		if mode == permissionAsk {
-			return true
-		}
-		return riskyCommand(argString(call.Arguments, "command"))
-	case riskNetwork:
-		return mode == permissionAsk
-	case riskMCP:
-		if mode == permissionAsk {
-			return true
-		}
-		return spec.Destructive
-	}
-	return true
+	return tool.NeedsApproval(mode, risk, spec, call.Name, call.Arguments)
 }
 
-// approvalKey names what "always allow" covers: a tool, a command's first
-// word, a host, or one MCP tool. Session-wide, so a broad key stays visible
-// by its effect on the next call.
+// approvalKey 是 internal/tool 审批 key 的薄封装。
 func approvalKey(call *toolCall) string {
-	switch {
-	case strings.HasPrefix(call.Name, mcpToolPrefix):
-		return call.Name
-	case call.Name == "bash":
-		fields := strings.Fields(argString(call.Arguments, "command"))
-		if len(fields) == 0 {
-			return "bash"
-		}
-		return "bash:" + strings.ToLower(fields[0])
-	case call.Name == "fetch":
-		if host := fetchHost(argString(call.Arguments, "url")); host != "" {
-			return "fetch:" + host
-		}
-		return "fetch"
-	}
-	return call.Name
+	return tool.ApprovalKey(call.Name, call.Arguments)
 }
 
-// riskyCommands are the words that make an auto-approved shell command ask
-// instead. The list is a floor, not a sandbox: full access mode has none.
-var riskyCommands = []string{
-	"rm ", "rmdir", "sudo", "dd ", "mkfs", "shutdown", "reboot", "halt",
-	"chmod", "chown", "kill", "pkill", "truncate", "mv ",
-	"git push", "git reset --hard", "git clean",
-	"> /dev/", "| sh", "| bash", "|sh", "|bash", "curl ", "wget ",
-}
+func riskyCommand(command string) bool { return tool.RiskyCommand(command) }
 
-func riskyCommand(command string) bool {
-	command = " " + strings.ToLower(strings.TrimSpace(command)) + " "
-	for _, word := range riskyCommands {
-		if strings.Contains(command, " "+word) || strings.HasPrefix(strings.TrimSpace(command), word) {
-			return true
-		}
-	}
-	return false
-}
-
-// executeTool runs one call and reports the outcome. A panic in a tool must
-// not take the app down.
+// executeTool 执行一次调用并报告结果。工具中的 panic 不能让应用崩溃。
 func (a *app) executeTool(ctx context.Context, call *toolCall, skills []skill) toolResult {
 	spec, ok := a.toolSpecNamed(call.Name)
 	if !ok {
@@ -331,6 +127,7 @@ func (a *app) executeTool(ctx context.Context, call *toolCall, skills []skill) t
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
+				logx.Criticalf("tool", "%s panic: %v", call.Name, r)
 				res = toolResult{Text: fmt.Sprintf("工具崩溃：%v", r), IsError: true}
 			}
 		}()
@@ -341,15 +138,15 @@ func (a *app) executeTool(ctx context.Context, call *toolCall, skills []skill) t
 		}
 	}()
 	res.Text = truncateToolText(res.Text)
-	status := "ok"
 	if res.IsError {
-		status = "error"
+		logx.Warnf("tool", "%s status=error took=%v bytes=%d", call.Name, time.Since(start), len(res.Text))
+	} else {
+		logx.Noticef("tool", "%s status=ok took=%v bytes=%d", call.Name, time.Since(start), len(res.Text))
 	}
-	log.Printf("tool: %s status=%s took=%v bytes=%d", call.Name, status, time.Since(start), len(res.Text))
 	return res
 }
 
-// runBuiltinTool dispatches the app's own tools.
+// runBuiltinTool 分派应用自带的工具。
 func (a *app) runBuiltinTool(ctx context.Context, call *toolCall, spec toolSpec, skills []skill) toolResult {
 	switch spec.Name {
 	case "read_file":
@@ -374,31 +171,13 @@ func (a *app) runBuiltinTool(ctx context.Context, call *toolCall, spec toolSpec,
 	return toolResult{Text: "这个工具还没有实现：" + spec.Name, IsError: true}
 }
 
-// decodeToolArgs reads a call's arguments into v. Empty arguments mean an
-// empty object, which is what no-argument tools take.
-func decodeToolArgs(raw string, v any) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		raw = "{}"
-	}
-	if err := json.Unmarshal([]byte(raw), v); err != nil {
-		return fmt.Errorf("工具参数不是合法 JSON：%w", err)
-	}
-	return nil
-}
+// decodeToolArgs 是 internal/tool 参数解码的薄封装。
+func decodeToolArgs(raw string, v any) error { return tool.DecodeArgs(raw, v) }
 
-// argString peeks at one string argument without failing the whole call.
-func argString(raw, key string) string {
-	var m map[string]any
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		return ""
-	}
-	s, _ := m[key].(string)
-	return s
-}
+// argString 读取一个字符串参数，缺失或类型不符时返回空串。
+func argString(raw, key string) string { return tool.ArgString(raw, key) }
 
-// truncateToolText keeps a result inside the model's budget, cutting at a
-// rune boundary and saying so.
+// truncateToolText 把结果控制在模型的预算内，在 rune 边界处截断并注明。
 func truncateToolText(s string) string {
 	if len(s) <= toolResultLimit {
 		return s
@@ -407,11 +186,12 @@ func truncateToolText(s string) string {
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
+	logx.Verbosef("tool", "result truncated from %d to %d bytes", len(s), cut)
 	return s[:cut] + "\n…（结果过长，已截断）"
 }
 
-// toolPathInside reports whether a path argument resolves inside the
-// workspace. The path is only read; no file is touched.
+// toolPathInside 报告路径参数是否解析到工作区内。只解析路径，不触碰
+// 文件。
 func (a *app) toolPathInside(path string) bool {
 	_, inside := a.resolveToolPath(path)
 	return inside

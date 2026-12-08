@@ -1,0 +1,61 @@
+//go:build live
+
+package main
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// TestRailTerminalRunsInWorkspace 从视图块打开右栏终端，确认它在工作区
+// 启动、能接收键盘输入，并且与底部终端是两个同时存在的独立会话。
+func TestRailTerminalRunsInWorkspace(t *testing.T) {
+	dir := t.TempDir() + "/rail-marker"
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := newApp()
+	a.workspaceRoot = dir
+	tt := ui.NewTester(a.view, windowWidth, windowHeight)
+	tt.Frame()
+
+	click(t, tt, "展开右侧栏")
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	click(t, tt, "打开终端")
+	tt.Frame()
+
+	deadline := time.Now().Add(20 * time.Second)
+	for a.railTerm.term == nil && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		tt.Frame()
+	}
+	if a.railTerm.term == nil {
+		t.Fatalf("rail terminal did not start: %s", a.railTerm.err)
+	}
+	defer a.railTerm.close()
+	tt.Frame()
+
+	tt.Type("pwd")
+	tt.Key(0, ui.KeyEnter)
+	waitTerminalText(t, tt, a.railTerm.term, "rail-marker")
+
+	// 底部终端仍可独立打开，两个会话不是同一个 shell。
+	a.termOpen = true
+	a.term.focus = true
+	tt.Frame()
+	for a.term.term == nil && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		tt.Frame()
+	}
+	if a.term.term == nil {
+		t.Fatalf("bottom terminal did not start: %s", a.term.err)
+	}
+	defer a.term.close()
+	if a.railTerm.term == a.term.term {
+		t.Fatalf("rail and bottom terminals share one session")
+	}
+}

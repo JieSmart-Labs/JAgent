@@ -47,7 +47,7 @@ func TestAgentToolLoop(t *testing.T) {
 	if reply.Text != "读到了文件内容。" || reply.Status != chatDone {
 		t.Fatalf("reply %+v", reply)
 	}
-	tool := reply.toolPart(0, 0)
+	tool := reply.ToolPart(0, 0)
 	if tool == nil {
 		t.Fatalf("tool part missing: %+v", reply.Parts)
 	}
@@ -90,7 +90,7 @@ func TestAgentApprovalDenied(t *testing.T) {
 	tt.Frame()
 
 	reply := a.chat.Messages[1]
-	tool := reply.toolPart(0, 0)
+	tool := reply.ToolPart(0, 0)
 	if tool == nil || tool.Status != toolRejected {
 		t.Fatalf("tool %+v", tool)
 	}
@@ -124,7 +124,7 @@ func TestAgentAlwaysAllow(t *testing.T) {
 	click(t, tt, "发送")
 	tt.Frame()
 
-	tool := a.chat.Messages[1].toolPart(0, 0)
+	tool := a.chat.Messages[1].ToolPart(0, 0)
 	if tool == nil || tool.Status != toolDone {
 		t.Fatalf("tool %+v", tool)
 	}
@@ -164,7 +164,7 @@ func TestAgentPlanModeBlocksTools(t *testing.T) {
 			t.Fatalf("plan mode offered %q", spec.Name)
 		}
 	}
-	tool := a.chat.Messages[1].toolPart(0, 0)
+	tool := a.chat.Messages[1].ToolPart(0, 0)
 	if tool == nil || tool.Status != toolError || !strings.Contains(tool.Result, "计划模式") {
 		t.Fatalf("tool %+v", tool)
 	}
@@ -194,7 +194,7 @@ func TestAgentToolErrorFeedsBack(t *testing.T) {
 	click(t, tt, "发送")
 	tt.Frame()
 
-	tool := a.chat.Messages[1].toolPart(0, 0)
+	tool := a.chat.Messages[1].ToolPart(0, 0)
 	if tool == nil || tool.Status != toolError || !tool.IsError {
 		t.Fatalf("tool %+v", tool)
 	}
@@ -205,8 +205,8 @@ func TestAgentToolErrorFeedsBack(t *testing.T) {
 
 func TestToolApprovalCard(t *testing.T) {
 	a, tt := newTester(t)
-	a.chat.add(chatUser, "跑个命令", chatDone)
-	m := a.chat.add(chatAssistant, "", chatStreaming)
+	a.chat.Add(chatUser, "跑个命令", chatDone)
+	m := a.chat.Add(chatAssistant, "", chatStreaming)
 	m.Parts = []chatPart{{Kind: partTool, Round: 0, Tool: &toolCall{
 		ID: "call_1", Name: "bash", Arguments: `{"command":"ls"}`,
 		Status: toolAwaiting, Approval: "执行命令", StreamIndex: 0,
@@ -229,7 +229,7 @@ func TestToolApprovalCard(t *testing.T) {
 	default:
 		t.Fatal("approval was not sent")
 	}
-	call := m.toolPart(0, 0)
+	call := m.ToolPart(0, 0)
 	if call == nil || call.Status != toolPending {
 		t.Fatalf("call %+v", call)
 	}
@@ -237,8 +237,8 @@ func TestToolApprovalCard(t *testing.T) {
 
 func TestToolCardResult(t *testing.T) {
 	a, tt := newTester(t)
-	a.chat.add(chatUser, "看看", chatDone)
-	m := a.chat.add(chatAssistant, "", chatDone)
+	a.chat.Add(chatUser, "看看", chatDone)
+	m := a.chat.Add(chatAssistant, "", chatDone)
 	m.Parts = []chatPart{
 		{Kind: partText, Round: 0, Text: "我读一下。"},
 		{Kind: partTool, Round: 0, Tool: &toolCall{
@@ -246,7 +246,7 @@ func TestToolCardResult(t *testing.T) {
 			Result: "文件内容", Status: toolDone, StreamIndex: 0, Expanded: true,
 		}},
 	}
-	m.aggregate()
+	m.Aggregate()
 	tt.Frame()
 	for _, want := range []string{"读取", "README.md", "参数", "结果", "文件内容"} {
 		if !tt.HasText(want) {

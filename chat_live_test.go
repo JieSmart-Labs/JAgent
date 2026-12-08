@@ -35,7 +35,7 @@ func TestLiveExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.close()
+	defer store.Close()
 	a.chatStore = store
 
 	a.doc.SetText(richtext.NewText("请只回复两个字：收到"))
@@ -53,7 +53,7 @@ func TestLiveExchange(t *testing.T) {
 		t.Fatal("empty reply")
 	}
 
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}

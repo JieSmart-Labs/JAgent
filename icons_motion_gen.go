@@ -293,4 +293,33 @@ var iconMotionDefs = map[*ui.SVG]*iconMotionDef{
 			{kind: "keys", on: []string{"chev"}, xs: []float64{-1.2, 0.2}},
 		},
 	),
+	iconCopy: newIconMotionDef(
+		[]iconLayer{
+			{key: "back", d: `M4 8.05C4 6.378 4 5.318 4.659 4.659C5.318 4 6.378 4 8.05 4L10.95 4C12.622 4 13.682 4 14.341 4.659C15 5.318 15 6.378 15 8.05L15 10.95C15 12.622 15 13.682 14.341 14.341C13.682 15 12.622 15 10.95 15L8.05 15C6.378 15 5.318 15 4.659 14.341C4 13.682 4 12.622 4 10.95Z`, inner: `<path d="M4 8.05C4 6.378 4 5.318 4.659 4.659C5.318 4 6.378 4 8.05 4L10.95 4C12.622 4 13.682 4 14.341 4.659C15 5.318 15 6.378 15 8.05L15 10.95C15 12.622 15 13.682 14.341 14.341C13.682 15 12.622 15 10.95 15L8.05 15C6.378 15 5.318 15 4.659 14.341C4 13.682 4 12.622 4 10.95Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+			{key: "front", d: `M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z`, inner: `<path d="M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+		},
+		[]iconFx{
+			{kind: "keys", on: []string{"front"}, xs: []float64{1}, ys: []float64{1}},
+			{kind: "keys", on: []string{"back"}, xs: []float64{-0.9}, ys: []float64{-0.9}},
+		},
+	),
+	iconPencil: newIconMotionDef(
+		[]iconLayer{
+			{key: "pencil", d: `M6.049 20.061C4.584 20.655 3.919 20.925 3.497 20.503C3.075 20.081 3.345 19.416 3.939 17.951L4.621 16.267L16.996 3.893C17.206 3.683 17.806 3.083 18.551 3.083C19.297 3.083 19.897 3.683 20.107 3.893L20.107 3.893C20.317 4.103 20.917 4.703 20.917 5.449C20.917 6.194 20.317 6.794 20.107 7.004L7.733 19.379Z`, inner: `<path d="M6.049 20.061C4.584 20.655 3.919 20.925 3.497 20.503C3.075 20.081 3.345 19.416 3.939 17.951L4.621 16.267L16.996 3.893C17.206 3.683 17.806 3.083 18.551 3.083C19.297 3.083 19.897 3.683 20.107 3.893L20.107 3.893C20.317 4.103 20.917 4.703 20.917 5.449C20.917 6.194 20.317 6.794 20.107 7.004L7.733 19.379Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+			{key: "band", d: `M15.794 5.095L18.905 8.206`, inner: `<path d="M15.794 5.095L18.905 8.206" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+		},
+		[]iconFx{
+			{kind: "orbit", on: []string{"all"}, radius: 0.8, turns: 2},
+		},
+	),
+	iconArchive: newIconMotionDef(
+		[]iconLayer{
+			{key: "box", d: `M5 8V17.5A2.5 2.5 0 0 0 7.5 20H16.5A2.5 2.5 0 0 0 19 17.5V8`, inner: `<path d="M5 8V17.5A2.5 2.5 0 0 0 7.5 20H16.5A2.5 2.5 0 0 0 19 17.5V8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+			{key: "slot", d: `M10 13L14 13`, inner: `<path d="M10 13L14 13" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+			{key: "lid", d: `M4 6C4 5.321 4 4.732 4.366 4.366C4.732 4 5.321 4 6 4L18 4C18.679 4 19.268 4 19.634 4.366C20 4.732 20 5.321 20 6L20 6C20 6.679 20 7.268 19.634 7.634C19.268 8 18.679 8 18 8L6 8C5.321 8 4.732 8 4.366 7.634C4 7.268 4 6.679 4 6Z`, inner: `<path d="M4 6C4 5.321 4 4.732 4.366 4.366C4.732 4 5.321 4 6 4L18 4C18.679 4 19.268 4 19.634 4.366C20 4.732 20 5.321 20 6L20 6C20 6.679 20 7.268 19.634 7.634C19.268 8 18.679 8 18 8L6 8C5.321 8 4.732 8 4.366 7.634C4 7.268 4 6.679 4 6Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+		},
+		[]iconFx{
+			{kind: "keys", on: []string{"lid"}, ys: []float64{-1.6, 0.3}, ms: 300},
+		},
+	),
 }

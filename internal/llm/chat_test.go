@@ -1,4 +1,4 @@
-package main
+package llm
 
 import (
 	"context"
@@ -10,11 +10,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jagent/internal/chat"
+	"jagent/internal/config"
+	"jagent/internal/sse"
+	"jagent/internal/tool"
 )
 
 // streamTestProvider points a provider at a test server.
-func streamTestProvider(protocol, baseURL string) providerConfig {
-	return providerConfig{
+func streamTestProvider(protocol, baseURL string) config.Provider {
+	return config.Provider{
 		Name:     "Test",
 		ID:       "test",
 		Protocol: protocol,
@@ -23,12 +28,12 @@ func streamTestProvider(protocol, baseURL string) providerConfig {
 	}
 }
 
-func streamTestModel(id string) modelConfig {
-	return modelConfig{Name: id, ID: id, Context: 200000, Output: 8192, Efforts: []string{"低", "中", "高", "极高"}}
+func streamTestModel(id string) config.Model {
+	return config.Model{Name: id, ID: id, Context: 200000, Output: 8192, Efforts: []string{"低", "中", "高", "极高"}}
 }
 
-func streamTestRequest(protocol, baseURL, model string, history []chatMessage) streamRequest {
-	return streamRequest{
+func streamTestRequest(protocol, baseURL, model string, history []chat.Message) Request {
+	return Request{
 		Provider: streamTestProvider(protocol, baseURL),
 		Model:    streamTestModel(model),
 		Level:    2,
@@ -41,32 +46,32 @@ type eventSink struct {
 	text      strings.Builder
 	thinking  strings.Builder
 	signature strings.Builder
-	starts    []streamEvent
+	starts    []Event
 	args      map[int]string
 	raw       [][]byte
-	usage     usageInfo
+	usage     chat.UsageInfo
 }
 
 func newEventSink() *eventSink {
 	return &eventSink{args: map[int]string{}}
 }
 
-func (s *eventSink) emit(ev streamEvent) {
+func (s *eventSink) emit(ev Event) {
 	switch ev.Kind {
-	case streamText:
+	case EventText:
 		s.text.WriteString(ev.Text)
-	case streamThinking:
+	case EventThinking:
 		s.thinking.WriteString(ev.Text)
-	case streamSignature:
+	case EventSignature:
 		s.signature.WriteString(ev.Text)
-	case streamToolStart:
+	case EventToolStart:
 		s.starts = append(s.starts, ev)
-	case streamToolArguments:
+	case EventToolArguments:
 		s.args[ev.Index] += ev.Text
-	case streamRawItem:
+	case EventRawItem:
 		s.raw = append(s.raw, append([]byte(nil), ev.Raw...))
-	case streamUsage:
-		s.usage = s.usage.add(ev.Usage)
+	case EventUsage:
+		s.usage = s.usage.Add(ev.Usage)
 	}
 }
 
@@ -115,8 +120,8 @@ func TestStreamOpenAIChat(t *testing.T) {
 
 	sink := newEventSink()
 	err := streamOpenAIChat(context.Background(),
-		streamTestRequest(protocolOpenAIChat, server.URL, "test-model",
-			[]chatMessage{{Role: chatUser, Text: "你好"}}),
+		streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model",
+			[]chat.Message{{Role: chat.RoleUser, Text: "你好"}}),
 		sink.emit)
 	if err != nil {
 		t.Fatal(err)
@@ -157,13 +162,13 @@ func TestStreamOpenAIChatUsage(t *testing.T) {
 	defer server.Close()
 
 	sink := newEventSink()
-	req := streamTestRequest(protocolOpenAIChat, server.URL, "test-model",
-		[]chatMessage{{Role: chatUser, Text: "你好"}})
+	req := streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model",
+		[]chat.Message{{Role: chat.RoleUser, Text: "你好"}})
 	req.CacheKey = "conv-1"
 	if err := streamOpenAIChat(context.Background(), req, sink.emit); err != nil {
 		t.Fatal(err)
 	}
-	want := usageInfo{InputTokens: 20, OutputTokens: 20, CacheReadTokens: 80}
+	want := chat.UsageInfo{InputTokens: 20, OutputTokens: 20, CacheReadTokens: 80}
 	if sink.usage != want {
 		t.Fatalf("usage %+v, want %+v", sink.usage, want)
 	}
@@ -182,13 +187,13 @@ func TestStreamOpenAIChatUsageDeepSeek(t *testing.T) {
 
 	sink := newEventSink()
 	err := streamOpenAIChat(context.Background(),
-		streamTestRequest(protocolOpenAIChat, server.URL, "deepseek-chat",
-			[]chatMessage{{Role: chatUser, Text: "你好"}}),
+		streamTestRequest(config.ProtocolOpenAIChat, server.URL, "deepseek-chat",
+			[]chat.Message{{Role: chat.RoleUser, Text: "你好"}}),
 		sink.emit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := usageInfo{InputTokens: 40, OutputTokens: 10, CacheReadTokens: 60}
+	want := chat.UsageInfo{InputTokens: 40, OutputTokens: 10, CacheReadTokens: 60}
 	if sink.usage != want {
 		t.Fatalf("usage %+v, want %+v", sink.usage, want)
 	}
@@ -220,9 +225,9 @@ func TestStreamOpenAIChatToolCalls(t *testing.T) {
 	defer server.Close()
 
 	sink := newEventSink()
-	req := streamTestRequest(protocolOpenAIChat, server.URL, "test-model",
-		[]chatMessage{{Role: chatUser, Text: "读一下"}})
-	req.Tools = []toolSpec{{Name: "read_file", Description: "read", InputSchema: objectSchema(map[string]any{"path": stringProperty("path")}, "path")}}
+	req := streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model",
+		[]chat.Message{{Role: chat.RoleUser, Text: "读一下"}})
+	req.Tools = []tool.Spec{{Name: "read_file", Description: "read", InputSchema: tool.ObjectSchema(map[string]any{"path": tool.StringProperty("path")}, "path")}}
 	if err := streamOpenAIChat(context.Background(), req, sink.emit); err != nil {
 		t.Fatal(err)
 	}
@@ -264,8 +269,8 @@ func TestStreamOpenAIResponses(t *testing.T) {
 
 	sink := newEventSink()
 	err := streamOpenAIResponses(context.Background(),
-		streamTestRequest(protocolOpenAIResponses, server.URL, "gpt-5.2",
-			[]chatMessage{{Role: chatUser, Text: "你好"}}),
+		streamTestRequest(config.ProtocolOpenAIResponses, server.URL, "gpt-5.2",
+			[]chat.Message{{Role: chat.RoleUser, Text: "你好"}}),
 		sink.emit)
 	if err != nil {
 		t.Fatal(err)
@@ -298,13 +303,13 @@ func TestStreamOpenAIResponsesUsage(t *testing.T) {
 	defer server.Close()
 
 	sink := newEventSink()
-	req := streamTestRequest(protocolOpenAIResponses, server.URL, "gpt-5.2",
-		[]chatMessage{{Role: chatUser, Text: "你好"}})
+	req := streamTestRequest(config.ProtocolOpenAIResponses, server.URL, "gpt-5.2",
+		[]chat.Message{{Role: chat.RoleUser, Text: "你好"}})
 	req.CacheKey = "conv-1"
 	if err := streamOpenAIResponses(context.Background(), req, sink.emit); err != nil {
 		t.Fatal(err)
 	}
-	want := usageInfo{InputTokens: 30, OutputTokens: 30, CacheReadTokens: 70}
+	want := chat.UsageInfo{InputTokens: 30, OutputTokens: 30, CacheReadTokens: 70}
 	if sink.usage != want {
 		t.Fatalf("usage %+v, want %+v", sink.usage, want)
 	}
@@ -325,8 +330,8 @@ func TestStreamOpenAIResponsesFunctionCall(t *testing.T) {
 
 	sink := newEventSink()
 	if err := streamOpenAIResponses(context.Background(),
-		streamTestRequest(protocolOpenAIResponses, server.URL, "gpt-5.2",
-			[]chatMessage{{Role: chatUser, Text: "看看 git"}}),
+		streamTestRequest(config.ProtocolOpenAIResponses, server.URL, "gpt-5.2",
+			[]chat.Message{{Role: chat.RoleUser, Text: "看看 git"}}),
 		sink.emit); err != nil {
 		t.Fatal(err)
 	}
@@ -380,8 +385,8 @@ func TestStreamAnthropic(t *testing.T) {
 
 	sink := newEventSink()
 	err := streamAnthropic(context.Background(),
-		streamTestRequest(protocolAnthropicMessages, server.URL, "claude-sonnet-4-5",
-			[]chatMessage{{Role: chatUser, Text: "你好"}}),
+		streamTestRequest(config.ProtocolAnthropicMessages, server.URL, "claude-sonnet-4-5",
+			[]chat.Message{{Role: chat.RoleUser, Text: "你好"}}),
 		sink.emit)
 	if err != nil {
 		t.Fatal(err)
@@ -442,13 +447,13 @@ func TestStreamAnthropicUsage(t *testing.T) {
 	defer server.Close()
 
 	sink := newEventSink()
-	req := streamTestRequest(protocolAnthropicMessages, server.URL, "claude-sonnet-4-5",
-		[]chatMessage{{Role: chatUser, Text: "你好"}})
+	req := streamTestRequest(config.ProtocolAnthropicMessages, server.URL, "claude-sonnet-4-5",
+		[]chat.Message{{Role: chat.RoleUser, Text: "你好"}})
 	req.System = "系统"
 	if err := streamAnthropic(context.Background(), req, sink.emit); err != nil {
 		t.Fatal(err)
 	}
-	want := usageInfo{InputTokens: 100, OutputTokens: 25, CacheReadTokens: 60, CacheWriteTokens: 10}
+	want := chat.UsageInfo{InputTokens: 100, OutputTokens: 25, CacheReadTokens: 60, CacheWriteTokens: 10}
 	if sink.usage != want {
 		t.Fatalf("usage %+v, want %+v", sink.usage, want)
 	}
@@ -503,10 +508,10 @@ func TestStreamAnthropicToolUse(t *testing.T) {
 	defer server.Close()
 
 	sink := newEventSink()
-	req := streamTestRequest(protocolAnthropicMessages, server.URL, "claude-sonnet-4-5",
-		[]chatMessage{{Role: chatUser, Text: "找 TODO"}})
+	req := streamTestRequest(config.ProtocolAnthropicMessages, server.URL, "claude-sonnet-4-5",
+		[]chat.Message{{Role: chat.RoleUser, Text: "找 TODO"}})
 	req.System = "系统"
-	req.Tools = []toolSpec{{Name: "grep", Description: "grep", InputSchema: objectSchema(map[string]any{"pattern": stringProperty("pattern")}, "pattern")}}
+	req.Tools = []tool.Spec{{Name: "grep", Description: "grep", InputSchema: tool.ObjectSchema(map[string]any{"pattern": tool.StringProperty("pattern")}, "pattern")}}
 	if err := streamAnthropic(context.Background(), req, sink.emit); err != nil {
 		t.Fatal(err)
 	}
@@ -526,8 +531,8 @@ func TestStreamProviderError(t *testing.T) {
 	defer server.Close()
 
 	err := streamOpenAIChat(context.Background(),
-		streamTestRequest(protocolOpenAIChat, server.URL, "test-model", nil),
-		func(streamEvent) {})
+		streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model", nil),
+		func(Event) {})
 	if err == nil || !strings.Contains(err.Error(), "invalid key") {
 		t.Fatalf("error %v", err)
 	}
@@ -545,8 +550,8 @@ func TestStreamStopsAtDone(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- streamOpenAIChat(context.Background(),
-			streamTestRequest(protocolOpenAIChat, server.URL, "test-model", nil),
-			func(streamEvent) {})
+			streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model", nil),
+			func(Event) {})
 	}()
 	select {
 	case err := <-done:
@@ -574,8 +579,8 @@ func TestStreamCancellation(t *testing.T) {
 		cancel()
 	}()
 	err := streamOpenAIChat(ctx,
-		streamTestRequest(protocolOpenAIChat, server.URL, "test-model", nil),
-		func(streamEvent) {})
+		streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model", nil),
+		func(Event) {})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error %v", err)
 	}
@@ -584,7 +589,7 @@ func TestStreamCancellation(t *testing.T) {
 func TestReadSSE(t *testing.T) {
 	input := ": keep-alive\nevent: chunk\nid: 7\ndata: one\ndata: two\n\n"
 	var event, id, data string
-	if err := readSSEWithID(strings.NewReader(input), func(e, i string, d []byte) error {
+	if err := sse.ReadWithID(strings.NewReader(input), func(e, i string, d []byte) error {
 		event, id, data = e, i, string(d)
 		return nil
 	}); err != nil {
@@ -617,16 +622,16 @@ func TestAnthropicThinkingBudget(t *testing.T) {
 // need: assistant calls, then their results, with Anthropic's thinking
 // signature kept.
 func TestHistoryEncoders(t *testing.T) {
-	history := []chatMessage{
-		{Role: chatUser, Text: "读 README"},
-		{Role: chatAssistant, Status: chatDone, Parts: []chatPart{
-			{Kind: partThinking, Round: 0, Text: "先读", Signature: "sig"},
-			{Kind: partText, Round: 0, Text: "我读一下。"},
-			{Kind: partTool, Round: 0, Tool: &toolCall{ID: "call_1", Name: "read_file", Arguments: `{"path":"README.md"}`, Result: "内容", Status: toolDone}},
-			{Kind: partText, Round: 1, Text: "读完了。"},
+	history := []chat.Message{
+		{Role: chat.RoleUser, Text: "读 README"},
+		{Role: chat.RoleAssistant, Status: chat.StatusDone, Parts: []chat.Part{
+			{Kind: chat.PartThinking, Round: 0, Text: "先读", Signature: "sig"},
+			{Kind: chat.PartText, Round: 0, Text: "我读一下。"},
+			{Kind: chat.PartTool, Round: 0, Tool: &chat.ToolCall{ID: "call_1", Name: "read_file", Arguments: `{"path":"README.md"}`, Result: "内容", Status: chat.ToolDone}},
+			{Kind: chat.PartText, Round: 1, Text: "读完了。"},
 		}},
 	}
-	req := streamRequest{System: "系统", History: history}
+	req := Request{System: "系统", History: history}
 
 	chat := openAIChatMessages(req)
 	if chat[0]["role"] != "system" {

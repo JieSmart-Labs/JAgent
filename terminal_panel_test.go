@@ -11,7 +11,7 @@ import (
 // close action.
 func TestTerminalPanelErrorState(t *testing.T) {
 	a := newApp()
-	a.termErr = "缺少 libghostty-vt"
+	a.term.err = "缺少 libghostty-vt"
 	tt := ui.NewTester(a.view, windowWidth, windowHeight)
 	tt.Frame()
 	if tt.HasText("终端不可用") {

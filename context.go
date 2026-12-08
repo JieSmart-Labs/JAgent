@@ -6,14 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// contextPercent is the share of the model's window the next request is
-// expected to use. The app has no runtime yet, so the ring rests at 0.
+// contextPercent 返回下一次请求预计占用模型窗口的比例。
+// 目前是占位值：始终返回 0，尚未按真实用量估算。
 func (a *app) contextPercent() int {
 	return 0
 }
 
-// contextRing is the small progress ring beside the model pill, with the
-// request estimate in a card on click and the cache totals on hover.
+// contextRing 是模型胶囊旁的小进度环：点击显示请求估算卡片，悬停显示缓存
+// 用量。
 func (a *app) contextRing(c *ui.Context) ui.Element {
 	t := c.Theme()
 	pct := a.contextPercent()
@@ -38,8 +38,7 @@ func (a *app) contextRing(c *ui.Context) ui.Element {
 	return b
 }
 
-// contextUsageTip shows the conversation's prompt-cache totals once the
-// pointer rests on the ring.
+// contextUsageTip 在指针停在圆环上时显示会话的提示缓存总量。
 func (a *app) contextUsageTip(c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	total := conversationUsage(a.chat)
@@ -54,8 +53,8 @@ func (a *app) contextUsageTip(c *ui.Context, anchor ui.Element) {
 	})
 }
 
-// contextRingColor follows the reference: quiet gray, amber near full, red
-// when the next request would nearly fill the window.
+// contextRingColor 沿用参考设计：常态为安静的灰色，接近占满时变琥珀色，
+// 下一次请求几乎填满窗口时变红。
 func contextRingColor(pct int, t *ui.Theme) ui.Color {
 	switch {
 	case pct >= 92:
@@ -82,7 +81,8 @@ func drawContextRing(p *ui.Painter, r ui.Rect, ratio float32, color, track ui.Co
 	}
 }
 
-// contextCard explains the ring: the estimate for the next request.
+// contextCard 打开圆环的说明卡：展示下一次请求的估算值。该值目前是固定
+// 占位，尚未接入真实估算。
 func (a *app) contextCard(c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	pct := a.contextPercent()
@@ -106,20 +106,19 @@ func (a *app) contextCard(c *ui.Context, anchor ui.Element) {
 	})
 }
 
-// usageRows writes the conversation's cache and token totals, or the empty
-// state before the first reply reports usage.
+// usageRows 写出会话的缓存与 token 总量；第一次回复上报用量之前显示空状态。
 func usageRows(c *ui.Context, total usageInfo) {
 	t := c.Theme()
-	if total.isZero() {
+	if total.IsZero() {
 		ui.Text(c, "还没有用量记录").FontSize(textSmall).TextColor(t.TextMuted)
 		return
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Baseline).Children(func() {
 		ui.Text(c, "缓存命中").FontSize(textSmall).FontWeight(600).TextColor(t.Text)
 		ui.Spacer(c)
-		ui.Text(c, fmt.Sprintf("%d%%", total.hitPercent())).FontSize(textSection).FontWeight(600).TextColor(t.Text)
+		ui.Text(c, fmt.Sprintf("%d%%", total.HitPercent())).FontSize(textSection).FontWeight(600).TextColor(t.Text)
 	})
-	ui.Text(c, "命中 "+usageTokens(total.CacheReadTokens)+" · 输入 "+usageTokens(total.totalInput())).
+	ui.Text(c, "命中 "+usageTokens(total.CacheReadTokens)+" · 输入 "+usageTokens(total.TotalInput())).
 		FontSize(textSmall).TextColor(t.TextMuted).MarginTop(6)
 	detail := "输出 " + usageTokens(total.OutputTokens)
 	if total.CacheWriteTokens > 0 {
@@ -128,8 +127,7 @@ func usageRows(c *ui.Context, total usageInfo) {
 	ui.Text(c, detail).FontSize(textSmall).TextColor(t.TextMuted).MarginTop(2)
 }
 
-// usageTokens writes a statistic's token count, zero as 0 rather than the
-// model list's em dash.
+// usageTokens 写出统计项的 token 数；零写作 0，而不是模型列表里的破折号。
 func usageTokens(n int) string {
 	if n <= 0 {
 		return "0"

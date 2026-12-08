@@ -2,15 +2,15 @@ package main
 
 import "github.com/egoist/mygo/ui"
 
-// svgIcon parses a small inline icon drawn in the element's text color.
+// svgIcon 解析一个小型内联图标，图标使用元素的文字颜色绘制。
 func svgIcon(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 }
 
-// The icons are Kubai Icons' line style (github.com/kubai087/kubai-icons),
-// MIT licensed by Kubai087 and the Kubai Icons contributors; see
-// licenses/kubai-icons.txt. The artwork is 24 units square and strokes
-// currentColor, so TextColor tints it like any Text element.
+// 这些图标采用 Kubai Icons 的 line 风格（github.com/kubai087/kubai-icons），
+// 由 Kubai087 与 Kubai Icons 贡献者以 MIT 许可授权；见 licenses/kubai-icons.txt。
+// 图形为 24 单位见方并使用 currentColor 描边，因此 TextColor 可以像普通
+// Text 元素一样给它着色。
 var (
 	iconPlus            = svgIcon(`<path d="M12 3.6L12 20.4M3.6 12L20.4 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
 	iconChevronDown     = svgIcon(`<path d="M6 9.5L12 15.5L18 9.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
@@ -41,9 +41,12 @@ var (
 	iconPanelLeftOpen   = svgIcon(`<path d="M2.6 10.72C2.6 8.194 2.6 6.592 3.596 5.596C4.592 4.6 6.194 4.6 8.72 4.6L15.28 4.6C17.806 4.6 19.408 4.6 20.404 5.596C21.4 6.592 21.4 8.194 21.4 10.72L21.4 13.28C21.4 15.806 21.4 17.408 20.404 18.404C19.408 19.4 17.806 19.4 15.28 19.4L8.72 19.4C6.194 19.4 4.592 19.4 3.596 18.404C2.6 17.408 2.6 15.806 2.6 13.28Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 5.2L9 18.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.5 15L16.5 12L13.5 9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
 	iconPanelRightClose = svgIcon(`<path d="M2.6 10.72C2.6 8.194 2.6 6.592 3.596 5.596C4.592 4.6 6.194 4.6 8.72 4.6L15.28 4.6C17.806 4.6 19.408 4.6 20.404 5.596C21.4 6.592 21.4 8.194 21.4 10.72L21.4 13.28C21.4 15.806 21.4 17.408 20.404 18.404C19.408 19.4 17.806 19.4 15.28 19.4L8.72 19.4C6.194 19.4 4.592 19.4 3.596 18.404C2.6 17.408 2.6 15.806 2.6 13.28Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 5.2L15 18.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 9L10.5 12L7.5 15" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
 	iconPanelRightOpen  = svgIcon(`<path d="M2.6 10.72C2.6 8.194 2.6 6.592 3.596 5.596C4.592 4.6 6.194 4.6 8.72 4.6L15.28 4.6C17.806 4.6 19.408 4.6 20.404 5.596C21.4 6.592 21.4 8.194 21.4 10.72L21.4 13.28C21.4 15.806 21.4 17.408 20.404 18.404C19.408 19.4 17.806 19.4 15.28 19.4L8.72 19.4C6.194 19.4 4.592 19.4 3.596 18.404C2.6 17.408 2.6 15.806 2.6 13.28Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 5.2L15 18.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 15L7.5 12L10.5 9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
+	iconCopy            = svgIcon(`<path d="M4 8.05C4 6.378 4 5.318 4.659 4.659C5.318 4 6.378 4 8.05 4L10.95 4C12.622 4 13.682 4 14.341 4.659C15 5.318 15 6.378 15 8.05L15 10.95C15 12.622 15 13.682 14.341 14.341C13.682 15 12.622 15 10.95 15L8.05 15C6.378 15 5.318 15 4.659 14.341C4 13.682 4 12.622 4 10.95Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
+	iconPencil          = svgIcon(`<path d="M6.049 20.061C4.584 20.655 3.919 20.925 3.497 20.503C3.075 20.081 3.345 19.416 3.939 17.951L4.621 16.267L16.996 3.893C17.206 3.683 17.806 3.083 18.551 3.083C19.297 3.083 19.897 3.683 20.107 3.893L20.107 3.893C20.317 4.103 20.917 4.703 20.917 5.449C20.917 6.194 20.317 6.794 20.107 7.004L7.733 19.379Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.794 5.095L18.905 8.206" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
+	iconArchive         = svgIcon(`<path d="M5 8V17.5A2.5 2.5 0 0 0 7.5 20H16.5A2.5 2.5 0 0 0 19 17.5V8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 13L14 13" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 6C4 5.321 4 4.732 4.366 4.366C4.732 4 5.321 4 6 4L18 4C18.679 4 19.268 4 19.634 4.366C20 4.732 20 5.321 20 6L20 6C20 6.679 20 7.268 19.634 7.634C19.268 8 18.679 8 18 8L6 8C5.321 8 4.732 8 4.366 7.634C4 7.268 4 6.679 4 6Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
 )
 
-// permissionIcon is the icon of permission mode i.
+// permissionIcon 返回审批模式 i 的图标。
 func permissionIcon(i int) *ui.SVG {
 	switch i {
 	case 0:

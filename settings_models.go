@@ -8,21 +8,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// catalogModel is one model a provider listed, with whether it is already
-// in the provider's models and whether the picker has it selected.
+// catalogModel 是提供商列出的一款模型，并记录它是否已在提供商的模型列表
+// 中、选择器是否选中它。
 type catalogModel struct {
 	Model  modelConfig
 	Added  bool
 	Picked bool
 }
 
-// providerNote is the outcome of a fetch or a test shown in the settings.
+// providerNote 是设置中显示的获取或测试结果。
 type providerNote struct {
 	Text string
 	Bad  bool
 }
 
-// configButtonStyle is how a small settings button is tinted.
+// configButtonStyle 决定小设置按钮的着色方式。
 type configButtonStyle int
 
 const (
@@ -31,12 +31,12 @@ const (
 	configDanger
 )
 
-// fetchKey and testKey name the tasks and notes of a provider or a model.
-// The indices are where the settings dialog is looking, not identities.
+// fetchKey 和 testKey 命名提供商或模型的任务与提示。索引表示设置对话框当前
+// 查看的位置，不是身份标识。
 func fetchKey(pi int) string    { return fmt.Sprintf("fetch:%d", pi) }
 func testKey(pi, mi int) string { return fmt.Sprintf("test:%d:%d", pi, mi) }
 
-// closeConfigViews returns the model section to its provider list.
+// closeConfigViews 让模型分区回到提供商列表。
 func (a *app) closeConfigViews() {
 	a.configProvider = -1
 	a.configModel = -1
@@ -46,7 +46,7 @@ func (a *app) closeConfigViews() {
 	a.configReveal = false
 }
 
-// openProvider shows a provider's fields and models.
+// openProvider 显示提供商的字段和模型。
 func (a *app) openProvider(pi int) {
 	if pi < 0 || pi >= len(a.providers) {
 		return
@@ -60,7 +60,7 @@ func (a *app) openProvider(pi int) {
 	a.configProtocol = protocolLabel(a.providers[pi].Protocol)
 }
 
-// closeProvider returns to the provider list.
+// closeProvider 返回提供商列表。
 func (a *app) closeProvider() {
 	a.configProvider = -1
 	a.configModel = -1
@@ -69,8 +69,7 @@ func (a *app) closeProvider() {
 	a.configConfirm = false
 }
 
-// openModel shows one model's fields, seeding the drafts that hold what
-// the user typed.
+// openModel 显示一个模型的字段，并用当前值填充存放用户输入的草稿。
 func (a *app) openModel(pi, mi int) {
 	if pi < 0 || pi >= len(a.providers) || mi < 0 || mi >= len(a.providers[pi].Models) {
 		return
@@ -92,20 +91,20 @@ func (a *app) openModel(pi, mi int) {
 	a.configEfforts = strings.Join(m.Efforts, ", ")
 }
 
-// closeModel returns to the provider's model list.
+// closeModel 返回提供商的模型列表。
 func (a *app) closeModel() {
 	a.configModel = -1
 	a.configConfirm = false
 }
 
-// addProvider appends an empty provider and opens it for filling in.
+// addProvider 追加一个空白提供商并打开它以便填写。
 func (a *app) addProvider() {
 	a.providers = append(a.providers, providerConfig{Protocol: protocolOpenAIChat})
 	a.saveConfig()
 	a.openProvider(len(a.providers) - 1)
 }
 
-// addModel appends a model to the provider and opens it.
+// addModel 为提供商追加一个模型并打开它。
 func (a *app) addModel(pi int) {
 	if pi < 0 || pi >= len(a.providers) {
 		return
@@ -115,7 +114,7 @@ func (a *app) addModel(pi int) {
 	a.openModel(pi, len(a.providers[pi].Models)-1)
 }
 
-// removeProvider deletes the provider at pi and its keys' notes.
+// removeProvider 删除索引 pi 的提供商及其相关的提示。
 func (a *app) removeProvider(pi int) {
 	if pi < 0 || pi >= len(a.providers) {
 		return
@@ -127,7 +126,7 @@ func (a *app) removeProvider(pi int) {
 	a.closeProvider()
 }
 
-// removeModel deletes a model from the provider at pi.
+// removeModel 从索引 pi 的提供商中删除一个模型。
 func (a *app) removeModel(pi, mi int) {
 	if pi < 0 || pi >= len(a.providers) || mi < 0 || mi >= len(a.providers[pi].Models) {
 		return
@@ -140,7 +139,7 @@ func (a *app) removeModel(pi, mi int) {
 	a.closeModel()
 }
 
-// openCatalog shows the models a provider just listed.
+// openCatalog 显示提供商刚列出的模型。
 func (a *app) openCatalog(pi int, fetched []modelConfig) {
 	if pi < 0 || pi >= len(a.providers) {
 		return
@@ -161,13 +160,13 @@ func (a *app) openCatalog(pi int, fetched []modelConfig) {
 	a.configCatalog = catalog
 }
 
-// closeCatalog returns from the fetched models to the provider.
+// closeCatalog 从获取的模型列表返回提供商。
 func (a *app) closeCatalog() {
 	a.configFetched = -1
 	a.configCatalog = nil
 }
 
-// addPickedModels adds the models selected in the catalog to the provider.
+// addPickedModels 把选择器中选中的模型加入提供商。
 func (a *app) addPickedModels(pi int) {
 	if a.configNotes == nil {
 		a.configNotes = map[string]providerNote{}
@@ -188,8 +187,7 @@ func (a *app) addPickedModels(pi int) {
 	a.configNotes[fetchKey(pi)] = providerNote{Text: fmt.Sprintf("已添加 %d 个模型", added)}
 }
 
-// fetchModels asks the provider for its model list and opens the picker
-// with what came back.
+// fetchModels 向提供商请求模型列表，并用返回结果打开选择器。
 func (a *app) fetchModels(pi int) {
 	if pi < 0 || pi >= len(a.providers) {
 		return
@@ -213,7 +211,7 @@ func (a *app) fetchModels(pi int) {
 	})
 }
 
-// testModel sends one request to a model and reports whether it answered.
+// testModel 向一个模型发送一次请求，并报告它是否应答。
 func (a *app) testModel(pi, mi int) {
 	if pi < 0 || pi >= len(a.providers) || mi < 0 || mi >= len(a.providers[pi].Models) {
 		return
@@ -228,9 +226,8 @@ func (a *app) testModel(pi, mi int) {
 	})
 }
 
-// providerTask runs work off the UI thread and applies its result on the
-// UI thread, writing the outcome under key. A task already running under
-// the key ignores a second start.
+// providerTask 在 UI 线程之外执行工作，回到 UI 线程应用结果，并把结果写
+// 到 key 下。同一 key 已有任务运行时，再次启动会被忽略。
 func (a *app) providerTask(key, running string, work func() (func() string, error)) {
 	if a.configRunning == nil {
 		a.configRunning = map[string]bool{}
@@ -269,8 +266,8 @@ func (a *app) providerTask(key, running string, work func() (func() string, erro
 	}()
 }
 
-// providerSettings is the settings dialog's model section: the provider
-// list, or the provider, catalog or model the user opened.
+// providerSettings 是设置对话框的模型分区：提供商列表，或用户打开的
+// 提供商、模型列表或模型。
 func (a *app) providerSettings(c *ui.Context) {
 	if a.configProvider >= len(a.providers) {
 		a.closeConfigViews()
@@ -290,7 +287,7 @@ func (a *app) providerSettings(c *ui.Context) {
 	}
 }
 
-// providerList is the list of providers, with the button that adds one.
+// providerList 是提供商列表，带有添加按钮。
 func (a *app) providerList(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
@@ -313,7 +310,7 @@ func (a *app) providerList(c *ui.Context) {
 	ui.Scroll(c).FillWidth().Grow(1).MarginTop(14).Children(func() {
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			if len(a.providers) == 0 {
-				ui.Column(c).FillWidth().Padding(16).Gap(4).Radius(12).
+				ui.Column(c).FillWidth().Padding(16).Gap(4).Radius(radiusCard).
 					Background(t.Surface.Alpha(0.3)).Border(1, t.Border.Alpha(0.5)).
 					Children(func() {
 						ui.Text(c, "还没有配置提供商").FontSize(textSmall).FontWeight(500).
@@ -335,7 +332,7 @@ func (a *app) providerList(c *ui.Context) {
 	})
 }
 
-// providerRow is one line of the provider list.
+// providerRow 是提供商列表中的一行。
 func (a *app) providerRow(c *ui.Context, i int, p providerConfig) {
 	t := c.Theme()
 	name := displayProviderName(p)
@@ -364,7 +361,7 @@ func (a *app) providerRow(c *ui.Context, i int, p providerConfig) {
 	}
 }
 
-// providerEditor is one provider's fields and models.
+// providerEditor 是一个提供商的字段和模型。
 func (a *app) providerEditor(c *ui.Context, pi int) {
 	t := c.Theme()
 	p := &a.providers[pi]
@@ -488,8 +485,7 @@ func (a *app) providerEditor(c *ui.Context, pi int) {
 	})
 }
 
-// modelRow is one line of a provider's model list, with its test button
-// and the result of the last test.
+// modelRow 是提供商模型列表中的一行，带有测试按钮和上次测试结果。
 func (a *app) modelRow(c *ui.Context, pi, mi int) {
 	t := c.Theme()
 	m := &a.providers[pi].Models[mi]
@@ -533,7 +529,7 @@ func (a *app) modelRow(c *ui.Context, pi, mi int) {
 	}
 }
 
-// modelEditor is one model's fields.
+// modelEditor 是一个模型的字段。
 func (a *app) modelEditor(c *ui.Context, pi, mi int) {
 	t := c.Theme()
 	p := &a.providers[pi]
@@ -631,7 +627,7 @@ func (a *app) modelEditor(c *ui.Context, pi, mi int) {
 	}
 }
 
-// catalogView is the fetched model list, where the user picks what to add.
+// catalogView 是获取到的模型列表，用户在这里选择要添加的模型。
 func (a *app) catalogView(c *ui.Context, pi int) {
 	t := c.Theme()
 	p := &a.providers[pi]
@@ -689,8 +685,8 @@ func (a *app) catalogView(c *ui.Context, pi int) {
 	})
 }
 
-// catalogRow is one fetched model: a check box, or a note that it is
-// already among the provider's models.
+// catalogRow 是一款获取到的模型：复选框，或一条说明它已在提供商模型中的
+// 提示。
 func (a *app) catalogRow(c *ui.Context, pi, i int) {
 	t := c.Theme()
 	entry := &a.configCatalog[i]
@@ -731,12 +727,12 @@ func (a *app) catalogRow(c *ui.Context, pi, i int) {
 	})
 }
 
-// configLabel is the caption above a settings field.
+// configLabel 是设置字段上方的说明。
 func configLabel(c *ui.Context, label string) {
 	ui.Text(c, label).FontSize(textMeta).TextColor(c.Theme().TextMuted)
 }
 
-// configInput is a text field with the settings' rounded surface.
+// configInput 是使用设置圆角表面的文本输入框。
 func configInput(c *ui.Context, key, label, placeholder string, value *string) ui.Element {
 	t := c.Theme()
 	in := ui.TextInputBase(c.Key(key), value).
@@ -750,7 +746,7 @@ func configInput(c *ui.Context, key, label, placeholder string, value *string) u
 	return in
 }
 
-// configButton is a small pill in the settings' model section.
+// configButton 是设置模型分区中的小胶囊按钮。
 func configButton(c *ui.Context, label string, style configButtonStyle, disabled bool) ui.Element {
 	t := c.Theme()
 	text := t.Text
@@ -765,22 +761,23 @@ func configButton(c *ui.Context, label string, style configButtonStyle, disabled
 	}
 	b := ui.ButtonBase(c).Height(26).Padding(0, 10).Radius(13).
 		Label(label).Cursor(ui.CursorPointer).Disabled(disabled)
+	hover := bg
 	if disabled {
 		text = t.TextMuted
 		bg = t.SurfaceHover.Alpha(0.3)
-	} else if b.Hovered() {
+	} else {
 		switch style {
 		case configPrimary:
-			bg = t.Accent.Alpha(0.22)
+			hover = t.Accent.Alpha(0.22)
 		case configDanger:
-			bg = t.Danger.Alpha(0.18)
+			hover = t.Danger.Alpha(0.18)
 		default:
-			bg = t.SurfaceHover.Alpha(0.9)
+			hover = t.SurfaceHover.Alpha(0.9)
 		}
 	}
-	b.Background(bg)
+	b.Background(hoverTint(b, bg, hover))
 	b.Children(func() {
 		ui.Text(c, label).FontSize(textSmall).FontWeight(500).TextColor(text).SingleLine()
 	})
-	return b
+	return pressFeedback(b)
 }

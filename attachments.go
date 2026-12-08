@@ -1,20 +1,20 @@
 package main
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"jagent/internal/logx"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-// attachmentLimit is how many files one message may carry.
+// attachmentLimit 是一条消息最多可携带的文件数。
 const attachmentLimit = 5
 
-// attachmentKind is how an attachment shows: a thumbnail, a text card or a
-// plain file card.
+// attachmentKind 决定附件如何显示：缩略图、文本卡片或普通文件卡片。
 type attachmentKind int
 
 const (
@@ -23,7 +23,7 @@ const (
 	attachImage
 )
 
-// attachment is one file the next message carries.
+// attachment 是下一条消息携带的一个文件。
 type attachment struct {
 	id    int
 	name  string
@@ -32,18 +32,19 @@ type attachment struct {
 	thumb ui.ImageSource
 }
 
-// imageExts and textExts pick the card an attachment gets.
+// imageExts 和 textExts 决定附件获得哪种卡片。
 var (
 	imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true, ".tif": true, ".tiff": true}
 	textExts  = map[string]bool{".txt": true, ".md": true, ".markdown": true, ".go": true, ".json": true, ".yaml": true, ".yml": true, ".toml": true, ".csv": true, ".log": true, ".js": true, ".ts": true, ".tsx": true, ".jsx": true, ".css": true, ".html": true, ".py": true, ".rs": true, ".sh": true}
 )
 
-// addAttachmentPaths appends the files at paths, up to the limit, and
-// decodes image thumbnails. It runs on the UI thread.
+// addAttachmentPaths 追加 paths 中的文件，直到达到上限，并解码图片缩略图。
+// 它在 UI 线程上运行。
 func (a *app) addAttachmentPaths(paths []string) {
 	before := len(a.attachments)
 	for _, path := range paths {
 		if len(a.attachments) >= attachmentLimit {
+			logx.Verbosef("attachments", "limit reached count=%d", attachmentLimit)
 			break
 		}
 		path = strings.TrimSpace(path)
@@ -52,6 +53,7 @@ func (a *app) addAttachmentPaths(paths []string) {
 		}
 		info, err := os.Stat(path)
 		if err != nil || info.IsDir() {
+			logx.Verbosef("attachments", "skip %s: %v", logx.SafePath(path), err)
 			continue
 		}
 		att := attachment{
@@ -66,13 +68,14 @@ func (a *app) addAttachmentPaths(paths []string) {
 				att.thumb = decodeAttachmentThumb(data)
 			}
 			if att.thumb == nil {
+				logx.Verbosef("attachments", "thumbnail failed for %s", logx.SafePath(path))
 				att.kind = attachFile
 			}
 		}
 		a.attachments = append(a.attachments, att)
 	}
 	if added := len(a.attachments) - before; added > 0 {
-		log.Printf("attachments: added %d, total %d", added, len(a.attachments))
+		logx.Verbosef("attachments", "added %d, total %d", added, len(a.attachments))
 	}
 }
 
@@ -97,8 +100,7 @@ func kindForAttachment(path string) attachmentKind {
 	}
 }
 
-// decodeAttachmentThumb shrinks a raster to a thumbnail; vector files decode
-// as they are.
+// decodeAttachmentThumb 把位图缩小为缩略图；矢量文件按原样解码。
 func decodeAttachmentThumb(data []byte) ui.ImageSource {
 	if bmp, err := ui.DecodeBitmapScaled(data, 256); err == nil {
 		return bmp
@@ -109,18 +111,19 @@ func decodeAttachmentThumb(data []byte) ui.ImageSource {
 	return nil
 }
 
-// removeAttachment drops the attachment with id.
+// removeAttachment 移除 id 对应的附件。
 func (a *app) removeAttachment(id int) {
 	for i, att := range a.attachments {
 		if att.id == id {
+			logx.Verbosef("attachments", "removed id=%d", id)
 			a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
 			return
 		}
 	}
 }
 
-// pickFiles opens the system file picker and adds what it returns. It runs
-// off the UI thread and comes back through Update.
+// pickFiles 打开系统文件选择器并添加返回的文件。它在 UI 线程之外运行，
+// 通过 Update 回到主线程。
 func (a *app) pickFiles() {
 	win := a.win
 	if win == nil {
@@ -134,7 +137,7 @@ func (a *app) pickFiles() {
 			Filters:  []mygo.FileFilter{{Name: "所有文件", Extensions: []string{"*"}}},
 		})
 		if err != nil {
-			log.Printf("attachments: open file dialog: %v", err)
+			logx.Warnf("attachments", "open file dialog: %v", err)
 			return
 		}
 		if len(paths) == 0 {
@@ -144,7 +147,7 @@ func (a *app) pickFiles() {
 	}()
 }
 
-// attachmentKindLabel names the card's second line.
+// attachmentKindLabel 返回卡片第二行的文字。
 func attachmentKindLabel(kind attachmentKind) string {
 	switch kind {
 	case attachText:
@@ -156,7 +159,7 @@ func attachmentKindLabel(kind attachmentKind) string {
 	}
 }
 
-// attachmentRow is the strip of attachments above the editor.
+// attachmentRow 是编辑器上方的附件条。
 func (a *app) attachmentRow(c *ui.Context) {
 	if len(a.attachments) == 0 {
 		return
@@ -175,7 +178,7 @@ func (a *app) attachmentRow(c *ui.Context) {
 	})
 }
 
-// imageChip is a 68 DIP thumbnail with its remove button in the corner.
+// imageChip 是 68 DIP 的缩略图，角落带移除按钮。
 func (a *app) imageChip(c *ui.Context, att attachment, t *ui.Theme) {
 	chip := ui.Box(c).Size(68, 68).Radius(10).Clip()
 	chip.Children(func() {
@@ -190,10 +193,7 @@ func (a *app) imageChip(c *ui.Context, att attachment, t *ui.Theme) {
 			Label("移除附件：" + att.name).Tooltip("移除").
 			Cursor(ui.CursorPointer)
 		remove.Absolute().Right(2).Top(2)
-		remove.Background(ui.RGBA(0, 0, 0, 0.62))
-		if remove.Hovered() {
-			remove.Background(ui.RGBA(0, 0, 0, 0.8))
-		}
+		remove.Background(hoverTint(remove, ui.RGBA(0, 0, 0, 0.62), ui.RGBA(0, 0, 0, 0.8)))
 		remove.Children(func() {
 			appIcon(c, iconX, 10, ui.RGBA(255, 255, 255, 0.94), remove.Hovered())
 		})
@@ -203,7 +203,7 @@ func (a *app) imageChip(c *ui.Context, att attachment, t *ui.Theme) {
 	})
 }
 
-// fileChip is the 56 DIP card a text or plain file gets.
+// fileChip 是文本或普通文件获得的 56 DIP 卡片。
 func (a *app) fileChip(c *ui.Context, att attachment, t *ui.Theme) {
 	chip := ui.Row(c).Height(56).MaxWidth(220).Padding(0, 8).Gap(8).Radius(16).
 		AlignItems(ui.Center).Background(t.SurfaceHover.Alpha(0.55))
@@ -222,9 +222,7 @@ func (a *app) fileChip(c *ui.Context, att attachment, t *ui.Theme) {
 		remove := ui.ButtonBase(c).Size(24, 24).Radius(12).Center().
 			Label("移除附件：" + att.name).Tooltip("移除").
 			Cursor(ui.CursorPointer)
-		if remove.Hovered() {
-			remove.Background(t.SurfaceHover)
-		}
+		remove.Background(hoverTint(remove, ui.Color{}, t.SurfaceHover))
 		remove.Children(func() {
 			appIcon(c, iconX, 11, t.TextMuted, remove.Hovered())
 		})

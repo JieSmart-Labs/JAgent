@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -114,6 +115,9 @@ func TestListGlobGrepTools(t *testing.T) {
 }
 
 func TestBashTool(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("pwd is a Unix command")
+	}
 	a, root := toolTestApp(t)
 	res := a.bashTool(context.Background(), &toolCall{Arguments: `{"command":"pwd"}`})
 	if res.IsError {

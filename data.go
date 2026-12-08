@@ -7,11 +7,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"jagent/internal/logx"
 )
 
-// modelInfo is a model the composer can send to, with the reasoning
-// efforts it offers from lowest to highest. Provider names where the
-// model came from, for the menus that mix providers.
+// modelInfo 是输入卡可以发送到的模型，附带从低到高排列的推理强度。
+// Provider 记录模型来源，供混合多个提供商的菜单使用。
 type modelInfo struct {
 	Name     string
 	ID       string
@@ -21,29 +22,28 @@ type modelInfo struct {
 	Levels   []string
 }
 
-// modelList is the demo data the app shows before a provider config
-// exists. Three level models name their levels as the reference composer
-// does.
+// modelList 是尚未配置提供商时展示的示例数据。三个模型的档位名称与
+// 参考输入卡一致。
 var modelList = []modelInfo{
 	{Name: "Claude Opus 4.5", Levels: []string{"简单", "中度", "深度"}},
 	{Name: "GPT-5.2", Levels: []string{"低", "中", "高", "极高"}},
 	{Name: "Gemini 3 Pro", Levels: []string{"简单", "中度", "深度"}},
 }
 
-// permissionInfo is an approval mode and the line that explains it.
+// permissionInfo 是一种审批模式及其说明文字。
 type permissionInfo struct {
 	Label  string
 	Detail string
 }
 
-// permissionList is the order of the approval modes the composer shows.
+// permissionList 是输入卡展示审批模式的顺序。
 var permissionList = []permissionInfo{
 	{Label: "请求批准", Detail: "编辑外部文件和使用互联网时始终询问"},
 	{Label: "替我审批", Detail: "仅对检测到的风险操作请求批准"},
 	{Label: "完全访问权限", Detail: "可不受限制地访问互联网和您电脑上的任何文件"},
 }
 
-// commandInfo is a built-in command offered after a slash.
+// commandInfo 是斜杠后提供的内置命令。
 type commandInfo struct {
 	Name        string
 	Description string
@@ -62,18 +62,18 @@ var commandList = []commandInfo{
 	{Name: "/help", Description: "查看帮助"},
 }
 
-// skipDirs are folders whose files no one wants to reference from a message.
+// skipDirs 是不会有人想在消息中引用的文件夹。
 var skipDirs = map[string]bool{
 	"build":        true,
 	"node_modules": true,
 	"vendor":       true,
 }
 
-// loadWorkspaceFiles lists the files of the workspace at root, relative to
-// it, skipping hidden and generated folders. It returns nil when root does
-// not look like the project, as when the app was opened from Finder.
+// loadWorkspaceFiles 列出 root 工作区的文件（相对路径），跳过隐藏目录
+// 与生成目录。root 不像项目（例如从 Finder 打开应用）时返回 nil。
 func loadWorkspaceFiles(root string) []string {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		logx.Verbosef("explorer", "no go.mod under %s", logx.SafePath(root))
 		return nil
 	}
 	var files []string
@@ -97,6 +97,7 @@ func loadWorkspaceFiles(root string) []string {
 		}
 		files = append(files, filepath.ToSlash(rel))
 		if len(files) >= 4000 {
+			logx.Verbosef("explorer", "file index capped at 4000")
 			return fs.SkipAll
 		}
 		return nil
@@ -105,8 +106,7 @@ func loadWorkspaceFiles(root string) []string {
 	return files
 }
 
-// currentLevels returns the selected model's reasoning efforts, clamped to
-// the model list.
+// currentLevels 返回所选模型的推理强度，并把索引限制在模型列表范围内。
 func (a *app) currentLevels() []string {
 	models := a.models()
 	if len(models) == 0 {
@@ -126,8 +126,7 @@ func (a *app) levelCount() int {
 	return len(a.currentLevels())
 }
 
-// syncLevel reads the slider's value: the thumb follows the pointer while
-// dragging, and the nearest node names the level.
+// syncLevel 读取滑杆的值：拖动时滑块跟随指针，最近的节点决定档位。
 func (a *app) syncLevel() {
 	n := a.levelCount()
 	if n == 0 {
@@ -145,7 +144,7 @@ func (a *app) syncLevel() {
 	a.level = int(math.Round(v))
 }
 
-// modelName returns the selected model's name, clamped to the list.
+// modelName 返回所选模型的名称，索引限制在列表范围内。
 func (a *app) modelName() string {
 	models := a.models()
 	if len(models) == 0 {
@@ -161,8 +160,7 @@ func (a *app) modelName() string {
 	return models[i].Name
 }
 
-// levelName returns the selected reasoning effort, clamped to the model's
-// levels.
+// levelName 返回所选的推理强度，索引限制在模型的档位范围内。
 func (a *app) levelName() string {
 	models := a.models()
 	if len(models) == 0 {

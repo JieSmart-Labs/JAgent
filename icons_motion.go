@@ -11,13 +11,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// This file ports the hover motion of the Kubai Icons line set: every icon
-// names its parts and the effects that move them, and each frame rebuilds the
-// SVG with the pose of those parts. The data lives in icons_motion_gen.go,
-// generated from upstream's styles/line (MIT; see licenses/kubai-icons.txt).
+// 本文件移植 Kubai Icons line 图标集的悬停动效：每个图标声明自己的部件和
+// 移动这些部件的效果，每一帧按部件的姿态重建 SVG。数据在 icons_motion_gen.go
+// 中，由上游的 styles/line 生成（MIT；见 licenses/kubai-icons.txt）。
 
-// iconLayer is one named part of an icon: the path markup it draws, and the
-// path data again so a gx/gy bend can reshape it.
+// iconLayer 是图标中一个具名部件：它绘制的路径标记，以及再次保存的路径
+// 数据，供 gx/gy 弯曲时重塑。
 type iconLayer struct {
 	key    string
 	d      string
@@ -25,7 +24,7 @@ type iconLayer struct {
 	length float64
 }
 
-// iconFx is one hover effect, written as upstream's fx entries are.
+// iconFx 是一个悬停效果，写法与上游的 fx 条目相同。
 type iconFx struct {
 	kind   string
 	on     []string
@@ -33,12 +32,13 @@ type iconFx struct {
 	ox, oy float64
 
 	amp, deg, hz, z, ms, step, stagger, delay, dip float64
+	radius, turns                                  float64
 	xs, ys, rs, ss, sxs, sys, gxs, gys, as         []float64
 	mode                                           string
 	by, ghost                                      bool
 }
 
-// iconMotionDef is one icon's rest parts and hover effects.
+// iconMotionDef 是一个图标的静止部件和悬停效果。
 type iconMotionDef struct {
 	layers []iconLayer
 	fxs    []iconFx
@@ -64,8 +64,8 @@ func newIconMotionDef(layers []iconLayer, fxs []iconFx) *iconMotionDef {
 	return d
 }
 
-// iconPose is where the parts of an icon are at one moment. A pose starts at
-// rest (s, sx, sy, gx, gy = 1) and effects add to it.
+// iconPose 是某一时刻图标各部件的位置。姿态从静止状态开始（s、sx、sy、
+// gx、gy = 1），效果在其上叠加。
 type iconPose struct {
 	x, y, r   float64
 	s, sx, sy float64
@@ -120,8 +120,8 @@ const (
 	keysHomeMS    = 420.0
 )
 
-// fxGroups lists the groups an effect moves. draw and variable move each
-// named part on its own; every other effect moves its parts together.
+// fxGroups 列出效果移动的分组。draw 和 variable 分别移动每个具名部件；
+// 其他效果把所有部件一起移动。
 func fxGroups(fx iconFx) [][]string {
 	if len(fx.on) == 0 || (len(fx.on) == 1 && fx.on[0] == "all") {
 		return [][]string{{"all"}}
@@ -143,6 +143,8 @@ func fxLen(fx iconFx, n int) float64 {
 			return 1050
 		}
 		return 820
+	case "orbit":
+		return 700 * or(fx.turns, 1)
 	case "wiggle":
 		return 1000 + fx.delay
 	case "shake":
@@ -240,7 +242,7 @@ func sign(v float64) float64 {
 	}
 }
 
-// fxPose is the pose effect fx gives group i of n at t milliseconds.
+// fxPose 返回效果 fx 在 t 毫秒时给第 i 个（共 n 个）分组的姿态。
 func fxPose(fx iconFx, t float64, i, n int) iconPose {
 	p := restPose()
 	if fx.hasO {
@@ -301,6 +303,13 @@ func fxPose(fx iconFx, t float64, i, n int) iconPose {
 			}
 			p.s = 1 - fx.dip*clamp01(t/50)*clamp01((L-t)/260)
 		}
+	case "orbit":
+		// 沿一个小圆轨道绕行：从静止点出发，绕完后回到原点。
+		turns := or(fx.turns, 1)
+		q := 2 * math.Pi * turns * inOut(t/(700*turns))
+		R := or(fx.radius, 0.9)
+		p.x = R * math.Sin(q)
+		p.y = R * (math.Cos(q) - 1) * 0.9
 	case "draw":
 		st := or(fx.stagger, 150)
 		p.hasW, p.w = true, easeOut((t-float64(i)*st)/380)
@@ -365,8 +374,8 @@ func fxPose(fx iconFx, t float64, i, n int) iconPose {
 	return p
 }
 
-// keysPose moves a part through upstream's keyframe track: out to the first
-// key, through the rests between keys, then back home on a spring.
+// keysPose 让部件沿上游的关键帧轨道移动：先到第一个关键帧，经过关键帧之间
+// 的停留，最后按弹簧回到原位。
 func keysPose(fx iconFx, t float64, i int, p *iconPose) {
 	if fx.by {
 		t -= float64(i) * fx.stagger
@@ -454,8 +463,7 @@ func keysPose(fx iconFx, t float64, i int, p *iconPose) {
 	}
 }
 
-// svgAt rebuilds the icon at t milliseconds with every part's pose applied,
-// keeping the frames it has drawn.
+// svgAt 重建 t 毫秒时的图标并应用每个部件的姿态；已绘制的帧会被保留。
 func (d *iconMotionDef) svgAt(t float64) *ui.SVG {
 	step := int(math.Round(t / 16))
 	if d.cache == nil {
@@ -472,8 +480,8 @@ func (d *iconMotionDef) svgAt(t float64) *ui.SVG {
 	return svg
 }
 
-// svgMarkup builds the icon's SVG at t milliseconds, as upstream's runtime
-// sets transforms, opacity and dasharray on the named parts.
+// svgMarkup 构建 t 毫秒时的图标 SVG，按上游运行时的做法在具名部件上设置
+// transform、opacity 和 dasharray。
 func (d *iconMotionDef) svgMarkup(t float64) string {
 	poses := make(map[string]iconPose, len(d.layers)+1)
 	poses["all"] = restPose()
@@ -543,8 +551,8 @@ func f3(v float64) string {
 
 var pathToken = regexp.MustCompile(`[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?`)
 
-// scalePath scales a path's coordinates by kx, ky about (ox, oy), leaving
-// stroke widths alone as upstream does for a part that bends in depth.
+// scalePath 以 (ox, oy) 为中心按 kx、ky 缩放路径坐标，描边宽度保持不变，
+// 与上游处理纵深弯曲部件的方式一致。
 func scalePath(d string, kx, ky, ox, oy float64) string {
 	args := map[string]int{"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
 	tokens := pathToken.FindAllString(d, -1)
@@ -613,8 +621,7 @@ func scalePath(d string, kx, ky, ox, oy float64) string {
 	return b.String()
 }
 
-// iconAnimState is one icon's hover run: when it entered and whether its
-// motion is playing.
+// iconAnimState 是一次图标悬停运行：进入时间以及动效是否正在播放。
 type iconAnimState struct {
 	icon    *ui.SVG
 	over    bool
@@ -622,10 +629,9 @@ type iconAnimState struct {
 	start   time.Time
 }
 
-// appIcon draws a line icon and plays the Kubai hover motion its parts
-// declare. hovered lets a surrounding row or button drive it; hovering the
-// icon alone also counts. Non-loop effects play once on enter; variable
-// effects loop while hovered and finish their cycle when the pointer leaves.
+// appIcon 绘制 line 图标，并播放其部件声明的 Kubai 悬停动效。hovered 允许
+// 外围行或按钮驱动它；仅悬停图标本身也计入。非循环效果在进入时播放一次；
+// variable 效果在悬停期间循环，并在指针离开后完成当前周期。
 func appIcon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color, hovered bool) ui.Element {
 	box := ui.Box(c).Size(size, size).Center()
 	def := iconMotionDefs[icon]
@@ -680,9 +686,9 @@ func appIcon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color, hovered 
 	})
 }
 
-// pathLength measures a path for the draw effect, whose dasharray is in the
-// icon's own units. The line set's drawn-on parts are straight segments, so
-// curves (unused by them) only need their end point.
+// pathLength 测量路径，供 draw 效果使用，其 dasharray 以图标自身单位计。
+// line 图标集中被绘制出来的部件都是直线段，因此曲线（这些部件没有用到）
+// 只需取终点。
 func pathLength(d string) float64 {
 	tokens := pathToken.FindAllString(d, -1)
 	args := map[string]int{"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}

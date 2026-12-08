@@ -9,7 +9,7 @@ import (
 // The view runs without a window in tests.
 func TestView(t *testing.T) {
 	a := newApp()
-	tt := ui.NewTester(a.view, 720, 520)
+	tt := ui.NewTester(a.view, windowWidth, windowHeight)
 	if !tt.HasText("JAgent") {
 		t.Errorf("texts %q", tt.Texts())
 	}

@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 // TestExplorerBrowsesActiveFolder opens the right rail, folds directories,
-// and refreshes the listing.
+// and reloads the listing when the watch reports a change.
 func TestExplorerBrowsesActiveFolder(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "alpha"), 0o755); err != nil {
@@ -36,6 +37,8 @@ func TestExplorerBrowsesActiveFolder(t *testing.T) {
 	click(t, tt, "展开右侧栏")
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+	click(t, tt, "打开文件")
+	tt.Frame()
 	if !tt.HasText("root.txt") || !tt.HasText("alpha") {
 		t.Fatalf("tree missing rows: %q", tt.Texts())
 	}
@@ -52,10 +55,10 @@ func TestExplorerBrowsesActiveFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	click(t, tt, "刷新")
+	a.applyExplorerHints(root, []mygo.FileEvent{{Op: mygo.FileHint, Path: ".", IsDir: true}})
 	tt.Frame()
 	if !tt.HasText("new.txt") {
-		t.Fatalf("refresh missed new.txt: %q", tt.Texts())
+		t.Fatalf("hint missed new.txt: %q", tt.Texts())
 	}
 
 	click(t, tt, "收起右侧栏")

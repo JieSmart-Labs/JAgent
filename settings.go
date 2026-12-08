@@ -1,57 +1,45 @@
 package main
 
 import (
-	"encoding/json"
-	"log"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"jagent/internal/config"
+	"jagent/internal/logx"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-// The appearance the app draws, as the settings segment chooses it.
+// 应用呈现的外观，由设置中的分段控件选择。
 const (
 	appearanceLight = iota
 	appearanceDark
 )
 
-// appSettings is what the app remembers between launches.
-type appSettings struct {
-	Theme     string `json:"theme"`
-	Model     int    `json:"model"`
-	Workspace string `json:"workspace,omitempty"`
-}
+// appSettings 是应用在启动之间记住的偏好；类型定义在 internal/config。
+type appSettings = config.Preferences
 
-// settingsFile returns where the preferences live.
-func settingsFile() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "JAgent", "settings.json")
-}
+// settingsFile 返回偏好文件的位置。
+func settingsFile() string { return config.PreferencesFile() }
 
-// readSettings loads the preferences at path, keeping the default theme
-// for anything missing or unknown. The model index is kept as saved; the
-// provider config decides its range when the app loads both.
+// readSettings 读取偏好；读取失败或主题未知时用默认值。模型索引按保存值
+// 保留，工作区路径去除首尾空白。
 func readSettings(path string) appSettings {
 	s := appSettings{Theme: "dark"}
 	if path == "" {
-		log.Printf("settings: no settings path")
+		logx.Warnf("settings", "no settings path")
 		return s
 	}
-	b, err := os.ReadFile(path)
+	saved, err := config.ReadPreferences(path)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			log.Printf("settings: read %s: %v", path, err)
+		if !errors.Is(err, fs.ErrNotExist) {
+			logx.Warnf("settings", "read %s: %v", logx.SafePath(path), err)
 		}
-		return s
-	}
-	var saved appSettings
-	if err := json.Unmarshal(b, &saved); err != nil {
-		log.Printf("settings: parse %s: %v", path, err)
 		return s
 	}
 	if saved.Theme == "light" || saved.Theme == "dark" {
@@ -64,29 +52,20 @@ func readSettings(path string) appSettings {
 	return s
 }
 
-// writeSettings saves the preferences at path.
+// writeSettings 保存偏好。
 func writeSettings(path string, s appSettings) {
 	if path == "" {
-		log.Printf("settings: no path to save")
+		logx.Warnf("settings", "no path to save")
 		return
 	}
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		log.Printf("settings: encode: %v", err)
+	if err := config.WritePreferences(path, s); err != nil {
+		logx.Errorf("settings", "write %s: %v", logx.SafePath(path), err)
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		log.Printf("settings: create %s: %v", filepath.Dir(path), err)
-		return
-	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		log.Printf("settings: write %s: %v", path, err)
-		return
-	}
-	log.Printf("settings: saved theme=%s model=%d", s.Theme, s.Model)
+	logx.Infof("settings", "saved theme=%s model=%d", s.Theme, s.Model)
 }
 
-// themeSource is the appearance the native window chrome takes.
+// themeSource 返回原生窗口边框采用的外观。
 func (a *app) themeSource() mygo.ThemeSource {
 	if a.appearance == appearanceLight {
 		return mygo.ThemeLight
@@ -94,8 +73,8 @@ func (a *app) themeSource() mygo.ThemeSource {
 	return mygo.ThemeDark
 }
 
-// loadSettings reads the saved appearance and model, and starts the window
-// in that appearance.
+// loadSettings 读取已保存的外观、模型和工作区，让窗口以该外观启动，并把
+// 模型索引校正到提供商列表范围内。
 func (a *app) loadSettings() {
 	a.settingsFile = settingsFile()
 	s := readSettings(a.settingsFile)
@@ -105,8 +84,7 @@ func (a *app) loadSettings() {
 		a.appearance = appearanceDark
 	}
 	a.model = s.Model
-	// The saved index may outrun the providers configured since it was
-	// written; keep it on the list.
+	// 保存的索引可能超出后来配置的提供商数量；把它限制在列表范围内。
 	if n := len(a.models()); n == 0 {
 		a.model = 0
 	} else if a.model >= n {
@@ -117,15 +95,16 @@ func (a *app) loadSettings() {
 	mygo.Theme.SetSource(a.themeSource())
 	if workspace := strings.TrimSpace(s.Workspace); workspace != "" {
 		if !a.setWorkspace(workspace, false) {
-			log.Printf("settings: saved workspace %s is unavailable", workspace)
+			logx.Warnf("settings", "saved workspace %s is unavailable", logx.SafePath(workspace))
 		}
 	}
-	log.Printf("settings: loaded theme=%s model=%d level=%d workspace=%s from %s",
-		s.Theme, a.model, a.level, a.workspaceRoot, a.settingsFile)
+	a.lastAppearance = a.appearance
+	logx.Infof("settings", "loaded theme=%s model=%d level=%d workspace=%s from %s",
+		s.Theme, a.model, a.level, logx.SafePath(a.workspaceRoot), logx.SafePath(a.settingsFile))
 }
 
-// saveSettings writes the appearance and model, once the window exists: the
-// tests build the view without one and keep their state in memory.
+// saveSettings 在窗口存在后写出外观、模型和工作区；测试构建的视图没有窗口，
+// 状态只留在内存中。
 func (a *app) saveSettings() {
 	if a.win == nil || a.settingsFile == "" {
 		return
@@ -136,14 +115,13 @@ func (a *app) saveSettings() {
 	}
 	workspace := a.workspaceRoot
 	if workspace == a.launchRoot {
-		// The launch directory is the default; only an explicit choice is
-		// remembered.
+		// 启动目录是默认值；只记住用户显式选择的目录。
 		workspace = ""
 	}
 	writeSettings(a.settingsFile, appSettings{Theme: theme, Model: a.model, Workspace: workspace})
 }
 
-// applyAppearance gives the window the chosen appearance.
+// applyAppearance 让窗口采用所选外观。
 func (a *app) applyAppearance() {
 	if a.win == nil {
 		return
@@ -153,12 +131,11 @@ func (a *app) applyAppearance() {
 	if a.appearance == appearanceLight {
 		theme = "light"
 	}
-	log.Printf("settings: appearance=%s", theme)
+	logx.Infof("settings", "appearance=%s", theme)
 	a.saveSettings()
 }
 
-// setModel picks model i, resets its effort to the middle level, and
-// remembers the choice.
+// setModel 选择第 i 个模型，把推理强度重置为中间档，并记住这一选择。
 func (a *app) setModel(i int) {
 	models := a.models()
 	if i < 0 || i >= len(models) {
@@ -167,68 +144,86 @@ func (a *app) setModel(i int) {
 	a.model = i
 	a.level = len(models[i].Levels) / 2
 	a.levelValue = float64(a.level)
-	log.Printf("settings: model=%s level=%d", models[i].Name, a.level)
+	logx.Infof("settings", "model=%s level=%d", models[i].Name, a.level)
 	a.saveSettings()
 }
 
-// The sections the settings dialog offers.
+// 设置对话框提供的分区。
 const (
 	settingsAppearance = iota
 	settingsWorkspace
 	settingsModels
 	settingsMCP
+	settingsArchived
 )
 
-// openSettings shows the dialog and closes whatever composer menu was open.
+// openSettings 显示设置对话框，并关闭输入框上打开的任何菜单。
 func (a *app) openSettings() {
 	a.openSettingsTab(a.settingsTab)
 }
 
-// openSettingsTab shows the dialog on one section.
+// openSettingsTab 在指定分区上显示设置对话框。
 func (a *app) openSettingsTab(tab int) {
 	a.settingsTab = tab
 	a.settingsOpen = true
+	a.archiveConfirmID = ""
 	a.plusOpen, a.permissionOpen, a.modelOpen, a.contextOpen = false, false, false, false
 	a.closeCompletionForMenu()
 	a.closeConfigViews()
 }
 
-// settingsDialog is the preferences window over the app: the sections on
-// the left, the chosen section's content on the right. It closes on Escape
-// or a click outside it, as a modal does.
+// settingsDialog 是覆盖在应用上的偏好窗口：左侧为分区，右侧为所选分区的
+// 内容。它和模态窗口一样，按 Escape 或点击外部关闭。
 //
-// The window behind it is left as it is: a scrim would sit under the card's
-// glass and stain the film, so the dialog stands apart by its shadow and
-// rim instead, its material reading the scene as the rest of the app does.
+// 它身后的窗口保持原样：遮罩会位于卡片玻璃和薄膜之间并污染薄膜，因此对话
+// 框改用阴影和描边突出自己，其材质与应用其他部分一样读取场景。
 func (a *app) settingsDialog(c *ui.Context) {
 	t := c.Theme()
 	ui.DialogBase(c, &a.settingsOpen, func(_, panel ui.Element) {
-		frostDialog(panel, t, 30).Width(740).Height(540).Padding(0).Gap(0).Radius(20).
-			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.4))
+		frostDialog(panel, t, 30).Width(740).Height(540).Padding(0).Gap(0).Radius(radiusDialog).
+			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.4)).
+			Key("settings-panel").
+			Transition(ui.ElementTransition{
+				Duration: a.motionDuration(motionEnter),
+				Enter:    &ui.Motion{Scale: 0.985, Opacity: 0, Blur: 4},
+			})
 		panel.Children(func() {
 			ui.Row(c).FillWidth().FillHeight().Children(func() {
 				a.settingsSections(c)
 				ui.Box(c).Width(1).FillHeight().Background(t.Border.Alpha(0.5))
 				ui.Column(c).Grow(1).FillHeight().Padding(22, 24, 22, 24).Children(func() {
-					switch a.settingsTab {
-					case settingsWorkspace:
-						a.workspaceSettings(c)
-					case settingsModels:
-						a.providerSettings(c)
-					case settingsMCP:
-						a.mcpSettings(c)
-					default:
-						a.appearanceSettings(c)
-					}
+					// 分区内容按页切换：旧页先退，新页再进，文字不会叠在
+					// 一起；同一帧里只有当前页可交互。
+					ui.Box(c).Key("settings-content-" + strconv.Itoa(a.settingsTab)).
+						FillWidth().Grow(1).
+						Transition(ui.ElementTransition{
+							Duration:     a.motionDuration(motionTab),
+							ExitDuration: a.motionDuration(motionExit),
+							Enter:        &ui.Motion{X: 6, Opacity: 0},
+							Exit:         &ui.Motion{X: -6, Opacity: 0},
+							AfterExits:   true,
+						}).Children(func() {
+						switch a.settingsTab {
+						case settingsWorkspace:
+							a.workspaceSettings(c)
+						case settingsModels:
+							a.providerSettings(c)
+						case settingsMCP:
+							a.mcpSettings(c)
+						case settingsArchived:
+							a.archivedSettings(c)
+						default:
+							a.appearanceSettings(c)
+						}
+					})
 				})
 			})
 		})
 	})
 }
 
-// settingsSectionTint is the whisper of tone that sets the sections column
-// apart from the content: a shade, not a slab, since the dialog's own film
-// already carries the card.
+// settingsSectionTint 是让分区列与内容区分开的淡淡色调：只上一层淡色而
+// 非整块底板，因为对话框自身的薄膜已经承载了卡片。
 func settingsSectionTint(t *ui.Theme) ui.Color {
 	if t.Dark {
 		return t.Surface.Alpha(0.40)
@@ -236,8 +231,7 @@ func settingsSectionTint(t *ui.Theme) ui.Color {
 	return t.Surface.Alpha(0.20)
 }
 
-// settingsSections is the dialog's left column: the title, its close
-// button, and the settings sections.
+// settingsSections 是对话框的左列：标题、关闭按钮和各设置分区。
 func (a *app) settingsSections(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Width(200).FillHeight().Padding(14, 10, 14, 10).Gap(2).
@@ -266,6 +260,7 @@ func (a *app) settingsSections(c *ui.Context) {
 			{Label: "工作区", Icon: iconFolder},
 			{Label: "模型", Icon: iconBulb},
 			{Label: "MCP", Icon: iconBlocks},
+			{Label: "归档", Icon: iconFileLines},
 		}
 		for i, section := range sections {
 			selected := a.settingsTab == i
@@ -273,12 +268,12 @@ func (a *app) settingsSections(c *ui.Context) {
 				Padding(0, 10).Gap(10).Radius(9).
 				AlignItems(ui.Center).Justify(ui.Start).
 				Label(section.Label).Cursor(ui.CursorPointer)
-			switch {
-			case selected:
+			if selected {
 				selectedPane(row, t)
-			case row.Hovered():
-				row.Background(t.SurfaceHover.Alpha(0.6))
+			} else {
+				row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
 			}
+			row = pressFeedback(row)
 			row.Children(func() {
 				color, weight := t.TextMuted, 400
 				if selected {
@@ -289,36 +284,51 @@ func (a *app) settingsSections(c *ui.Context) {
 					TextColor(color).SingleLine()
 			})
 			if row.Clicked() {
+				if a.settingsTab != i {
+					a.archiveConfirmID = ""
+				}
 				a.settingsTab = i
 			}
 		}
 	})
 }
 
-// appearanceSettings is the appearance section: the theme segment and a
-// preview of the page it draws.
+// appearanceSettings 是外观分区：主题是设置列表里的一行，后续外观项可以
+// 按同样的行结构往下排。
 func (a *app) appearanceSettings(c *ui.Context) {
 	t := c.Theme()
-	pal := scenePalette(t)
 	ui.Text(c, "外观").FontSize(textSection).FontWeight(600).TextColor(t.Text)
-	ui.Text(c, "选择窗口与页面的亮暗。").FontSize(textSmall).TextColor(t.TextMuted).MarginTop(2)
+	ui.Text(c, "选择窗口与页面的亮暗。切换立即生效，无需重启。").
+		FontSize(textSmall).TextColor(t.TextMuted).MarginTop(2)
 
-	preview := ui.Box(c).FillWidth().Height(150).Radius(12).MarginTop(16).Clip()
-	preview.Children(func() {
-		pageScene(c, preview, 392, 150, pal)
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Children(func() {
-			ui.Text(c, "JAgent").FontSize(textWordmark).Bold().TextColor(pal.wordmark)
+	ui.Box(c).FillWidth().MarginTop(16).Radius(radiusCard).Clip().
+		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).
+		Children(func() {
+			a.settingsRow(c, "亮暗", "窗口、页面与玻璃材质一起切换。", func() {
+				if a.slidingSegmented(c, "appearance", &a.appearance, "亮色", "暗色").
+					Width(156).Changed() {
+					a.applyAppearance()
+				}
+			})
 		})
-	})
-
-	if ui.Segmented(c, &a.appearance, "亮色", "暗色").FillEqually().Width(300).
-		Label("外观").MarginTop(14).Changed() {
-		a.applyAppearance()
-	}
 }
 
-// setWorkspace switches the directory tools, skills, AGENTS.md and the @
-// file list work from. reconnect applies it to the MCP servers as well.
+// settingsRow 是一行设置：左侧标题与说明，右侧控件。外观后续新增的项也
+// 沿用这个结构。
+func (a *app) settingsRow(c *ui.Context, title, subtitle string, control func()) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().MinHeight(58).Padding(12, 14).Gap(16).
+		AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Gap(3).Children(func() {
+			ui.Text(c, title).FontSize(textSmall).FontWeight(500).TextColor(t.Text)
+			ui.Text(c, subtitle).FontSize(textMeta).TextColor(t.TextMuted).LineHeight(1.4)
+		})
+		control()
+	})
+}
+
+// setWorkspace 切换工具、技能、AGENTS.md 和 @ 文件列表所基于的目录。
+// reconnect 为 true 时同时应用到 MCP 服务器。
 func (a *app) setWorkspace(root string, reconnect bool) bool {
 	root = filepath.Clean(strings.TrimSpace(root))
 	if root == "" {
@@ -326,7 +336,7 @@ func (a *app) setWorkspace(root string, reconnect bool) bool {
 	}
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
-		log.Printf("settings: workspace %s is not a directory: %v", root, err)
+		logx.Warnf("settings", "workspace %s is not a directory: %v", logx.SafePath(root), err)
 		return false
 	}
 	if root == a.workspaceRoot {
@@ -336,31 +346,36 @@ func (a *app) setWorkspace(root string, reconnect bool) bool {
 	a.files = loadWorkspaceFiles(root)
 	a.loadSkills()
 	a.loadInstructions()
-	// The active conversation belongs to the active folder: keep the thread
-	// and the terminal and file tree on the same directory.
+	// 当前会话属于当前文件夹：让会话、终端和文件树保持在同一目录上。
 	if a.chat != nil {
 		a.chat.Workspace = root
+		// 尚未发过消息的新会话还没有归组，切目录后跟随新目录的项目归属；
+		// 已有内容的会话保留它显式的项目归属。
+		if len(a.chat.Messages) == 0 {
+			a.chat.ProjectID = a.projectIDForRoot(root)
+		}
 		if a.chatStore != nil && a.chat.ID != "" {
-			if err := a.chatStore.updateConversationWorkspace(a.chat.ID, root); err != nil {
+			if err := a.chatStore.UpdateWorkspace(a.chat.ID, root); err != nil {
 				a.setChatError(err)
 			}
 		}
 	}
 	a.resetTerminal()
 	a.resetExplorer()
+	a.startExplorerWatch()
 	a.projectsDirty = true
 	if a.mcp != nil {
-		a.mcp.setWorkspace(root)
+		a.mcp.SetWorkspace(root)
 		if reconnect {
 			a.reloadMCP()
 		}
 	}
-	log.Printf("settings: workspace=%s files=%d skills=%d instructions=%d",
-		root, len(a.files), len(a.skills), len(a.instructions))
+	logx.Noticef("settings", "workspace=%s files=%d skills=%d instructions=%d",
+		logx.SafePath(root), len(a.files), len(a.skills), len(a.instructions))
 	return true
 }
 
-// workspaceSettings is the settings section for the tool workspace.
+// workspaceSettings 是工具工作区的设置分区。
 func (a *app) workspaceSettings(c *ui.Context) {
 	t := c.Theme()
 	ui.Text(c, "工作区").FontSize(textSection).FontWeight(600).TextColor(t.Text)
@@ -399,7 +414,7 @@ func (a *app) workspaceSettings(c *ui.Context) {
 	}
 }
 
-// instructionsSummary names the loaded AGENTS.md files for the setting.
+// instructionsSummary 返回设置中已加载的 AGENTS.md 文件名称。
 func (a *app) instructionsSummary(files []instructionFile) string {
 	names := make([]string, 0, len(files))
 	for _, file := range files {
@@ -408,7 +423,7 @@ func (a *app) instructionsSummary(files []instructionFile) string {
 	return strings.Join(names, "、")
 }
 
-// pickWorkspace asks for a directory and switches to it.
+// pickWorkspace 请求选择一个目录并切换过去。
 func (a *app) pickWorkspace() {
 	win := a.win
 	if win == nil {
@@ -422,7 +437,7 @@ func (a *app) pickWorkspace() {
 			Directory:   true,
 		})
 		if err != nil {
-			log.Printf("settings: workspace dialog: %v", err)
+			logx.Warnf("settings", "workspace dialog: %v", err)
 			return
 		}
 		if len(paths) == 0 {
@@ -436,7 +451,7 @@ func (a *app) pickWorkspace() {
 	}()
 }
 
-// useLaunchWorkspace returns to the directory the app started in.
+// useLaunchWorkspace 返回应用启动时所在的目录。
 func (a *app) useLaunchWorkspace() {
 	if a.launchRoot == "" {
 		return

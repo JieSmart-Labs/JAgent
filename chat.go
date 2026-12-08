@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
+
+	"jagent/internal/chat"
+	"jagent/internal/logx"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -15,251 +15,46 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// chatRole is who wrote a message.
-type chatRole string
-
-const (
-	chatUser      chatRole = "user"
-	chatAssistant chatRole = "assistant"
-	// chatLocal is the app's own output, such as a slash command's help
-	// text. It is shown in the conversation but never sent to the model.
-	chatLocal chatRole = "local"
+// 对话领域类型定义在 internal/chat；下面的别名让视图与 agent 继续使用短名。
+type (
+	chatRole     = chat.Role
+	chatStatus   = chat.Status
+	partKind     = chat.PartKind
+	toolStatus   = chat.ToolStatus
+	toolCall     = chat.ToolCall
+	chatPart     = chat.Part
+	chatMessage  = chat.Message
+	conversation = chat.Conversation
 )
 
-// chatStatus is where a message stands, mainly the assistant placeholder
-// a streaming reply grows in.
-type chatStatus string
-
 const (
-	chatStreaming chatStatus = "streaming"
-	chatDone      chatStatus = "done"
-	chatStopped   chatStatus = "stopped"
-	chatFailed    chatStatus = "error"
+	chatUser      = chat.RoleUser
+	chatAssistant = chat.RoleAssistant
+	chatLocal     = chat.RoleLocal
+
+	chatStreaming = chat.StatusStreaming
+	chatDone      = chat.StatusDone
+	chatStopped   = chat.StatusStopped
+	chatFailed    = chat.StatusFailed
+
+	partText     = chat.PartText
+	partThinking = chat.PartThinking
+	partTool     = chat.PartTool
+	partRaw      = chat.PartRaw
+
+	toolPending  = chat.ToolPending
+	toolAwaiting = chat.ToolAwaiting
+	toolRunning  = chat.ToolRunning
+	toolDone     = chat.ToolDone
+	toolError    = chat.ToolError
+	toolRejected = chat.ToolRejected
 )
 
-// partKind is what one segment of an assistant turn holds: prose, reasoning,
-// a tool call, or a provider item passed back verbatim (Responses reasoning).
-type partKind string
+// newConversation 开始一条空会话。
+func newConversation() *conversation { return chat.NewConversation() }
 
-const (
-	partText     partKind = "text"
-	partThinking partKind = "thinking"
-	partTool     partKind = "tool"
-	partRaw      partKind = "raw"
-)
-
-// toolStatus follows a tool call through approval and execution.
-type toolStatus string
-
-const (
-	toolPending  toolStatus = "pending"
-	toolAwaiting toolStatus = "awaiting"
-	toolRunning  toolStatus = "running"
-	toolDone     toolStatus = "done"
-	toolError    toolStatus = "error"
-	toolRejected toolStatus = "rejected"
-)
-
-// toolCall is one function call the model asked for, with its result once
-// the app ran it. StreamIndex is where the call sat in this round's stream;
-// it is not persisted.
-type toolCall struct {
-	ID          string          `json:"id,omitempty"`
-	ItemID      string          `json:"item_id,omitempty"`
-	Name        string          `json:"name"`
-	Arguments   string          `json:"arguments,omitempty"`
-	Result      string          `json:"result,omitempty"`
-	IsError     bool            `json:"is_error,omitempty"`
-	Status      toolStatus      `json:"status,omitempty"`
-	Annotations map[string]bool `json:"annotations,omitempty"`
-	// Approval is the risk label shown while the card waits for an answer.
-	Approval    string `json:"-"`
-	Expanded    bool   `json:"-"`
-	StreamIndex int    `json:"-"`
-}
-
-// chatPart is one segment of an assistant turn. Round numbers group the
-// segments a single model request produced, which is how history is sent
-// back to each protocol.
-type chatPart struct {
-	Kind      partKind        `json:"kind"`
-	Round     int             `json:"round,omitempty"`
-	Text      string          `json:"text,omitempty"`
-	Signature string          `json:"signature,omitempty"`
-	Redacted  bool            `json:"redacted,omitempty"`
-	Tool      *toolCall       `json:"tool,omitempty"`
-	Raw       json.RawMessage `json:"raw,omitempty"`
-}
-
-// chatMessage is one turn of the conversation. Key is the list's stable
-// identity; ID is the row in SQLite, zero until the message is stored.
-// Parts is the assistant's structured content; Text and Thinking are its
-// aggregates for titles, previews and the thinking fold.
-type chatMessage struct {
-	ID           int64
-	Key          int
-	Role         chatRole
-	Parts        []chatPart
-	Text         string
-	Thinking     string
-	Status       chatStatus
-	Error        string
-	CreatedAt    int64
-	Usage        usageInfo // the turn's tokens across its tool rounds
-	thinkingOpen bool
-}
-
-// conversation is one thread, restored on launch and kept in SQLite. The
-// workspace is the project folder the thread belongs to; several threads
-// may share one folder.
-type conversation struct {
-	ID        string
-	Title     string
-	Workspace string
-	CreatedAt int64
-	UpdatedAt int64
-	Messages  []*chatMessage
-	// Summary is what /compact kept of everything up to SummaryAt; later
-	// requests carry it instead of those messages.
-	Summary   string
-	SummaryAt int64
-
-	nextKey int
-}
-
-// newConversation starts an empty thread with an id nothing else uses.
-func newConversation() *conversation {
-	return &conversation{
-		ID:        rand.Text(),
-		CreatedAt: time.Now().UnixMilli(),
-		nextKey:   1,
-	}
-}
-
-// add appends a message and gives it the list key.
-func (c *conversation) add(role chatRole, text string, status chatStatus) *chatMessage {
-	m := &chatMessage{
-		Key:       c.nextKey,
-		Role:      role,
-		Text:      text,
-		Status:    status,
-		CreatedAt: time.Now().UnixMilli(),
-	}
-	c.nextKey++
-	c.Messages = append(c.Messages, m)
-	return m
-}
-
-// openLatestThinking folds every thinking but the latest one's, the way a
-// loaded conversation reads: only the newest reasoning shows open.
-func (c *conversation) openLatestThinking() {
-	latest := -1
-	for i, m := range c.Messages {
-		m.thinkingOpen = false
-		if m.Role == chatAssistant && strings.TrimSpace(m.Thinking) != "" {
-			latest = i
-		}
-	}
-	if latest >= 0 {
-		c.Messages[latest].thinkingOpen = true
-	}
-}
-
-// lastStoredID is the id of the newest message that has a row, or zero.
-func (c *conversation) lastStoredID() int64 {
-	for i := len(c.Messages) - 1; i >= 0; i-- {
-		if c.Messages[i].ID != 0 {
-			return c.Messages[i].ID
-		}
-	}
-	return 0
-}
-
-// appendPart adds a part and returns it.
-func (m *chatMessage) appendPart(part chatPart) *chatPart {
-	m.Parts = append(m.Parts, part)
-	return &m.Parts[len(m.Parts)-1]
-}
-
-// lastPart returns the newest part of a round and kind, or nil.
-func (m *chatMessage) lastPart(round int, kind partKind) *chatPart {
-	if len(m.Parts) == 0 {
-		return nil
-	}
-	last := &m.Parts[len(m.Parts)-1]
-	if last.Round == round && last.Kind == kind {
-		return last
-	}
-	return nil
-}
-
-// toolPart finds a tool part by its stream index within a round.
-func (m *chatMessage) toolPart(round, index int) *toolCall {
-	for i := range m.Parts {
-		part := &m.Parts[i]
-		if part.Kind == partTool && part.Round == round && part.Tool != nil && part.Tool.StreamIndex == index {
-			return part.Tool
-		}
-	}
-	return nil
-}
-
-// ensureParts rebuilds the structured view of a message stored before parts
-// existed: its thinking, then its text.
-func (m *chatMessage) ensureParts() {
-	if len(m.Parts) > 0 {
-		return
-	}
-	if strings.TrimSpace(m.Thinking) != "" {
-		m.Parts = append(m.Parts, chatPart{Kind: partThinking, Text: m.Thinking})
-	}
-	if m.Text != "" || m.Role == chatAssistant {
-		m.Parts = append(m.Parts, chatPart{Kind: partText, Text: m.Text})
-	}
-}
-
-// aggregate refreshes Text and Thinking from the parts.
-func (m *chatMessage) aggregate() {
-	var text, thinking strings.Builder
-	for _, part := range m.Parts {
-		switch part.Kind {
-		case partText:
-			text.WriteString(part.Text)
-		case partThinking:
-			if !part.Redacted {
-				thinking.WriteString(part.Text)
-			}
-		}
-	}
-	m.Text = text.String()
-	m.Thinking = thinking.String()
-}
-
-// interruptedTools settles calls a stop or a crash left mid-flight, so a
-// reloaded conversation does not show a spinner forever.
-func (m *chatMessage) interruptedTools() bool {
-	changed := false
-	for i := range m.Parts {
-		part := &m.Parts[i]
-		if part.Kind != partTool || part.Tool == nil {
-			continue
-		}
-		call := part.Tool
-		switch call.Status {
-		case toolPending, toolAwaiting, toolRunning:
-			call.Status = toolError
-			call.IsError = true
-			if call.Result == "" {
-				call.Result = "已中断。"
-			}
-			changed = true
-		}
-	}
-	return changed
-}
-
-// chatView is the list of turns above the composer. It follows the end
-// while a reply streams, until the user scrolls up.
+// chatView 是输入卡上方的轮次列表。回复流式输出时它跟随末尾，直到用户
+// 向上滚动。
 func (a *app) chatView(c *ui.Context) {
 	a.ensureMarkdownTheme(c.Theme())
 	a.chatList.Key = func(i int) any { return a.chat.Messages[i].Key }
@@ -270,7 +65,7 @@ func (a *app) chatView(c *ui.Context) {
 	}).Grow(1).Padding(12, 0).Gap(20).Justify(ui.End)
 }
 
-// chatRow centers a message in the width the composer takes.
+// chatRow 让消息在输入卡的宽度内居中。
 func (a *app) chatRow(c *ui.Context, m *chatMessage) {
 	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(768).Children(func() {
@@ -286,8 +81,7 @@ func (a *app) chatRow(c *ui.Context, m *chatMessage) {
 	})
 }
 
-// userMessage is the bubble on the right with its copy and edit actions
-// underneath.
+// userMessage 是右侧的气泡，下方带有复制与编辑操作。
 func (a *app) userMessage(c *ui.Context, m *chatMessage) {
 	t := c.Theme()
 	tint := float32(0.22)
@@ -310,15 +104,48 @@ func (a *app) userMessage(c *ui.Context, m *chatMessage) {
 	})
 }
 
-// copyAction copies the message's text and confirms it for a moment.
+// copyAction 复制消息文本，并短暂显示确认。复制与勾选两个图标叠在一起，
+// 用缩放、淡入淡出和模糊互相切换，而不是瞬间换图。
 func (a *app) copyAction(c *ui.Context, m *chatMessage) {
+	t := c.Theme()
 	copied := a.copiedKey == m.Key && a.now.Before(a.copiedAt)
 	label := "复制"
 	if copied {
 		label = "已复制"
 		c.After(200 * time.Millisecond)
 	}
-	b := chatAction(c, label, true)
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
+		AlignItems(ui.Center).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
+	b.Background(hoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	target := float32(0)
+	if copied {
+		target = 1
+	}
+	swap := target
+	if motionEnabled {
+		swap = b.Animate("copy-swap", target, 220*time.Millisecond)
+	}
+	color := t.TextMuted
+	if b.Hovered() {
+		color = t.Text
+	}
+	b.Children(func() {
+		box := ui.Box(c).Size(13, 13)
+		box.Children(func() {
+			copyLayer := ui.Box(c).Absolute().Left(0).Top(0).Size(13, 13).
+				Opacity(1 - swap)
+			copyLayer.Children(func() {
+				appIcon(c, iconCopy, 13, color, b.Hovered())
+			})
+			checkLayer := ui.Box(c).Absolute().Left(0).Top(0).Size(13, 13).
+				Opacity(swap).Scale(0.25+0.75*swap, 0.25+0.75*swap).
+				TransformOrigin(6.5, 6.5).Blur((1 - swap) * 4)
+			checkLayer.Children(func() {
+				appIcon(c, iconCheck, 13, color, b.Hovered())
+			})
+		})
+	})
+	b = pressFeedback(b)
 	if b.Clicked() {
 		a.copyText(m.Text)
 		a.copiedKey = m.Key
@@ -327,44 +154,63 @@ func (a *app) copyAction(c *ui.Context, m *chatMessage) {
 	}
 }
 
-// editAction loads the message back into the composer. Editing is off
-// while a reply runs, so the thread is not pulled from under it.
+// editAction 把消息重新载入输入卡。回复进行中禁用编辑，避免把正在回复
+// 的对话从底下抽走。
 func (a *app) editAction(c *ui.Context, m *chatMessage) {
-	b := chatAction(c, "编辑", !a.busy)
+	b := chatIconAction(c, iconPencil, "编辑", !a.busy)
 	if b.Clicked() {
 		a.beginEdit(m)
 	}
 }
 
-// chatAction is the quiet text button under a bubble.
-func chatAction(c *ui.Context, label string, enabled bool) ui.Element {
+// chatIconAction 是气泡下方安静的图标按钮；label 同时用于提示与无障碍。
+func chatIconAction(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
-		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer).Disabled(!enabled)
+		AlignItems(ui.Center).Label(label).Tooltip(label).Cursor(ui.CursorPointer).Disabled(!enabled)
+	b.Background(hoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
 	color := t.TextMuted
 	switch {
 	case !enabled:
 		color = t.TextMuted.Alpha(0.45)
 	case b.Hovered():
-		b.Background(t.SurfaceHover.Alpha(0.45))
+		color = t.Text
+	}
+	b.Children(func() {
+		appIcon(c, icon, 13, color, enabled && b.Hovered())
+	})
+	return pressFeedback(b)
+}
+
+// chatAction 是行内操作使用的安静文字按钮。
+func chatAction(c *ui.Context, label string, enabled bool) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
+		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer).Disabled(!enabled)
+	b.Background(hoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	color := t.TextMuted
+	switch {
+	case !enabled:
+		color = t.TextMuted.Alpha(0.45)
+	case b.Hovered():
 		color = t.Text
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(textMeta).FontWeight(500).TextColor(color).SingleLine()
 	})
-	return b
+	return pressFeedback(b)
 }
 
-// assistantMessage is the model's turn: thinking above, then the parts in
-// order, with no bubble, so the reply itself is what the page shows.
+// assistantMessage 是模型的回合：上方是思考过程，然后按顺序渲染各部分，
+// 不画气泡，让页面直接展示回复本身。
 func (a *app) assistantMessage(c *ui.Context, m *chatMessage) {
 	t := c.Theme()
-	m.ensureParts()
+	m.EnsureParts()
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		if strings.TrimSpace(m.Thinking) != "" {
 			a.thinkingBlock(c, m)
 		}
-		// The last text part streams; earlier rounds are settled.
+		// 最后一个文本部分仍在流式输出，更早的轮次都已定型。
 		lastText := -1
 		for i := range m.Parts {
 			if m.Parts[i].Kind == partText {
@@ -405,8 +251,8 @@ func (a *app) assistantMessage(c *ui.Context, m *chatMessage) {
 	})
 }
 
-// localMessage is the app's own note in the conversation, such as the help
-// a slash command prints. It is not part of the model's history.
+// localMessage 是应用在会话里的提示，例如斜杠命令打印的帮助。它不属于
+// 模型的历史。
 func (a *app) localMessage(c *ui.Context, m *chatMessage) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
@@ -430,8 +276,8 @@ func (a *app) localMessage(c *ui.Context, m *chatMessage) {
 	})
 }
 
-// thinkingBlock is the reasoning behind a reply: a fold header, and when
-// open, the text in a quieter voice than the reply, marked by a rule.
+// thinkingBlock 是回复背后的推理：一个可折叠标题，展开后是比正文更低调
+// 的文本，左侧用线条标识。
 func (a *app) thinkingBlock(c *ui.Context, m *chatMessage) {
 	t := c.Theme()
 	head := ui.ButtonBase(c).Height(24).Padding(0, 4).Gap(5).Radius(6).
@@ -441,19 +287,19 @@ func (a *app) thinkingBlock(c *ui.Context, m *chatMessage) {
 	}
 	head.Children(func() {
 		chevron := appIcon(c, iconChevronDown, 11, t.TextMuted, head.Hovered())
-		if !m.thinkingOpen {
+		if !m.ThinkingOpen {
 			chevron.Rotate(-90)
 		}
 		ui.Text(c, "思考过程").FontSize(textMeta).FontWeight(500).TextColor(t.TextMuted).SingleLine()
-		if m.thinkingLive() {
+		if thinkingLive(m) {
 			ui.Spinner(c).Size(11, 11).Label("正在思考")
 		}
 	})
 	if head.Clicked() {
-		m.thinkingOpen = !m.thinkingOpen
+		m.ThinkingOpen = !m.ThinkingOpen
 		a.chatList.HoldPlace()
 	}
-	if !m.thinkingOpen {
+	if !m.ThinkingOpen {
 		return
 	}
 	ui.Box(c).FillWidth().Padding(0, 0, 0, 10).
@@ -464,17 +310,16 @@ func (a *app) thinkingBlock(c *ui.Context, m *chatMessage) {
 	})
 }
 
-// thinkingLive reports whether the model is reasoning right now: the last
-// part it wrote is a thinking part and the reply is still streaming.
-func (m *chatMessage) thinkingLive() bool {
+// thinkingLive 报告模型此刻是否正在推理：它最后写入的是思考部分，且回复
+// 仍在流式输出。
+func thinkingLive(m *chatMessage) bool {
 	if m.Status != chatStreaming || len(m.Parts) == 0 {
 		return false
 	}
 	return m.Parts[len(m.Parts)-1].Kind == partThinking
 }
 
-// errorLine is a failed or empty reply, in the red the context ring uses
-// when the window is nearly full.
+// errorLine 展示失败或空回复，使用上下文圆环将满时的红色。
 func (a *app) errorLine(c *ui.Context, message string) {
 	if strings.TrimSpace(message) == "" {
 		message = "请求失败"
@@ -486,12 +331,12 @@ func (a *app) errorLine(c *ui.Context, message string) {
 	})
 }
 
-// chatErrorBanner says the database is unavailable; the thread still
-// works in memory, but it will not come back on the next launch.
+// chatErrorBanner 提示数据库不可用；对话仍在内存中可用，但下次启动不会
+// 恢复。
 func (a *app) chatErrorBanner(c *ui.Context) {
 	ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(8).Children(func() {
 		ui.Row(c).FillWidth().MaxWidth(768).Gap(7).AlignItems(ui.Center).
-			Padding(8, 12).Radius(12).Background(ui.RGBA(220, 75, 65, 0.10)).Children(func() {
+			Padding(8, 12).Radius(radiusCard).Background(ui.RGBA(220, 75, 65, 0.10)).Children(func() {
 			appIcon(c, iconCircleAlert, 14, ui.Hex("#dc4b41"), false)
 			ui.Text(c, "对话存储不可用："+a.chatError).FontSize(textMeta).
 				TextColor(ui.Hex("#dc4b41")).Grow(1)
@@ -499,9 +344,8 @@ func (a *app) chatErrorBanner(c *ui.Context) {
 	})
 }
 
-// ensureMarkdownTheme builds the Markdown look once per appearance. It
-// must not allocate a theme every frame: the view compares themes to
-// decide when to lay its blocks out again.
+// ensureMarkdownTheme 在每次外观切换时构建一次 Markdown 样式。不能每帧
+// 新建主题：视图会比较主题来决定何时重新排版代码块。
 func (a *app) ensureMarkdownTheme(t *ui.Theme) {
 	if a.mdReady && a.mdDark == t.Dark {
 		return
@@ -510,8 +354,8 @@ func (a *app) ensureMarkdownTheme(t *ui.Theme) {
 	theme.FontSize = textBody
 	a.md.Theme = theme
 
-	// A tool card's code sits at the card's density, and wraps: a command
-	// or its output reads down the page, not sideways inside it.
+	// 工具卡的代码采用卡片的密度，并且换行：命令或输出沿页面纵向阅读，
+	// 而不是在卡片内横向滚动。
 	tool := markdown.DefaultTheme(t)
 	tool.FontSize = textSmall
 	a.mdTool.Theme = tool
@@ -520,9 +364,8 @@ func (a *app) ensureMarkdownTheme(t *ui.Theme) {
 	a.mdReady, a.mdDark = true, t.Dark
 }
 
-// startExchange appends the user's message and the assistant placeholder,
-// stores them, and runs the turn: stream, tools, stream again, until the
-// model is done.
+// startExchange 追加用户消息与助手占位消息、写入存储，并运行本轮：
+// 流式回复、执行工具、再次流式回复，直到模型完成。
 func (a *app) startExchange(text string, namedSkills []string) {
 	if a.chat == nil {
 		a.chat = newConversation()
@@ -540,13 +383,13 @@ func (a *app) startExchange(text string, namedSkills []string) {
 	}
 	for _, m := range a.chat.Messages {
 		if m.Role == chatAssistant {
-			m.thinkingOpen = false
+			m.ThinkingOpen = false
 		}
 	}
 
-	user := a.chat.add(chatUser, text, chatDone)
-	assistant := a.chat.add(chatAssistant, "", chatStreaming)
-	assistant.thinkingOpen = true
+	user := a.chat.Add(chatUser, text, chatDone)
+	assistant := a.chat.Add(chatAssistant, "", chatStreaming)
+	assistant.ThinkingOpen = true
 
 	a.chatEpoch++
 	epoch := a.chatEpoch
@@ -554,29 +397,29 @@ func (a *app) startExchange(text string, namedSkills []string) {
 
 	turn, ok := a.newTurn(namedSkills)
 	if !ok {
-		log.Printf("chat: send conversation=%s: no provider configured", a.chat.ID)
+		logx.Eventf("chat", "send conversation=%s: no provider configured", a.chat.ID)
 		a.failAssistant(epoch, assistant, "没有可用的模型提供商。请在设置 → 模型里添加提供商和模型。")
 		return
 	}
 
 	history := a.requestHistory(assistant)
-	log.Printf("chat: send conversation=%s provider=%s model=%s level=%d history=%d tools=%d text=%d bytes",
+	logx.Noticef("chat", "send conversation=%s provider=%s model=%s level=%d history=%d tools=%d text=%d bytes",
 		a.chat.ID, displayProviderName(turn.provider), turn.model.ID, turn.level, len(history), len(turn.tools), len([]byte(text)))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	a.streamCancel = cancel
 	a.streamMsg = assistant
 
 	if a.win == nil {
-		// Tests build the view without a window: the turn runs here, so a
-		// click settles before the frame is checked.
+		// 测试不创建窗口就构建视图：此时回合在当前线程运行，点击会在检查
+		// 帧之前完成。
 		a.runExchange(ctx, epoch, assistant, turn)
 		return
 	}
 	go a.runExchange(ctx, epoch, assistant, turn)
 }
 
-// endStream settles the placeholder: done, stopped, or an error, and
-// saves the last text the reply reached.
+// endStream 收尾占位消息：标记完成、停止或出错，并保存回复到达的最后
+// 文本。
 func (a *app) endStream(epoch int, m *chatMessage, err error) {
 	if epoch != a.chatEpoch {
 		return
@@ -597,6 +440,7 @@ func (a *app) endStream(epoch int, m *chatMessage, err error) {
 	case errors.Is(err, context.Canceled):
 		m.Status = chatStopped
 	case errors.Is(err, context.DeadlineExceeded):
+		logx.Warnf("chat", "request timeout conversation=%s", a.chat.ID)
 		m.Status = chatFailed
 		m.Error = "请求超时"
 	default:
@@ -604,17 +448,17 @@ func (a *app) endStream(epoch int, m *chatMessage, err error) {
 		m.Error = err.Error()
 	}
 	a.busy, a.stopping = false, false
-	// A stop can land mid-call; the card must not spin forever.
-	if m.interruptedTools() {
-		m.aggregate()
+	// 停止可能落在调用中途；工具卡不能永远转圈。
+	if m.InterruptedTools() {
+		m.Aggregate()
 	}
-	log.Printf("chat: reply conversation=%s status=%s text=%d thinking=%d input=%d cache_read=%d cache_write=%d output=%d error=%q",
+	logx.Noticef("chat", "reply conversation=%s status=%s text=%d thinking=%d input=%d cache_read=%d cache_write=%d output=%d error=%q",
 		a.chat.ID, m.Status, len(m.Text), len(m.Thinking),
 		m.Usage.InputTokens, m.Usage.CacheReadTokens, m.Usage.CacheWriteTokens, m.Usage.OutputTokens, m.Error)
 	a.persistMessage(m)
 }
 
-// failAssistant ends an exchange that never reached a provider.
+// failAssistant 结束一次从未到达提供商的回合。
 func (a *app) failAssistant(epoch int, m *chatMessage, message string) {
 	if epoch != a.chatEpoch {
 		return
@@ -624,17 +468,16 @@ func (a *app) failAssistant(epoch int, m *chatMessage, message string) {
 	a.busy, a.stopping = false, false
 	a.streamCancel = nil
 	a.streamMsg = nil
-	log.Printf("chat: reply conversation=%s failed: %s", a.chat.ID, message)
+	logx.Warnf("chat", "reply conversation=%s failed: %s", a.chat.ID, message)
 	a.persistMessage(m)
 }
 
-// stop cancels the running request; the stream settles as stopped when
-// its cancellation comes back.
+// stop 取消正在运行的请求；取消结果返回时，流会以停止状态收尾。
 func (a *app) stop() {
 	if !a.busy || a.stopping {
 		return
 	}
-	log.Printf("chat: stop requested conversation=%s", a.chat.ID)
+	logx.Noticef("chat", "stop requested conversation=%s", a.chat.ID)
 	a.stopping = true
 	if a.streamCancel != nil {
 		a.streamCancel()
@@ -643,8 +486,7 @@ func (a *app) stop() {
 	a.busy, a.stopping = false, false
 }
 
-// cancelStream cancels a request without touching the busy state, for a
-// new chat or a quit.
+// cancelStream 取消请求但不改动 busy 状态，用于新建对话或退出。
 func (a *app) cancelStream() {
 	if a.streamCancel != nil {
 		a.streamCancel()
@@ -652,12 +494,12 @@ func (a *app) cancelStream() {
 	}
 }
 
-// settleStreamForReset cancels the running reply and writes it as stopped,
-// so a conversation left behind does not keep a streaming row.
+// settleStreamForReset 取消正在进行的回复并写入停止状态，让被留下的会话
+// 不再保留流式中的行。
 func (a *app) settleStreamForReset() {
 	a.cancelStream()
 	if a.streamMsg != nil {
-		log.Printf("chat: settle running reply conversation=%s status=%s", a.chat.ID, a.streamMsg.Status)
+		logx.Noticef("chat", "settle running reply conversation=%s status=%s", a.chat.ID, a.streamMsg.Status)
 		if a.streamMsg.Status == chatStreaming {
 			a.streamMsg.Status = chatStopped
 			a.persistMessage(a.streamMsg)
@@ -666,7 +508,7 @@ func (a *app) settleStreamForReset() {
 	}
 }
 
-// onMain runs fn on the view's thread.
+// onMain 在视图线程上运行 fn。
 func (a *app) onMain(fn func()) {
 	if a.win == nil {
 		fn()
@@ -675,9 +517,8 @@ func (a *app) onMain(fn func()) {
 	a.win.Update(fn)
 }
 
-// onMainSync runs fn on the view's thread and waits for it. A goroutine
-// uses it as a barrier after posted updates, and to read app state without
-// racing the view.
+// onMainSync 在视图线程上运行 fn 并等待完成。goroutine 用它作为投递更新
+// 后的屏障，也用于在不与视图竞争的情况下读取应用状态。
 func (a *app) onMainSync(fn func()) {
 	if a.win == nil {
 		fn()
@@ -686,67 +527,16 @@ func (a *app) onMainSync(fn func()) {
 	mygo.RunOnMain(fn)
 }
 
-// requestHistory is what the next request carries: the conversation before
-// last, plus last itself once it has content (a tool round continuing). The
-// compacted summary stands in for the messages it covers.
+// requestHistory 是下一次请求携带的历史；过滤规则在 internal/chat。
 func (a *app) requestHistory(last *chatMessage) []chatMessage {
-	out := make([]chatMessage, 0, len(a.chat.Messages))
 	if a.chat != nil && strings.TrimSpace(a.chat.Summary) != "" && a.chat.SummaryAt > 0 {
-		out = append(out, chatMessage{Role: chatUser, Text: "（此前对话的摘要）\n" + a.chat.Summary})
+		logx.Verbosef("chat", "history uses summary at=%d bytes=%d", a.chat.SummaryAt, len(a.chat.Summary))
 	}
-	for _, m := range a.chat.Messages {
-		if m == last {
-			if len(last.Parts) > 0 {
-				out = append(out, cloneHistoryMessage(last))
-			}
-			break
-		}
-		if m.Role == chatLocal || m.Status == chatFailed {
-			continue
-		}
-		if a.chat.SummaryAt > 0 && m.ID != 0 && m.ID <= a.chat.SummaryAt {
-			continue
-		}
-		if m.Role == chatUser {
-			if strings.TrimSpace(m.Text) == "" {
-				continue
-			}
-			out = append(out, chatMessage{Role: m.Role, Text: m.Text})
-			continue
-		}
-		if len(m.Parts) == 0 && strings.TrimSpace(m.Text) == "" {
-			continue
-		}
-		out = append(out, cloneHistoryMessage(m))
-	}
-	return out
+	return chat.RequestHistory(a.chat, last)
 }
 
-// cloneHistoryMessage copies a message deeply enough that the request can
-// read it on a goroutine while the view keeps mutating the original.
-func cloneHistoryMessage(m *chatMessage) chatMessage {
-	c := *m
-	c.thinkingOpen = false
-	c.Parts = make([]chatPart, len(m.Parts))
-	for i, part := range m.Parts {
-		c.Parts[i] = part
-		c.Parts[i].Raw = append(json.RawMessage(nil), part.Raw...)
-		if part.Tool != nil {
-			tool := *part.Tool
-			if part.Tool.Annotations != nil {
-				tool.Annotations = make(map[string]bool, len(part.Tool.Annotations))
-				for k, v := range part.Tool.Annotations {
-					tool.Annotations[k] = v
-				}
-			}
-			c.Parts[i].Tool = &tool
-		}
-	}
-	return c
-}
-
-// beginEdit puts the message's text back in the composer. Sending it
-// replaces the message and everything after it.
+// beginEdit 把消息文本放回输入卡。再次发送会替换这条消息及其之后的
+// 所有内容。
 func (a *app) beginEdit(m *chatMessage) {
 	if a.busy || a.chat == nil || m.Role != chatUser {
 		return
@@ -757,10 +547,10 @@ func (a *app) beginEdit(m *chatMessage) {
 	a.doc.SetSelection(n, n)
 	a.completion = completion{}
 	a.focusComposer = true
-	log.Printf("chat: edit conversation=%s message=%d text=%d bytes", a.chat.ID, m.Key, len([]byte(m.Text)))
+	logx.Noticef("chat", "edit conversation=%s message=%d text=%d bytes", a.chat.ID, m.Key, len([]byte(m.Text)))
 }
 
-// cancelEdit drops the edit and clears the draft it had loaded.
+// cancelEdit 取消编辑并清空载入的草稿。
 func (a *app) cancelEdit() {
 	if a.editingKey == 0 {
 		return
@@ -771,8 +561,8 @@ func (a *app) cancelEdit() {
 	a.focusComposer = true
 }
 
-// truncateForEdit removes the edited message and everything after it,
-// from memory and from the database when it was stored.
+// truncateForEdit 删除被编辑的消息及其之后的内容，内存与数据库中已存储
+// 的部分都会移除。
 func (a *app) truncateForEdit(key int) {
 	index := -1
 	for i, m := range a.chat.Messages {
@@ -785,19 +575,19 @@ func (a *app) truncateForEdit(key int) {
 		return
 	}
 	from := a.chat.Messages[index]
-	log.Printf("chat: replace conversation=%s from message=%d, removing %d messages",
+	logx.Noticef("chat", "replace conversation=%s from message=%d, removing %d messages",
 		a.chat.ID, key, len(a.chat.Messages)-index)
 	if a.chatStore != nil && from.ID != 0 {
-		if err := a.chatStore.deleteFrom(a.chat.ID, from.ID); err != nil {
+		if err := a.chatStore.DeleteFrom(a.chat.ID, from.ID); err != nil {
 			a.setChatError(err)
 		}
 	}
-	// Editing across the compacted point makes the summary describe text
-	// that no longer exists; drop it and keep the visible thread.
+	// 跨越压缩点编辑会让摘要描述已不存在的文本；丢弃摘要，保留可见
+	// 对话。
 	if a.chat.SummaryAt > 0 && from.ID != 0 && from.ID <= a.chat.SummaryAt {
 		a.chat.Summary, a.chat.SummaryAt = "", 0
 		if a.chatStore != nil {
-			if err := a.chatStore.saveSummary(a.chat); err != nil {
+			if err := a.chatStore.SaveSummary(a.chat); err != nil {
 				a.setChatError(err)
 			}
 		}
@@ -806,35 +596,35 @@ func (a *app) truncateForEdit(key int) {
 	a.chatEpoch++
 }
 
-// persistExchange writes the user turn and its placeholder together.
+// persistExchange 一起写入用户回合与助手占位消息。
 func (a *app) persistExchange(user, assistant *chatMessage) {
 	if a.chatStore == nil {
 		return
 	}
-	if err := a.chatStore.appendExchange(a.chat, user, assistant); err != nil {
+	if err := a.chatStore.AppendExchange(a.chat, user, assistant); err != nil {
 		a.setChatError(err)
 		return
 	}
 	a.clearChatError()
 	a.projectsDirty = true
-	log.Printf("chat store: appended conversation=%s user=%d assistant=%d",
+	logx.Infof("chat store", "appended conversation=%s user=%d assistant=%d",
 		a.chat.ID, user.ID, assistant.ID)
 }
 
-// persistMessage writes a message's latest text and state.
+// persistMessage 写入消息最新的文本与状态。
 func (a *app) persistMessage(m *chatMessage) {
 	if a.chatStore == nil || a.chat == nil || m.ID == 0 {
 		return
 	}
-	if err := a.chatStore.updateMessage(a.chat.ID, m); err != nil {
+	if err := a.chatStore.UpdateMessage(a.chat.ID, m); err != nil {
 		a.setChatError(err)
 		return
 	}
 	a.clearChatError()
 }
 
-// setChatError keeps the latest database failure in front of the user,
-// logging it once rather than on every streamed token.
+// setChatError 让最新的数据库故障保持可见，只记录一次，而不是每个流式
+// token 都记录。
 func (a *app) setChatError(err error) {
 	if err == nil {
 		return
@@ -844,26 +634,26 @@ func (a *app) setChatError(err error) {
 		return
 	}
 	a.chatError = message
-	log.Printf("chat store: %v", err)
+	logx.Warnf("chat store", "%v", err)
 }
 
-// clearChatError takes the banner away once a write has worked again.
+// clearChatError 在写入恢复正常后移除提示条。
 func (a *app) clearChatError() {
 	if a.chatError != "" {
-		log.Printf("chat store: recovered")
+		logx.Noticef("chat store", "recovered")
 		a.chatError = ""
 	}
 }
 
-// copyText puts a message on the clipboard.
+// copyText 把消息放入剪贴板。
 func (a *app) copyText(text string) {
 	if a.clipboard != nil {
 		a.clipboard(text)
 	}
 }
 
-// loadChat opens the database and restores the thread updated last. A
-// failure leaves the app in memory-only mode, which the banner reports.
+// loadChat 打开数据库并恢复最后更新的对话。失败时应用退化为仅内存模式，
+// 由提示条说明。
 func (a *app) loadChat() {
 	store, err := openChatStore(chatDatabaseFile())
 	if err != nil {
@@ -871,18 +661,18 @@ func (a *app) loadChat() {
 		return
 	}
 	a.chatStore = store
-	conv, err := store.latestConversation()
+	conv, err := store.LatestConversation()
 	if err != nil {
 		a.setChatError(err)
 		return
 	}
 	if conv != nil {
 		a.chat = conv
-		// The thread's folder is the active project: tools, skills, MCP
-		// roots, the file tree and the terminal all work from it.
+		// 会话所在的文件夹就是当前项目：工具、技能、MCP 根目录、文件树与
+		// 终端都从它出发工作。
 		if conv.Workspace != "" {
 			if !a.setWorkspace(conv.Workspace, false) {
-				log.Printf("chat store: workspace %s unavailable, keeping %s", conv.Workspace, a.workspaceRoot)
+				logx.Warnf("chat store", "workspace %s unavailable, keeping %s", logx.SafePath(conv.Workspace), logx.SafePath(a.workspaceRoot))
 				conv.Workspace = a.workspaceRoot
 			}
 		} else {
@@ -890,31 +680,31 @@ func (a *app) loadChat() {
 		}
 		a.chatError = ""
 		a.projectsDirty = true
-		log.Printf("chat store: restored conversation=%s workspace=%s messages=%d", conv.ID, conv.Workspace, len(conv.Messages))
+		logx.Noticef("chat store", "restored conversation=%s workspace=%s messages=%d", conv.ID, logx.SafePath(conv.Workspace), len(conv.Messages))
 		return
 	}
 	if a.chat != nil {
 		a.chat.Workspace = a.workspaceRoot
+		a.chat.ProjectID = a.projectIDForRoot(a.workspaceRoot)
 	}
 	a.projectsDirty = true
-	log.Printf("chat store: no saved conversation")
+	logx.Infof("chat store", "no saved conversation")
 }
 
-// closeChat cancels the stream and closes the database. A reply still in
-// flight is saved as stopped.
+// closeChat 取消流并关闭数据库。仍在进行的回复会以停止状态保存。
 func (a *app) closeChat() {
 	a.settleStreamForReset()
 	a.chatEpoch++
 	if a.chatStore != nil {
-		if err := a.chatStore.close(); err != nil {
-			log.Printf("chat store: close: %v", err)
+		if err := a.chatStore.Close(); err != nil {
+			logx.Warnf("chat store", "close: %v", err)
 		}
 		a.chatStore = nil
 	}
 }
 
-// attachmentMessage names the files a send carries when there is no text
-// to send. The files themselves are not read yet.
+// attachmentMessage 在没有文本可发送时，列出本次发送携带的文件名。文件
+// 本身尚未读取。
 func attachmentMessage(attachments []attachment) string {
 	names := make([]string, len(attachments))
 	for i, att := range attachments {

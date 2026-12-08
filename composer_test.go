@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,10 +13,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// contextLabel 是上下文圆环的稳定标签；百分比目前是占位的 0。
+func contextLabel(a *app) string {
+	return fmt.Sprintf("Context %d%%", a.contextPercent())
+}
+
+// newTester 构建一个隔离的测试应用：home 与工作区都指向临时目录，文件
+// 索引固定，避免测试随仓库内容变化。
 func newTester(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	a := newApp()
+	a.homeDir = t.TempDir()
+	a.workspaceRoot = t.TempDir()
+	a.launchRoot = a.workspaceRoot
+	writeTestFile(t, a.workspaceRoot, "go.mod", "module demo\n")
+	writeTestFile(t, a.workspaceRoot, "main.go", "package main\n")
+	a.files = loadWorkspaceFiles(a.workspaceRoot)
 	return a, ui.NewTester(a.view, windowWidth, windowHeight)
+}
+
+func writeTestFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func click(t *testing.T, tt *ui.Tester, s string) {
@@ -25,8 +48,8 @@ func click(t *testing.T, tt *ui.Tester, s string) {
 
 func TestSendStop(t *testing.T) {
 	a, tt := newTester(t)
-	a.chat.add(chatUser, "你好", chatDone)
-	m := a.chat.add(chatAssistant, "正在回复", chatStreaming)
+	a.chat.Add(chatUser, "你好", chatDone)
+	m := a.chat.Add(chatAssistant, "正在回复", chatStreaming)
 	a.busy = true
 	a.streamMsg = m
 	canceled := false
@@ -89,8 +112,8 @@ func TestPlanMode(t *testing.T) {
 }
 
 func TestContextCard(t *testing.T) {
-	_, tt := newTester(t)
-	click(t, tt, "Context 0%")
+	a, tt := newTester(t)
+	click(t, tt, contextLabel(a))
 	if !tt.HasText("预计下一次请求") {
 		t.Fatalf("texts %q", tt.Texts())
 	}

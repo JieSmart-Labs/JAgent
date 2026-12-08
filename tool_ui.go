@@ -5,17 +5,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"jagent/internal/textutil"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// Tool cards are how a call reads in the conversation: a quiet row that
-// names what ran and what came back, and, when the user must decide, the
-// buttons that let the turn continue.
+// 工具卡片决定一次调用在对话中的读法：一行安静的文字说明运行了什么、
+// 返回了什么；需要用户决定时，再给出让这一轮继续的按钮。
 
-// toolCard draws one call. The header opens the details; an awaiting call
-// shows its approval buttons without being opened.
+// toolCard 绘制一次调用。标题行可展开详情；等待批准的调用无需展开就会
+// 显示审批按钮。
 func (a *app) toolCard(c *ui.Context, m *chatMessage, part *chatPart) {
 	call := part.Tool
 	if call == nil {
@@ -23,7 +24,7 @@ func (a *app) toolCard(c *ui.Context, m *chatMessage, part *chatPart) {
 	}
 	t := c.Theme()
 	expanded := call.Expanded || call.Status == toolAwaiting
-	card := ui.Column(c).FillWidth().Gap(6).Padding(8, 10).Radius(12).
+	card := ui.Column(c).FillWidth().Gap(6).Padding(8, 10).Radius(radiusCard).
 		Border(1, t.Border.Alpha(0.55)).Background(t.Surface.Alpha(0.34))
 	if call.Status == toolAwaiting {
 		card.Border(1, ui.Hex("#f59e0b").Alpha(0.6)).Background(ui.Hex("#f59e0b").Alpha(0.12))
@@ -59,7 +60,7 @@ func (a *app) toolCard(c *ui.Context, m *chatMessage, part *chatPart) {
 	})
 }
 
-// toolApprovalRow is the three answers a paused call offers.
+// toolApprovalRow 是暂停中的调用提供的三个答复。
 func (a *app) toolApprovalRow(c *ui.Context, m *chatMessage, part *chatPart) {
 	call := part.Tool
 	t := c.Theme()
@@ -85,22 +86,14 @@ func toolChoiceButton(c *ui.Context, label string, primary, danger bool) ui.Elem
 	t := c.Theme()
 	b := ui.ButtonBase(c).Height(26).Padding(0, 11).Radius(8).
 		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.6)
 	switch {
 	case primary:
-		b.Background(t.Accent.Alpha(0.16))
+		base, hover = t.Accent.Alpha(0.16), t.Accent.Alpha(0.26)
 	case danger:
-		b.Background(ui.Hex("#dc4b41").Alpha(0.12))
+		base, hover = ui.Hex("#dc4b41").Alpha(0.12), ui.Hex("#dc4b41").Alpha(0.2)
 	}
-	if b.Hovered() {
-		switch {
-		case primary:
-			b.Background(t.Accent.Alpha(0.26))
-		case danger:
-			b.Background(ui.Hex("#dc4b41").Alpha(0.2))
-		default:
-			b.Background(t.SurfaceHover.Alpha(0.6))
-		}
-	}
+	b.Background(hoverTint(b, base, hover))
 	color := t.Text
 	if danger {
 		color = ui.Hex("#dc4b41")
@@ -108,10 +101,10 @@ func toolChoiceButton(c *ui.Context, label string, primary, danger bool) ui.Elem
 	b.Children(func() {
 		ui.Text(c, label).FontSize(textMeta).FontWeight(500).TextColor(color).SingleLine()
 	})
-	return b
+	return pressFeedback(b)
 }
 
-// toolStatus is the right-hand state of the row.
+// toolStatus 绘制行右侧的状态。
 func (a *app) toolStatus(c *ui.Context, call *toolCall) {
 	t := c.Theme()
 	switch call.Status {
@@ -130,8 +123,8 @@ func (a *app) toolStatus(c *ui.Context, call *toolCall) {
 	}
 }
 
-// toolDetails shows the arguments and the result, each as a code block,
-// so a call reads the way the code it ran does.
+// toolDetails 显示参数和结果，各自作为代码块，让调用的读法与它运行的代码
+// 一致；错误结果改为红色文本块。
 func (a *app) toolDetails(c *ui.Context, call *toolCall) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(3).Children(func() {
@@ -145,8 +138,8 @@ func (a *app) toolDetails(c *ui.Context, call *toolCall) {
 		ui.Text(c, "结果").FontSize(textMeta).FontWeight(500).TextColor(t.TextMuted)
 		ui.Scroll(c).FillWidth().MaxHeight(220).Children(func() {
 			if call.IsError {
-				// A failed call's output is the message: keep the card's
-				// alarm red around it instead of reading as code.
+				// 失败调用的输出就是消息本身：保持卡片周围的警示红，
+				// 而不是把它当作代码来读。
 				ui.Box(c).FillWidth().Padding(7, 9).Radius(8).
 					Background(t.Surface.Alpha(0.5)).Children(func() {
 					ui.Text(c, call.Result).Font("SF Mono, Menlo, monospace").FontSize(textMeta).LineHeight(1.45).
@@ -159,9 +152,8 @@ func (a *app) toolDetails(c *ui.Context, call *toolCall) {
 	})
 }
 
-// toolResultLanguage names the language a result reads best in: JSON it
-// holds as JSON, a file's text by its name, and other output as plain
-// code.
+// toolResultLanguage 返回结果最易读的语言：JSON 按 JSON 处理，read_file 的
+// 文本按文件名判断，其他输出按普通代码处理。
 func toolResultLanguage(call *toolCall) string {
 	text := strings.TrimSpace(call.Result)
 	if text != "" && (text[0] == '{' || text[0] == '[') && json.Valid([]byte(text)) {
@@ -177,9 +169,8 @@ func toolResultLanguage(call *toolCall) string {
 	return ""
 }
 
-// fencedCode writes code as a fenced Markdown block of lang, with a fence
-// longer than any run of backticks in the code, so that code holding
-// fences of its own still reads as code.
+// fencedCode 把代码写成 lang 语言的围栏 Markdown 块，围栏比代码中最长的
+// 反引号串更长，使自身含围栏的代码仍能按代码显示。
 func fencedCode(lang, code string) string {
 	longest, run := 0, 0
 	for _, r := range code {
@@ -205,8 +196,8 @@ func fencedCode(lang, code string) string {
 	return b.String()
 }
 
-// prettyToolJSON indents a call's arguments; malformed text is shown as it
-// arrived, since that is what the model and the user need to see.
+// prettyToolJSON 缩进一次调用的参数；格式错误的文本按原样显示，因为模型和
+// 用户都需要看到它本来的样子。
 func prettyToolJSON(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -223,7 +214,7 @@ func prettyToolJSON(raw string) string {
 	return string(pretty)
 }
 
-// toolTitle is the verb in the row.
+// toolTitle 返回行中的动作词。
 func toolTitle(call *toolCall) string {
 	switch {
 	case strings.HasPrefix(call.Name, mcpToolPrefix):
@@ -250,7 +241,7 @@ func toolTitle(call *toolCall) string {
 	return call.Name
 }
 
-// toolSummary is the quiet argument preview beside the verb.
+// toolSummary 返回动作词旁的参数预览。
 func toolSummary(call *toolCall) string {
 	switch call.Name {
 	case "read_file", "write_file", "edit_file":
@@ -269,9 +260,9 @@ func toolSummary(call *toolCall) string {
 		}
 		return pattern
 	case "bash":
-		return truncateRunes(argString(call.Arguments, "command"), 90)
+		return textutil.TruncateRunes(argString(call.Arguments, "command"), 90)
 	case "fetch":
-		return truncateRunes(argString(call.Arguments, "url"), 90)
+		return textutil.TruncateRunes(argString(call.Arguments, "url"), 90)
 	case "skill":
 		return argString(call.Arguments, "name")
 	}
@@ -283,7 +274,7 @@ func toolSummary(call *toolCall) string {
 	return ""
 }
 
-// toolIcon picks the glyph that says what kind of work this is.
+// toolIcon 选择表示这类工作的图标。
 func toolIcon(call *toolCall) *ui.SVG {
 	switch {
 	case strings.HasPrefix(call.Name, mcpToolPrefix):
@@ -300,7 +291,7 @@ func toolIcon(call *toolCall) *ui.SVG {
 	return iconFile
 }
 
-// toolTint colors a tool's icon by its state.
+// toolTint 按工具状态为其图标着色。
 func toolTint(call *toolCall, t *ui.Theme) ui.Color {
 	switch call.Status {
 	case toolError, toolRejected:

@@ -1,37 +1,36 @@
 package main
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"jagent/internal/logx"
+
 	"github.com/egoist/mygo/ui"
 )
 
-// explorerEntry is one row of the folder tree.
+// explorerEntry 是文件夹树中的一行。
 type explorerEntry struct {
 	Name string
 	Path string
 	Dir  bool
 }
 
-// explorerListing is what reading one directory returned, kept until the
-// panel refreshes so the tree does not hit the disk every frame. More is
-// how many entries the cap left out.
+// explorerListing 是一次目录读取的结果，保留到面板刷新为止，避免树在每一帧
+// 都访问磁盘。More 是被数量上限截掉的条目数。
 type explorerListing struct {
 	Entries []explorerEntry
 	Err     string
 	More    int
 }
 
-// explorerDirLimit stops a huge folder from building thousands of rows in
-// one frame; the rest are named in a muted line.
+// explorerDirLimit 防止超大文件夹在一帧内生成数千行；其余条目会在一条
+// 弱化文字中说明。
 const explorerDirLimit = 500
 
-// explorer is the right rail: the active conversation's folder, browsable
-// without leaving the chat.
+// explorer 绘制右侧栏：当前会话的文件夹，无需离开对话即可浏览。
 func (a *app) explorer(c *ui.Context) {
 	t := c.Theme()
 	root := a.workspaceRoot
@@ -43,10 +42,6 @@ func (a *app) explorer(c *ui.Context) {
 		appIcon(c, iconFolder, 15, t.TextMuted, false)
 		ui.Text(c, name).FontSize(textBody).FontWeight(500).TextColor(t.Text).
 			SingleLine().Ellipsis("…").Tooltip(root)
-		ui.Spacer(c)
-		if b := chatAction(c, "刷新", true); b.Clicked() {
-			a.refreshExplorer()
-		}
 	})
 	ui.Scroll(c).FillWidth().Grow(1).TrackScroll(&a.explorerScroll).Children(func() {
 		if root == "" {
@@ -56,8 +51,7 @@ func (a *app) explorer(c *ui.Context) {
 	})
 }
 
-// explorerDir draws one directory's rows and, for open directories, their
-// children.
+// explorerDir 绘制一个目录的行，并为展开的目录绘制其子项。
 func (a *app) explorerDir(c *ui.Context, dir string, depth int) {
 	t := c.Theme()
 	listing := a.loadExplorerDir(dir)
@@ -73,9 +67,7 @@ func (a *app) explorerDir(c *ui.Context, dir string, depth int) {
 			row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
 				AlignItems(ui.Center).Gap(5).Label(entry.Name).Cursor(ui.CursorPointer).
 				PaddingY(0).PaddingLeft(indent).PaddingRight(6)
-			if row.Hovered() {
-				row.Background(t.SurfaceHover.Alpha(0.35))
-			}
+			row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
 			row.Children(func() {
 				chev := appIcon(c, iconChevronDown, 9, t.TextMuted, row.Hovered())
 				if !open {
@@ -107,14 +99,14 @@ func (a *app) explorerDir(c *ui.Context, dir string, depth int) {
 	}
 }
 
-// loadExplorerDir reads a directory once and keeps the result.
+// loadExplorerDir 读取一次目录并保留结果。
 func (a *app) loadExplorerDir(dir string) explorerListing {
 	if listing, ok := a.explorerDirs[dir]; ok {
 		return listing
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		log.Printf("explorer: read %s: %v", dir, err)
+		logx.Warnf("explorer", "read %s: %v", logx.SafePath(dir), err)
 		listing := explorerListing{Err: err.Error()}
 		a.explorerDirs[dir] = listing
 		return listing
@@ -137,28 +129,22 @@ func (a *app) loadExplorerDir(dir string) explorerListing {
 	if len(out) > explorerDirLimit {
 		more = len(out) - explorerDirLimit
 		out = out[:explorerDirLimit]
+		logx.Verbosef("explorer", "directory truncated path=%s more=%d", dir, more)
 	}
 	listing := explorerListing{Entries: out, More: more}
 	a.explorerDirs[dir] = listing
 	return listing
 }
 
-// refreshExplorer drops the cached listings; open directories reload as
-// they are drawn again.
-func (a *app) refreshExplorer() {
-	a.explorerDirs = map[string]explorerListing{}
-	a.explorerScroll = ui.ScrollState{}
-}
-
-// resetExplorer switches the tree to the current folder and forgets the
-// directories that were open in the last one.
+// resetExplorer 把树切换到当前文件夹，并忘记上一个文件夹中展开的目录。
 func (a *app) resetExplorer() {
+	logx.Verbosef("explorer", "reset root=%s", a.workspaceRoot)
 	a.explorerDirs = map[string]explorerListing{}
 	a.explorerExpanded = map[string]bool{}
 	a.explorerScroll = ui.ScrollState{}
 }
 
-// fileIcon picks a glyph from the file's extension.
+// fileIcon 根据文件扩展名选择图标。
 func fileIcon(name string) *ui.SVG {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".icns":

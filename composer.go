@@ -7,15 +7,14 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// composerView builds the frosted input card and the buttons its popovers
-// anchor to, all in one frame.
+// composerView 构建磨砂输入卡片，以及各弹出层所锚定的按钮，全部在一帧内完成。
 func (a *app) composerView(c *ui.Context) (card, plus, permission, model, context ui.Element) {
 	t := c.Theme()
-	// The frosted card blurs the backdrop, so its own shadow bleeds into the
-	// material near the rim; a strong shadow reads as a dark outline.
+	// 磨砂卡片会模糊背景，卡片自身的阴影会渗进边缘附近的材质；阴影过强会
+	// 读成深色描边。
 	shadow := ui.RGBA(0, 0, 0, 0.12)
 	if !t.Dark {
-		// On the pale page the shadow stays even fainter.
+		// 在浅色页面上，阴影还要更淡。
 		shadow = ui.RGBA(0, 0, 0, 0.07)
 	}
 	card = ui.Column(c).Key("composer-card").WidthPercent(100).MaxWidth(768).
@@ -25,7 +24,7 @@ func (a *app) composerView(c *ui.Context) (card, plus, permission, model, contex
 		a.editBadge(c)
 		a.planBadge(c)
 		a.attachmentRow(c)
-		// The editor records its focus before the card's shadow is set.
+		// 编辑器在卡片阴影设置之前记录焦点。
 		a.editor(c)
 		ui.Row(c).FillWidth().Height(28).MarginTop(8).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
@@ -50,8 +49,7 @@ func (a *app) composerView(c *ui.Context) (card, plus, permission, model, contex
 	return card, plus, permission, model, context
 }
 
-// editBadge marks a draft that will replace an earlier message when it
-// is sent, and offers a way out of the edit.
+// editBadge 标记一份发送后会替换较早消息的草稿，并提供退出编辑的入口。
 func (a *app) editBadge(c *ui.Context) {
 	if a.editingKey == 0 {
 		return
@@ -77,7 +75,7 @@ func (a *app) editBadge(c *ui.Context) {
 	})
 }
 
-// planBadge marks a message that asks for a plan rather than immediate work.
+// planBadge 标记一条要求先出计划而不是立即执行的请求。
 func (a *app) planBadge(c *ui.Context) {
 	if !a.planMode {
 		return
@@ -97,7 +95,7 @@ func (a *app) planBadge(c *ui.Context) {
 	})
 }
 
-// sendPhase is what the send button does now.
+// sendPhase 表示发送按钮当前的动作。
 type sendPhase int
 
 const (
@@ -123,13 +121,13 @@ func (a *app) phase() sendPhase {
 	}
 }
 
-// canSend reports whether the draft carries text or files.
+// canSend 报告草稿是否带有文字或文件。
 func (a *app) canSend() bool {
 	return strings.TrimSpace(a.doc.Text().PlainText()) != "" || len(a.attachments) > 0
 }
 
-// editor builds the rich text editor, two lines to twelve lines tall,
-// growing with its text and never past what the window has room for.
+// editor 构建富文本编辑器：高度约两行到十二行，随文字增长，且不超过窗口
+// 可用的空间。
 func (a *app) editor(c *ui.Context) {
 	maxH := a.editorMaxHeight(c)
 	h := float32(60)
@@ -159,16 +157,15 @@ func (a *app) editor(c *ui.Context) {
 	})
 }
 
-// editorMaxHeight is the tallest the editor may grow: 300 DIPs, or less
-// when the window is short after the chrome around it.
+// editorMaxHeight 返回编辑器可增长到的最大高度：300 DIP，或在减去周边界面
+// 后窗口较矮时更小。
 func (a *app) editorMaxHeight(c *ui.Context) float32 {
 	const limit = float32(300)
 	_, winH := c.Size()
 	if winH <= 0 {
 		return limit
 	}
-	// Bottom margin, card padding, toolbar with its margin, and breathing
-	// room above the card.
+	// 底部留白、卡片内边距、工具栏及其外边距，以及卡片上方的呼吸空间。
 	room := winH - 20 - 24 - 36 - 16
 	if len(a.attachments) > 0 {
 		room -= 68 + 8
@@ -201,15 +198,15 @@ func (a *app) plusButton(c *ui.Context) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
 		Label("添加").Cursor(ui.CursorPointer).Tooltip("添加文件或插入引用")
-	switch {
-	case a.plusOpen:
-		b.Background(t.Accent.Alpha(0.12))
-	case b.Hovered():
-		b.Background(t.SurfaceHover.Alpha(0.45))
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	if a.plusOpen {
+		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
+	b.Background(hoverTint(b, base, hover))
 	b.Children(func() {
 		appIcon(c, iconPlus, 13, t.TextMuted, b.Hovered())
 	})
+	b = pressFeedback(b)
 	if b.Clicked() {
 		a.plusOpen = !a.plusOpen
 		a.permissionOpen, a.modelOpen, a.contextOpen = false, false, false
@@ -222,17 +219,17 @@ func (a *app) permissionButton(c *ui.Context) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(12).
 		Label("权限设置").Cursor(ui.CursorPointer).Tooltip("权限设置")
-	switch {
-	case a.permissionOpen:
-		b.Background(t.Accent.Alpha(0.12))
-	case b.Hovered():
-		b.Background(t.SurfaceHover.Alpha(0.45))
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	if a.permissionOpen {
+		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
+	b.Background(hoverTint(b, base, hover))
 	b.Children(func() {
 		appIcon(c, permissionIcon(a.permission), 13, permissionColor(a.permission, t), b.Hovered())
 		ui.Text(c, a.permissionName()).FontSize(textSmall).FontWeight(500).TextColor(permissionColor(a.permission, t)).SingleLine()
 		appIcon(c, iconChevronDown, 10, t.TextMuted, b.Hovered())
 	})
+	b = pressFeedback(b)
 	if b.Clicked() {
 		a.permissionOpen = !a.permissionOpen
 		a.plusOpen, a.modelOpen, a.contextOpen = false, false, false
@@ -241,7 +238,7 @@ func (a *app) permissionButton(c *ui.Context) ui.Element {
 	return b
 }
 
-// permissionColor tints the full access mode amber in the pill and its menu.
+// permissionColor 把完全访问模式在胶囊按钮和菜单中染成琥珀色。
 func permissionColor(mode int, t *ui.Theme) ui.Color {
 	if mode == 2 {
 		if t.Dark {
@@ -256,18 +253,18 @@ func (a *app) modelButton(c *ui.Context) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(12).MaxWidth(210).
 		Label("选择模型").Cursor(ui.CursorPointer).Tooltip("选择模型 / " + a.levelName())
-	switch {
-	case a.modelOpen:
-		b.Background(t.Accent.Alpha(0.12))
-	case b.Hovered():
-		b.Background(t.SurfaceHover.Alpha(0.45))
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	if a.modelOpen {
+		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
+	b.Background(hoverTint(b, base, hover))
 	b.Children(func() {
 		appIcon(c, iconBulb, 13, t.TextMuted, b.Hovered())
 		ui.Text(c, a.modelName()).FontSize(textSmall).FontWeight(500).TextColor(t.Text).MaxWidth(140).SingleLine().Ellipsis("…")
 		ui.Text(c, a.levelName()).FontSize(textMeta).TextColor(t.TextMuted).SingleLine()
 		appIcon(c, iconChevronDown, 10, t.TextMuted, b.Hovered())
 	})
+	b = pressFeedback(b)
 	if b.Clicked() {
 		a.modelOpen = !a.modelOpen
 		a.plusOpen, a.permissionOpen, a.contextOpen = false, false, false
@@ -298,24 +295,26 @@ func (a *app) sendButton(c *ui.Context) ui.Element {
 
 	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
 		Label(label).Cursor(ui.CursorPointer).Tooltip(label).Disabled(disabled)
-	b.Background(bg)
-	if !disabled && b.Hovered() {
+	hover := bg
+	if !disabled {
 		switch phase {
 		case sendPlan:
-			b.Background(ui.Hex("#b45309"))
+			hover = ui.Hex("#b45309")
 		case sendIdle:
 		default:
-			b.Background(t.Text.Mix(t.Background, 0.12))
+			hover = t.Text.Mix(t.Background, 0.12)
 		}
 	}
+	b.Background(hoverTint(b, bg, hover))
 	b.Children(func() {
-		// The line loader lights its rays in turn; drive it while stopping.
+		// 线条加载器会依次点亮射线；停止过程中需要驱动它。
 		iconSize := float32(12)
 		if icon == iconSend {
 			iconSize = 14
 		}
 		appIcon(c, icon, iconSize, fg, b.Hovered() || phase == sendStopping)
 	})
+	b = pressFeedback(b)
 	if b.Clicked() {
 		switch phase {
 		case sendStop:
@@ -329,8 +328,8 @@ func (a *app) sendButton(c *ui.Context) ui.Element {
 	return b
 }
 
-// send clears the draft and files, runs a command locally, or appends the
-// turn and starts the reply the stop button ends.
+// send 清空草稿和文件，在本地执行命令，或追加这一轮并启动可被停止按钮结束
+// 的回复。
 func (a *app) send() bool {
 	if a.busy || !a.canSend() {
 		return false
@@ -351,13 +350,12 @@ func (a *app) send() bool {
 	a.attachments = nil
 	a.section = 0
 	a.startExchange(text, named)
-	// The turn captured the plan mode; the badge clears for the next draft.
+	// 这一轮已经捕获 Plan 模式；徽标为下一份草稿清除。
 	a.planMode = false
 	return true
 }
 
-// onEditorKey takes the keys a composing editor needs before the editor
-// acts on them.
+// onEditorKey 在编辑器处理按键之前接管输入框需要的按键。
 func (a *app) onEditorKey(key ui.Key, mods ui.Modifiers) bool {
 	a.scanCompletion()
 	if a.completion.open {
@@ -376,8 +374,7 @@ func (a *app) onEditorKey(key ui.Key, mods ui.Modifiers) bool {
 		}
 	}
 	if key == ui.KeyEnter && mods == 0 {
-		// The reference consumes Enter while a reply runs, so it neither
-		// sends nor adds a line.
+		// 参考设计在回复进行中会吞掉 Enter，因此它既不发送也不换行。
 		if a.busy {
 			return true
 		}
@@ -386,7 +383,7 @@ func (a *app) onEditorKey(key ui.Key, mods ui.Modifiers) bool {
 	return false
 }
 
-// overlays builds the popovers after the composer, so they paint above it.
+// overlays 在输入框之后构建弹出层，使它们绘制在其上方。
 func (a *app) overlays(c *ui.Context, card, plus, permission, model, context ui.Element) {
 	a.permissionMenu(c, permission)
 	a.modelMenu(c, model)
@@ -394,9 +391,11 @@ func (a *app) overlays(c *ui.Context, card, plus, permission, model, context ui.
 	a.contextCard(c, context)
 	a.completionPanel(c, card)
 	a.settingsDialog(c)
+	a.renameDialog(c)
+	a.confirmDialog(c)
 }
 
-// permissionName returns the selected mode, clamped to the list.
+// permissionName 返回选中的审批模式，超出列表时取第一个。
 func (a *app) permissionName() string {
 	i := a.permission
 	if i < 0 || i >= len(permissionList) {

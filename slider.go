@@ -7,13 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// effortHue is the hue the reference slider runs through: 210 at the low
-// end to 273 at the top, the square of the ratio driving it.
+// effortHue 返回参考设计滑杆经过的色相：低端 210，顶端 273，由比例的平方
+// 驱动。
 func effortHue(ratio float64) float64 {
 	return 210 + ratio*ratio*63
 }
 
-// effortRatio maps the visual stop value to 0..1.
+// effortRatio 把滑杆的视觉档位值映射到 0..1。
 func (a *app) effortRatio() float64 {
 	n := a.levelCount()
 	if n <= 1 {
@@ -29,7 +29,7 @@ func (a *app) effortRatio() float64 {
 	return r
 }
 
-// effortTone converts HSL to a color, as the reference's hsla() colors do.
+// effortTone 把 HSL 转换为颜色，与参考设计的 hsla() 颜色一致。
 func effortTone(h, s, l float64) ui.Color {
 	h = math.Mod(h, 360)
 	if h < 0 {
@@ -68,8 +68,8 @@ func effortTone(h, s, l float64) ui.Color {
 	return ui.RGBA(toByte(r), toByte(g), toByte(b), 1)
 }
 
-// effortTextColor is the label color of stop i: the same hue the fill has
-// at that stop, darker on a light theme and lighter on a dark one.
+// effortTextColor 返回第 i 个档位的标签颜色：与填充在该档位的色相相同，
+// 浅色主题下更深，深色主题下更浅。
 func effortTextColor(i, count int, t *ui.Theme) ui.Color {
 	ratio := 0.0
 	if count > 1 {
@@ -82,14 +82,13 @@ func effortTextColor(i, count int, t *ui.Theme) ui.Color {
 	return effortTone(effortHue(ratio), 75, lightness)
 }
 
-// cloudSpeed is the phase rate per second: slow at the low end, fast at the
-// top, and briefly faster while the thumb is flung.
+// cloudSpeed 返回每秒的相位速率：低端慢、顶端快，拇指被甩动时短暂加速。
 func (a *app) cloudSpeed() float64 {
 	return (0.16 + a.effortRatio()*0.85) * float64(a.effortBoost)
 }
 
-// advanceClouds moves the nebula and settles the jelly while the model menu
-// shows the slider. With the menu closed it parks everything.
+// advanceClouds 在模型菜单显示滑杆期间推进星云相位。菜单关闭时把动画状态
+// 全部复位。
 func (a *app) advanceClouds(now time.Time) {
 	if !a.modelOpen {
 		a.effortPress, a.effortBody, a.effortLean, a.effortBoost = 1, 0, 0, 1
@@ -116,11 +115,10 @@ func (a *app) advanceClouds(now time.Time) {
 	a.cloudPhase += a.cloudSpeed() * dt
 }
 
-// effortTweenDuration is how long a stop-to-stop move takes, matching the
-// reference's moveTo.
+// effortTweenDuration 是一次档位间移动的时长，与参考设计的 moveTo 一致。
 const effortTweenDuration = 500 * time.Millisecond
 
-// effortEaseCurve is the reference's spring-like ease, sampled from 0 to 1.
+// effortEaseCurve 是参考设计的弹簧式缓动曲线，采样点为 0 到 1。
 var effortEaseCurve = [...][2]float64{
 	{0, 0}, {.02, .015}, {.04, .0532}, {.06, .1065}, {.08, .1686},
 	{.1, .2351}, {.13, .3363}, {.16, .4332}, {.2, .5495}, {.24, .648},
@@ -148,8 +146,7 @@ func effortEase(t float64) float64 {
 	return 1
 }
 
-// startEffortTween moves the visual value toward target over the reference
-// ease, from wherever it is now.
+// startEffortTween 从当前值出发，按参考设计的缓动把视觉值移向 target。
 func (a *app) startEffortTween(target float64, now time.Time) {
 	if math.Abs(target-a.effortValue) < 0.0005 {
 		a.effortValue = target
@@ -179,9 +176,8 @@ func (a *app) advanceEffortTween(now time.Time) {
 	a.effortValue = a.effortFrom + (a.effortTarget-a.effortFrom)*effortEase(p)
 }
 
-// updateEffort moves the visual value between stops, and eases the jelly
-// stretch and fling boost. A press that does not move is a click and glides
-// to its destination; once the pointer moves, it is a drag and follows.
+// updateEffort 在档位之间移动视觉值，并缓动果冻的拉伸和甩动加速。按下后
+// 不移动算作点击，会滑向目标；一旦指针移动就变成拖动，直接跟随。
 func (a *app) updateEffort(pressed bool, now time.Time) {
 	if a.lastJellyAt.IsZero() {
 		a.lastJellyAt = now
@@ -201,13 +197,13 @@ func (a *app) updateEffort(pressed bool, now time.Time) {
 	}
 	if pressed {
 		if !a.effortPressed {
-			// A click lands on the track: glide there rather than jump.
+			// 点击落在滑轨上：滑过去而不是跳过去。
 			a.effortPressed = true
 			a.effortDragged = false
 			a.effortPressFrom = a.levelValue
 			a.startEffortTween(a.levelValue, now)
 		} else if !a.effortDragged && math.Abs(a.levelValue-a.effortPressFrom) > 0.0005 {
-			// The pointer kept moving: this is a drag, so follow it.
+			// 指针持续移动：这是拖动，开始跟随。
 			a.effortDragged = true
 			a.effortTweening = false
 		}
@@ -253,9 +249,8 @@ func (a *app) updateEffort(pressed bool, now time.Time) {
 	}
 }
 
-// levelSlider is the strength control: the reference's pill track, a
-// gradient canvas clipped to the filled side, dots at the stops, and a
-// white jelly thumb.
+// levelSlider 是强度控件：参考设计的胶囊滑轨、裁剪到已填充一侧的渐变画布、
+// 档位圆点，以及白色的果冻拇指。
 func (a *app) levelSlider(c *ui.Context, levels []string) ui.Element {
 	t := c.Theme()
 	hi := float64(0)
@@ -281,7 +276,7 @@ func (a *app) levelSlider(c *ui.Context, levels []string) ui.Element {
 	return s
 }
 
-// drawLevelSlider paints the reference slider in the element's box.
+// drawLevelSlider 在元素的盒子里绘制参考设计的滑杆。
 func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, press, body, lean float32, count int, t *ui.Theme) {
 	if count <= 0 {
 		return
@@ -304,14 +299,14 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 	radius := trackH / 2
 	cy := track.Y + track.H/2
 
-	// The unfilled track: the theme's background mixed 10% toward its text.
+	// 未填充的滑轨：主题背景向文字色混合 10%。
 	p.Fill(track, t.Background.Mix(t.Text, 0.10), radius)
 
 	hue := effortHue(float64(ratio))
 	fillW := 2*inset + (track.W-2*inset)*ratio
 	fill := ui.Rect{X: track.X, Y: track.Y, W: fillW, H: track.H}
 	p.Clip(fill, radius, func() {
-		// The reference canvas: near black to the hue of the current stop.
+		// 参考画布：从近黑渐变到当前档位的色相。
 		p.FillGradient(fill, ui.LinearGradient{
 			Angle: 90,
 			Stops: []ui.GradientStop{
@@ -322,7 +317,7 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 			},
 		}, radius)
 
-		// Seven drifting wave lines, brighter where the fill is wider.
+		// 七条漂移的波纹线，填充越宽越亮。
 		for layer := 0; layer < 7; layer++ {
 			path := &ui.Path{}
 			first := true
@@ -342,7 +337,7 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 			p.StrokePath(path, 2+float32(layer%3)*2, effortTone(hue+float64(layer)*2, 90, 87).Alpha(alpha))
 		}
 
-		// A soft light where the fill meets the thumb.
+		// 填充与拇指相接处的一团柔光。
 		gx := track.X + fillW*(0.6+float32(math.Sin(phase*0.7))*0.12)
 		gy := track.Y + track.H*0.7
 		glow := ui.Rect{X: gx - 46, Y: gy - 46, W: 92, H: 92}
@@ -354,7 +349,7 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 			},
 		}, 0)
 
-		// The drifting specks, denser toward the fill's leading edge.
+		// 漂移的微粒，越靠近填充前沿越密。
 		for i, q := range effortParticles {
 			x := track.X + float32(math.Mod(float64(q.x)+phase*float64(q.speed)*0.08, 1))*track.W
 			y := track.Y + float32(math.Mod(float64(q.y)-phase*float64(q.speed)*0.04+1, 1))*track.H
@@ -371,7 +366,7 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 			p.Fill(circleRect(x, y, rad), ui.RGBA(255, 255, 255, 1).Alpha(alpha), rad)
 		}
 
-		// The dark wash over the wide part of the gradient.
+		// 渐变的宽大区域上覆一层暗色。
 		p.FillGradient(fill, ui.LinearGradient{
 			Angle: 90,
 			Stops: []ui.GradientStop{
@@ -381,7 +376,7 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 		}, radius)
 	})
 
-	// Dots at the stops, gone once the fill reaches the end.
+	// 档位处的圆点，填充到达末端后消失。
 	if ratio < 0.999 {
 		for i := 0; i < count; i++ {
 			x := track.X + inset
@@ -392,7 +387,7 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 		}
 	}
 
-	// The white thumb, squashed on press and stretched toward the drag.
+	// 白色拇指：按下时压扁，朝拖动方向拉伸。
 	sx := (1 + body) * press
 	sy := (1 - body*0.3) * press
 	w, h := size*sx, size*sy
@@ -406,12 +401,12 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 	p.FillRadii(thumb, radii, ui.Hex("#fafafa"))
 }
 
-// effortParticle is one speck of the slider's drifting dust.
+// effortParticle 是滑杆漂移尘埃中的一颗微粒。
 type effortParticle struct {
 	x, y, size, speed float32
 }
 
-// effortParticles is the reference's fixed 64 speck scatter.
+// effortParticles 是参考设计固定的 64 颗微粒散布。
 var effortParticles = makeEffortParticles()
 
 func makeEffortParticles() []effortParticle {

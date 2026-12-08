@@ -107,7 +107,7 @@ func TestCommandListsToolsSkillsMCP(t *testing.T) {
 
 func TestCommandClearStartsNewConversation(t *testing.T) {
 	a, _ := newTester(t)
-	a.chat.add(chatUser, "旧对话", chatDone)
+	a.chat.Add(chatUser, "旧对话", chatDone)
 	oldID := a.chat.ID
 	a.runCommand("/clear", "")
 	if a.chat.ID == oldID {

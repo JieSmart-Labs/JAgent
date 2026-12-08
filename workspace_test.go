@@ -11,7 +11,7 @@ func TestConversationWorkspace(t *testing.T) {
 	store := openTestStore(t)
 	alpha := newConversation()
 	alpha.Workspace = "/tmp/project-alpha"
-	if err := store.appendExchange(alpha,
+	if err := store.AppendExchange(alpha,
 		storeMessage(1, chatUser, "alpha 一", chatDone),
 		storeMessage(2, chatAssistant, "回复", chatDone)); err != nil {
 		t.Fatal(err)
@@ -19,13 +19,13 @@ func TestConversationWorkspace(t *testing.T) {
 	time.Sleep(2 * time.Millisecond)
 	beta := newConversation()
 	beta.Workspace = "/tmp/project-beta"
-	if err := store.appendExchange(beta,
+	if err := store.AppendExchange(beta,
 		storeMessage(1, chatUser, "beta 一", chatDone),
 		storeMessage(2, chatAssistant, "回复", chatDone)); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := store.latestConversation()
+	loaded, err := store.LatestConversation()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestConversationWorkspace(t *testing.T) {
 		t.Fatalf("workspace %q", loaded.Workspace)
 	}
 
-	list, err := store.listConversations()
+	list, err := store.ListConversations()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +47,10 @@ func TestConversationWorkspace(t *testing.T) {
 		t.Fatalf("alpha row %+v", list[1])
 	}
 
-	if err := store.updateConversationWorkspace(alpha.ID, "/tmp/project-gamma"); err != nil {
+	if err := store.UpdateWorkspace(alpha.ID, "/tmp/project-gamma"); err != nil {
 		t.Fatal(err)
 	}
-	moved, err := store.conversationByID(alpha.ID)
+	moved, err := store.ConversationByID(alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestConversationWorkspace(t *testing.T) {
 		t.Fatalf("message round trip %+v", moved)
 	}
 
-	missing, err := store.conversationByID("missing")
+	missing, err := store.ConversationByID("missing")
 	if err != nil {
 		t.Fatal(err)
 	}

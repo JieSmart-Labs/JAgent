@@ -42,37 +42,37 @@ func TestTerminalRunsInWorkspace(t *testing.T) {
 	a := newApp()
 	a.workspaceRoot = first
 	a.termOpen = true
-	a.termFocus = true
+	a.term.focus = true
 	tt := ui.NewTester(a.view, windowWidth, windowHeight)
 	tt.Frame()
 
 	deadline := time.Now().Add(20 * time.Second)
-	for a.term == nil && time.Now().Before(deadline) {
+	for a.term.term == nil && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 		tt.Frame()
 	}
-	if a.term == nil {
-		t.Fatalf("terminal did not start: %s", a.termErr)
+	if a.term.term == nil {
+		t.Fatalf("terminal did not start: %s", a.term.err)
 	}
-	defer a.closeTerminal()
+	defer a.term.close()
 
 	// Type through the view, not the API: this checks the terminal takes
 	// the keyboard focus as the panel opens.
 	tt.Type("pwd")
 	tt.Key(0, ui.KeyEnter)
-	waitTerminalText(t, tt, a.term, "workspace-marker")
+	waitTerminalText(t, tt, a.term.term, "workspace-marker")
 	time.Sleep(150 * time.Millisecond)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-terminal-live.png")
 
 	// A workspace switch closes the old shell; the next frame starts a new
 	// one in the new folder.
-	old := a.term
+	old := a.term.term
 	a.setWorkspace(second, false)
 	tt.Frame()
-	if a.term == nil || a.term == old {
-		t.Fatalf("terminal did not restart: term=%p old=%p err=%s", a.term, old, a.termErr)
+	if a.term.term == nil || a.term.term == old {
+		t.Fatalf("terminal did not restart: term=%p old=%p err=%s", a.term.term, old, a.term.err)
 	}
-	a.term.Send([]byte("pwd\r"))
-	waitTerminalText(t, tt, a.term, "other-marker")
+	a.term.term.Send([]byte("pwd\r"))
+	waitTerminalText(t, tt, a.term.term, "other-marker")
 }

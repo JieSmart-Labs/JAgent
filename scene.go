@@ -2,10 +2,8 @@ package main
 
 import "github.com/egoist/mygo/ui"
 
-// sceneColors is the page backdrop: the base wash, the color fields the
-// glass shows through, the giant out-of-focus disc and the three bubbles.
-// The light set is the pink wallpaper; the dark set is the same scene at
-// night, so both appearances share one composition.
+// sceneColors 描述页面背景：底色、玻璃透出的色域、巨大的失焦圆盘和三个
+// 气泡。浅色组是粉色壁纸；深色组是同一场景的夜景，两种外观共用一套构图。
 type sceneColors struct {
 	top, bottom, wordmark ui.Color
 
@@ -105,7 +103,7 @@ var sceneDark = sceneColors{
 	s3Glow:  ui.Hex("#dc3c8c"),
 }
 
-// scenePalette picks the backdrop the window's appearance shows.
+// scenePalette 返回窗口外观对应的背景配色。
 func scenePalette(t *ui.Theme) sceneColors {
 	if t.Dark {
 		return sceneDark
@@ -113,17 +111,23 @@ func scenePalette(t *ui.Theme) sceneColors {
 	return sceneLight
 }
 
-// pageScene paints the backdrop on the parent: the base wash, the color
-// fields, the giant disc and the three bubbles, all in the parent's
-// coordinates. Call it first among the parent's children, with the size
-// the parent will take.
+// scenePaletteFor 按 appearance 常量返回配色，供切换外观时垫底的旧场景。
+func scenePaletteFor(appearance int) sceneColors {
+	if appearance == appearanceLight {
+		return sceneLight
+	}
+	return sceneDark
+}
+
+// pageScene 在父元素上绘制背景：底色、色域、巨大圆盘和三个气泡，全部使用
+// 父元素的坐标。应在父元素的子元素中最先调用，并传入父元素将要采用的尺寸。
 func pageScene(c *ui.Context, parent ui.Element, w, h float32, p sceneColors) {
 	parent.Gradient(p.top, p.bottom, 170)
 	s := min(w, h)
 	ref := s / 736
 
 	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Cache().PassThrough().Children(func() {
-		// The color fields, painted as the CSS study stacks them.
+		// 色域，按 CSS 稿的叠放顺序绘制。
 		field(c, w*-0.05, h*0.62, 0.50*s, []ui.GradientStop{
 			{Color: p.warmLeft.Alpha(0.56), At: 0},
 			{Color: p.warmLeft.Alpha(0), At: 1},
@@ -186,7 +190,7 @@ func pageScene(c *ui.Context, parent ui.Element, w, h float32, p sceneColors) {
 			{Color: p.bottomPale.Alpha(0), At: 1},
 		})
 
-		// The giant disc in the top left: a soft veil with a lit rim.
+		// 左上角的巨大圆盘：柔软的薄雾带一圈受光的边缘。
 		discR := 0.55 * s
 		discX, discY := -0.143*s, -0.020*s
 		ui.Box(c).Absolute().Left(discX-discR).Top(discY-discR).Size(2*discR, 2*discR).
@@ -202,7 +206,7 @@ func pageScene(c *ui.Context, parent ui.Element, w, h float32, p sceneColors) {
 			}}).
 			Blur(5 * ref)
 
-		// The warm halos over and left of the small bubble.
+		// 小气泡上方和左侧的暖色光晕。
 		halo(c, w-0.200*s, 0.183*s, 0.165*s, p.haloWarm.Alpha(0.30), 12*ref)
 		halo(c, w-0.170*s, 0.320*s, 0.115*s, p.haloWarm.Alpha(0.22), 14*ref)
 
@@ -313,20 +317,19 @@ func pageScene(c *ui.Context, parent ui.Element, w, h float32, p sceneColors) {
 		})
 	})
 
-	// A shallow frost over the whole backdrop: the wallpaper reads soft
-	// behind the interface, without hiding its color.
+	// 整个背景上覆一层浅浅的磨砂：壁纸在界面后显得柔和，又不失颜色。
 	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().
 		Material(frostMaterial{blur: 3, films: []ui.Color{p.veil}})
 }
 
-// field is one soft color field: a circular glow that fades to nothing
-// before the box's edge, so its box never shows.
+// field 是一个柔和的色域：圆形光晕在盒子边缘之前淡出，因此盒子边界不会
+// 显现。
 func field(c *ui.Context, cx, cy, r float32, stops []ui.GradientStop) {
 	ui.Box(c).Absolute().Left(cx-r).Top(cy-r).Size(2*r, 2*r).PassThrough().
 		RadialGradient(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.5}, Radius: r, Stops: stops})
 }
 
-// halo is the warm light a bubble sits in: a blurred glow wider than it.
+// halo 是气泡所处的暖光：一圈比它更宽的模糊光晕。
 func halo(c *ui.Context, cx, cy, r float32, color ui.Color, blur float32) {
 	ui.Box(c).Absolute().Left(cx-r).Top(cy-r).Size(2*r, 2*r).Radius(r).PassThrough().
 		RadialGradient(ui.RadialGradient{Radius: r, Stops: []ui.GradientStop{
@@ -336,23 +339,22 @@ func halo(c *ui.Context, cx, cy, r float32, color ui.Color, blur float32) {
 		Blur(blur)
 }
 
-// bubbleLayer is one highlight or rim painted inside a bubble, centered at
-// a fraction of its box and reaching radius times the bubble's radius.
+// bubbleLayer 是气泡内部的一层高光或边缘光，中心位于盒子的比例位置，
+// 半径按气泡半径的倍数计算。
 type bubbleLayer struct {
 	center ui.Point
 	radius float32
 	stops  []ui.GradientStop
 }
 
-// bubbleInset is one inner shadow: the lit rim or the shaded edge.
+// bubbleInset 是一层内阴影：受光的边缘或背光的边缘。
 type bubbleInset struct {
 	x, y, blur, spread float32
 	color              ui.Color
 }
 
-// bubbleSpec is a glass sphere drawn from a body, its inner layers, its
-// rims and the glow around it, all blurred together as an out-of-focus
-// bubble.
+// bubbleSpec 是由主体、内部各层、边缘光和周围光晕组成的玻璃球，整体按
+// 失焦气泡的方式模糊。
 type bubbleSpec struct {
 	cx, cy, r  float32
 	bodyCenter ui.Point
@@ -366,9 +368,8 @@ type bubbleSpec struct {
 	blur       float32
 }
 
-// drawBubble paints the sphere: the body under its highlights, the rim
-// shadows over them, and the whole thing blurred as the wallpaper's
-// bubbles are.
+// drawBubble 绘制球体：主体位于高光之下，边缘阴影覆在其上，整体按壁纸
+// 气泡的方式模糊。
 func drawBubble(c *ui.Context, b bubbleSpec) {
 	box := ui.Box(c).Absolute().Left(b.cx-b.r).Top(b.cy-b.r).Size(2*b.r, 2*b.r).
 		Radius(b.r).PassThrough().
@@ -381,8 +382,8 @@ func drawBubble(c *ui.Context, b bubbleSpec) {
 	}
 	box.Blur(b.blur)
 	box.Children(func() {
-		// The highlights are clipped to the sphere, so a glow at its edge
-		// follows the rim instead of showing in the box's corners.
+		// 高光被裁剪到球体内，因此边缘处的光晕会沿边缘走，而不会出现在
+		// 盒子的角落。
 		inside := ui.Box(c).Absolute().Left(0).Top(0).Size(2*b.r, 2*b.r).PassThrough().
 			ClipInset(0, 0, 0, 0, b.r)
 		inside.Children(func() {

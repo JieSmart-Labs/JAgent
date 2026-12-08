@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// triggerKind is the list a slash, dollar or at sign opens.
+// triggerKind 表示斜杠、美元符号或 at 符号打开的列表类型。
 type triggerKind int
 
 const (
@@ -22,7 +22,7 @@ const (
 	triggerThinkingArg
 )
 
-// completion is the state of the list under a trigger, kept across frames.
+// completion 是触发词下方列表的状态，跨帧保留。
 type completion struct {
 	kind       triggerKind
 	start, end int
@@ -33,7 +33,7 @@ type completion struct {
 	open       bool
 }
 
-// completionItem is one row of a completion list.
+// completionItem 是补全列表中的一行。
 type completionItem struct {
 	Title    string
 	Detail   string
@@ -45,8 +45,7 @@ type completionItem struct {
 
 const completionLimit = 50
 
-// scanCompletion reads the token before the caret and opens the list it
-// calls for.
+// scanCompletion 读取光标前的词元，并打开它对应的列表。
 func (a *app) scanCompletion() {
 	anchor, caret := a.doc.Selection()
 	if anchor != caret {
@@ -60,7 +59,7 @@ func (a *app) scanCompletion() {
 	if caret > len(text) {
 		caret = len(text)
 	}
-	// /model and /thinking take an argument from the list they open.
+	// /model 和 /thinking 从它们打开的列表里取一个参数。
 	if kind, query, start, ok := slashArgs(text, caret); ok {
 		a.setCompletion(kind, start, caret, query)
 		return
@@ -88,8 +87,7 @@ func (a *app) scanCompletion() {
 	a.setCompletion(kind, start, caret, string(token[1:]))
 }
 
-// setCompletion records the trigger's span and query, resetting the
-// highlighted row when the list changes.
+// setCompletion 记录触发词的区间和查询，列表变化时重置高亮行。
 func (a *app) setCompletion(kind triggerKind, start, end int, query string) {
 	if a.completion.suppressed && (start != a.completion.suppressAt || a.completion.kind != kind) {
 		a.completion.suppressed = false
@@ -106,8 +104,8 @@ func (a *app) setCompletion(kind triggerKind, start, end int, query string) {
 	a.clampCompletionIndex()
 }
 
-// slashArgs recognizes the argument of /model and /thinking, which take
-// one word from a list rather than staying as plain commands.
+// slashArgs 识别 /model 和 /thinking 的参数：它们从列表里取一个词，而不是
+// 作为普通命令留在文本中。
 func slashArgs(text []rune, caret int) (triggerKind, string, int, bool) {
 	lineStart := caret
 	for lineStart > 0 && text[lineStart-1] != '\n' {
@@ -126,9 +124,8 @@ func slashArgs(text []rune, caret int) (triggerKind, string, int, bool) {
 			continue
 		}
 		arg := strings.TrimSpace(strings.TrimPrefix(line, cmd.name))
-		// After the command a space starts the argument; once an argument
-		// is chosen the trailing space closes the list, and a second word
-		// means the command is no longer being typed.
+		// 命令后的空格开始参数；选定参数后，末尾空格会关闭列表，出现第二个
+		// 词则表示已经不在输入该命令。
 		if strings.Contains(arg, " ") || (arg != "" && strings.HasSuffix(line, " ")) {
 			return triggerNone, "", 0, false
 		}
@@ -151,7 +148,7 @@ func (a *app) clampCompletionIndex() {
 	}
 }
 
-// completionItems filters the list kind by the query.
+// completionItems 按查询过滤对应类型的列表。
 func (a *app) completionItems() []completionItem {
 	q := strings.ToLower(a.completion.query)
 	switch a.completion.kind {
@@ -228,7 +225,7 @@ func (a *app) completionItems() []completionItem {
 	return nil
 }
 
-// thinkingDetail explains a reasoning effort in the argument list.
+// thinkingDetail 解释参数列表中的一档推理强度。
 func thinkingDetail(level string) string {
 	switch level {
 	case "简单", "低":
@@ -242,7 +239,7 @@ func thinkingDetail(level string) string {
 	}
 }
 
-// thinkingIcon gives each effort its icon, as the reference does.
+// thinkingIcon 为每档强度返回图标，与参考设计一致。
 func thinkingIcon(level string) *ui.SVG {
 	switch level {
 	case "简单", "低":
@@ -265,8 +262,7 @@ func limitItems(items []completionItem) []completionItem {
 	return items
 }
 
-// fileItems filters workspace paths, preferring a match at the start of
-// the file name and then the shortest path.
+// fileItems 过滤工作区路径，优先匹配文件名开头，其次匹配更短的路径。
 func (a *app) fileItems(q string) []completionItem {
 	type match struct {
 		path string
@@ -320,8 +316,7 @@ func (a *app) moveCompletion(delta int) {
 	a.completion.open = true
 }
 
-// chooseCompletion replaces the trigger token with the highlighted item.
-// It reports whether Enter or Tab was taken.
+// chooseCompletion 用高亮项替换触发词。它报告 Enter 或 Tab 是否已被消费。
 func (a *app) chooseCompletion() bool {
 	items := a.completionItems()
 	if len(items) == 0 {
@@ -335,8 +330,7 @@ func (a *app) chooseCompletion() bool {
 	item := items[i]
 	start, end := a.completion.start, a.completion.end
 	if item.Insert == "/plan" {
-		// Plan mode is a state, not text: the command toggles it and
-		// clears the token typed so far.
+		// Plan 模式是一种状态而非文本：该命令切换状态，并清掉已输入的词元。
 		a.planMode = !a.planMode
 		a.doc.Edit(func(e *richtext.Edit) {
 			e.ReplaceString(start, end, "", richtext.Attributes{})
@@ -369,8 +363,7 @@ func (a *app) dismissCompletion() {
 	}
 }
 
-// closeCompletionForMenu hides the list while a menu opens over it, and
-// keeps it hidden until the trigger moves.
+// closeCompletionForMenu 在菜单覆盖列表时隐藏它，并保持隐藏直到触发词移动。
 func (a *app) closeCompletionForMenu() {
 	a.completion.open = false
 	if a.completion.kind != triggerNone {
@@ -379,7 +372,7 @@ func (a *app) closeCompletionForMenu() {
 	}
 }
 
-// startCompletionAtCaret inserts a trigger from the plus menu.
+// startCompletionAtCaret 从加号菜单插入一个触发词。
 func (a *app) startCompletionAtCaret(c *ui.Context, kind triggerKind) {
 	anchor, caret := a.doc.Selection()
 	start, end := anchor, caret
@@ -399,8 +392,8 @@ func (a *app) startCompletionAtCaret(c *ui.Context, kind triggerKind) {
 	a.composer.Focus(c)
 }
 
-// completionPanel shows the filtered list above the composer, as wide as
-// the card it belongs to.
+// completionPanel 在输入框上方显示过滤后的列表，宽度跟随所属卡片，过窄时
+// 使用 640。
 func (a *app) completionPanel(c *ui.Context, card ui.Element) {
 	if !a.completion.open {
 		return
@@ -439,7 +432,7 @@ func (a *app) completionPanel(c *ui.Context, card ui.Element) {
 	}
 }
 
-// completionSection names the group above a list.
+// completionSection 返回列表上方分组标题的名称。
 func completionSection(kind triggerKind) string {
 	switch kind {
 	case triggerCommand:
@@ -461,11 +454,10 @@ func (a *app) completionRow(c *ui.Context, i int, item completionItem) {
 	t := c.Theme()
 	row := ui.Row(c).Height(36).Padding(0, 8).Gap(10).Radius(10).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	switch {
-	case i == a.completion.index:
+	if i == a.completion.index {
 		selectedPane(row, t)
-	case row.Hovered():
-		row.Background(t.SurfaceHover)
+	} else {
+		row.Background(hoverTint(row, ui.Color{}, t.SurfaceHover))
 	}
 	row.Children(func() {
 		commandRow := a.completion.kind == triggerCommand ||
