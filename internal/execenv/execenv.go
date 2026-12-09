@@ -52,3 +52,32 @@ func ConfigureProcess(cmd *exec.Cmd) {
 func KillProcessGroup(cmd *exec.Cmd) error {
 	return killProcessGroup(cmd)
 }
+
+// LookFFmpeg 在 PATH 与常见安装目录里找 ffmpeg，找不到时返回空串。GUI 启动
+// 的应用 PATH 往往只有系统目录，因此不能只靠 exec.LookPath。
+func LookFFmpeg() string {
+	name := "ffmpeg"
+	if isWindows() {
+		name = "ffmpeg.exe"
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}
+	if isWindows() {
+		dirs = nil
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			dirs = append(dirs, local+`\Microsoft\WinGet\Links`)
+		}
+		if pf := os.Getenv("ProgramFiles"); pf != "" {
+			dirs = append(dirs, pf+`\ffmpeg\bin`)
+		}
+	}
+	for _, dir := range dirs {
+		p := dir + string(os.PathSeparator) + name
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return ""
+}

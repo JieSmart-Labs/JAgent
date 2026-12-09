@@ -1,0 +1,17 @@
+[package]
+name = "asr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# WinRT 语音识别只在 Windows 上编译；其他平台的实现由 swift/ 或空实现负责。
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Foundation",
+    "Globalization",
+    "Media_SpeechRecognition",
+] }

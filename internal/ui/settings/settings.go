@@ -59,6 +59,8 @@ func View(a *app.App, c *ui.Context) {
 							workspaceSettings(a, c)
 						case app.SettingsModels:
 							providerSettings(a, c, wide)
+						case app.SettingsVoice:
+							voiceSettings(a, c)
 						case app.SettingsMCP:
 							mcpSettings(a, c)
 						case app.SettingsArchived:
@@ -111,6 +113,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 			{Label: "外观", Icon: kit.IconSun},
 			{Label: "工作区", Icon: kit.IconFolder},
 			{Label: "模型", Icon: kit.IconBulb},
+			{Label: "语音", Icon: kit.IconMicrophone},
 			{Label: "MCP", Icon: kit.IconBlocks},
 			{Label: "归档", Icon: kit.IconFileLines},
 		}
@@ -119,6 +122,10 @@ func settingsSections(a *app.App, c *ui.Context) {
 			row := kit.NavRowHover(c, section.Icon, section.Label, selected, 0.6)
 			if row.Clicked() {
 				a.SettingsTab = i
+				if i == app.SettingsVoice {
+					a.RefreshVoiceDevices()
+					a.RefreshVoiceStatus()
+				}
 			}
 		}
 	})
@@ -195,6 +202,216 @@ func workspaceSettings(a *app.App, c *ui.Context) {
 		ui.Text(c, "已加载："+a.InstructionsSummary(a.Instructions)).FontSize(kit.TextMeta).
 			TextColor(t.TextMuted).MarginTop(2).SingleLine().Ellipsis("…")
 	}
+}
+
+// voiceSettings 是「语音」分区：选引擎、看状态、换语言与输入设备。外挂
+// 引擎的下载与卸载也在这里。
+func voiceSettings(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	ui.Text(c, "语音").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
+	ui.Text(c, "输入卡右下角的麦克风把说的话转成文字。点一下开始、再点一下停止，按住说话则松开即结束。").
+		FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(2).LineHeight(1.4)
+
+	voiceEngineCard(a, c, t)
+
+	switch a.VoiceEngine {
+	case app.EngineSherpa:
+		sherpaCard(a, c, t)
+	default:
+		voiceRecognitionCard(a, c, t)
+	}
+}
+
+// voiceEngineCard 是引擎选择：系统识别零配置，外挂引擎需下载。
+func voiceEngineCard(a *app.App, c *ui.Context, t *ui.Theme) {
+	ui.Text(c, "识别引擎").FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(16)
+	ui.Box(c).FillWidth().MarginTop(6).Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
+		engineRow(a, c, t, app.EngineApple, "系统语音识别",
+			"零配置，在设备上识别，音频不出本机。")
+		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		desc := "中文识别更强，支持长语音。需要下载引擎与模型。"
+		if a.SherpaStatus.Ready() {
+			desc = "已安装 " + app.SherpaVersionLabel() + "，共 " + app.FormatMB(a.SherpaStatus.Total()) + "。"
+		}
+		engineRow(a, c, t, app.EngineSherpa, "sherpa-onnx", desc)
+	})
+}
+
+// engineRow 是一行引擎选项：左侧单选圆点与名称，右侧一句说明。
+func engineRow(a *app.App, c *ui.Context, t *ui.Theme, kind app.EngineKind, title, detail string) {
+	selected := a.VoiceEngine == kind
+	row := ui.Row(c).FillWidth().MinHeight(58).Padding(12, 14).Gap(12).
+		AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
+	row.Children(func() {
+		mark := ui.Box(c).Size(16, 16).Shrink(0).Radius(8).Center()
+		if selected {
+			mark.Background(t.Accent)
+		} else {
+			mark.Border(1.5, t.TextMuted.Alpha(0.45))
+		}
+		mark.Children(func() {
+			if selected {
+				ui.Box(c).Size(6, 6).Radius(3).Background(t.Background)
+			}
+		})
+		ui.Column(c).Grow(1).Gap(3).Children(func() {
+			color, weight := t.TextMuted, 400
+			if selected {
+				color, weight = t.Text, 500
+			}
+			ui.Text(c, title).FontSize(kit.TextSmall).FontWeight(weight).TextColor(color)
+			ui.Text(c, detail).FontSize(kit.TextMeta).TextColor(t.TextMuted).LineHeight(1.4)
+		})
+	})
+	if row.Clicked() {
+		a.SetVoiceEngine(kind)
+	}
+}
+
+// voiceRecognitionCard 是系统识别的状态、语言与设备。
+func voiceRecognitionCard(a *app.App, c *ui.Context, t *ui.Theme) {
+	if a.Voice == nil {
+		ui.Box(c).FillWidth().MarginTop(12).Padding(12, 14).Radius(kit.RadiusCard).
+			Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.18)).Children(func() {
+			ui.Text(c, "这个平台没有内置的系统语音识别，可以改选 sherpa-onnx 引擎。").
+				FontSize(kit.TextSmall).TextColor(t.TextMuted).LineHeight(1.4)
+		})
+		return
+	}
+	ui.Box(c).FillWidth().MarginTop(12).Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
+		settingsRow(a, c, "语言资产", a.VoiceStatusLine(), func() {
+			refresh := "重新检查"
+			if kit.ConfigButton(c, refresh, kit.ConfigNeutral, false).Clicked() {
+				a.RefreshVoiceStatus()
+			}
+		})
+		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		voiceLocaleRow(a, c)
+		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		voiceDeviceRow(a, c)
+	})
+	if a.VoiceDevicesErr != "" {
+		ui.Text(c, "读取设备失败："+a.VoiceDevicesErr).FontSize(kit.TextMeta).
+			TextColor(t.Danger).MarginTop(8).LineHeight(1.4)
+	}
+	ui.Text(c, "Windows 的系统识别使用默认麦克风，并在 设置 › 时间和语言 › 语音 里安装需要的语言包。").
+		FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(10).LineHeight(1.4)
+}
+
+// sherpaCard 是外挂引擎的下载、状态与卸载。
+func sherpaCard(a *app.App, c *ui.Context, t *ui.Theme) {
+	ui.Box(c).FillWidth().MarginTop(12).Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
+		ui.Row(c).FillWidth().MinHeight(58).Padding(12, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Text(c, "安装状态").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text)
+				ui.Text(c, a.SherpaStatusLine()).FontSize(kit.TextMeta).TextColor(t.TextMuted).LineHeight(1.4)
+			})
+			switch {
+			case a.SherpaInstalling:
+				if kit.ConfigButton(c, "取消", kit.ConfigNeutral, false).Clicked() {
+					a.CancelSherpaInstall()
+				}
+			case a.SherpaStatus.Ready():
+				if kit.ConfigButton(c, "重新下载", kit.ConfigNeutral, false).Clicked() {
+					a.RemoveSherpa()
+					a.InstallSherpa()
+				}
+				if kit.ConfigButton(c, "卸载", kit.ConfigDanger, false).Clicked() {
+					a.RequestRemoveSherpa()
+				}
+			default:
+				if kit.ConfigButton(c, "下载并安装", kit.ConfigPrimary, false).Clicked() {
+					a.InstallSherpa()
+				}
+			}
+		})
+		if a.SherpaInstalling {
+			sherpaProgressRow(a, c, t)
+		}
+	})
+
+	ui.Box(c).FillWidth().MarginTop(12).Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
+		voiceLocaleRow(a, c)
+		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		voiceDeviceRow(a, c)
+	})
+
+	if a.SherpaNote != "" {
+		color := t.TextMuted
+		if strings.HasPrefix(a.SherpaNote, "安装失败") || strings.HasPrefix(a.SherpaNote, "删除失败") {
+			color = t.Danger
+		}
+		ui.Text(c, a.SherpaNote).FontSize(kit.TextMeta).TextColor(color).
+			MarginTop(8).LineHeight(1.4)
+	}
+	ui.Text(c, "引擎与模型下载到 ~/.jagent/voice，识别在独立进程里完成，崩溃不会影响主应用。").
+		FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(10).LineHeight(1.4)
+}
+
+// sherpaProgressRow 是下载进度条与已下载量。
+func sherpaProgressRow(a *app.App, c *ui.Context, t *ui.Theme) {
+	p := a.SherpaProgress
+	pct := float64(0)
+	if p.Total > 0 {
+		pct = float64(p.Done) / float64(p.Total)
+	}
+	label := "准备中"
+	switch {
+	case p.Label != "" && p.Total > 0:
+		label = fmt.Sprintf("正在下载%s %s / %s", p.Label, app.FormatMB(p.Done), app.FormatMB(p.Total))
+	case p.Label != "":
+		label = "正在下载" + p.Label
+	}
+	ui.Box(c).FillWidth().Padding(12, 14).Children(func() {
+		ui.Text(c, label).FontSize(kit.TextMeta).TextColor(t.TextMuted)
+		track := ui.Box(c).FillWidth().Height(4).Radius(2).MarginTop(8).
+			Background(t.Text.Alpha(0.12)).Clip()
+		track.Children(func() {
+			ui.Box(c).WidthPercent(float32(pct * 100)).Height(4).Radius(2).Background(t.Accent)
+		})
+	})
+}
+
+// voiceLocaleRow 是语言选择，两种引擎共用。
+func voiceLocaleRow(a *app.App, c *ui.Context) {
+	settingsRow(a, c, "识别语言", "跟随系统时由引擎自己判断。", func() {
+		a.SyncVoicePicks()
+		if ui.Select(c, &a.VoiceLocalePick, app.VoiceLocaleOptions()).
+			Width(178).Height(32).Label("识别语言").Changed() {
+			a.SetVoiceLocale(app.VoiceLocaleOfLabel(a.VoiceLocalePick))
+		}
+	})
+}
+
+// voiceDeviceRow 是输入设备选择，两种引擎共用。
+func voiceDeviceRow(a *app.App, c *ui.Context) {
+	settingsRow(a, c, "输入设备", voiceDeviceHint(a), func() {
+		a.SyncVoicePicks()
+		if ui.Select(c, &a.VoiceDevicePick, app.VoiceDeviceOptions(a.VoiceDevices)).
+			Width(178).Height(32).Label("输入设备").Changed() {
+			a.SetVoiceDevice(app.VoiceDeviceOfLabel(a.VoiceDevicePick, a.VoiceDevices))
+		}
+		refresh := "刷新"
+		if a.VoiceDeviceBusy {
+			refresh = "读取中…"
+		}
+		if kit.ConfigButton(c, refresh, kit.ConfigNeutral, a.VoiceDeviceBusy).Clicked() {
+			a.RefreshVoiceDevices()
+		}
+	})
+}
+
+// voiceDeviceHint 是输入设备一行的说明。
+func voiceDeviceHint(a *app.App) string {
+	if a.VoiceDevice == "" {
+		return "留空使用系统默认输入。"
+	}
+	return "已指定一个设备；拔掉后自动回到系统默认。"
 }
 
 // archivedSettings 是设置的「归档」分区：归档的会话在这里恢复或删除。

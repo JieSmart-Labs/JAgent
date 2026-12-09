@@ -6,7 +6,8 @@ import (
 	"jagent/internal/logx"
 )
 
-// 删除确认的目标类型：会话、项目、归档会话、提供商、模型与 MCP 服务器。
+// 删除确认的目标类型：会话、项目、归档会话、提供商、模型、MCP 服务器与
+// 外挂语音引擎。
 const (
 	ConfirmConversation = iota
 	ConfirmProject
@@ -14,6 +15,7 @@ const (
 	ConfirmProvider
 	ConfirmModel
 	ConfirmMCPServer
+	ConfirmSherpa
 )
 
 // BeginDeleteArchivedConversation 打开删除归档会话的确认弹框。
@@ -88,6 +90,8 @@ func (a *App) ConfirmDelete() {
 		a.RemoveModel()
 	case ConfirmMCPServer:
 		a.RemoveMCPServer(index)
+	case ConfirmSherpa:
+		a.RemoveSherpa()
 	}
 }
 

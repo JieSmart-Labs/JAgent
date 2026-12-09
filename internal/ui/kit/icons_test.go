@@ -47,6 +47,7 @@ func TestIconsHaveMotion(t *testing.T) {
 		{"copy", IconCopy},
 		{"pencil", IconPencil},
 		{"archive", IconArchive},
+		{"microphone", IconMicrophone},
 	}
 	for _, entry := range icons {
 		def := iconMotionDefs[entry.icon]

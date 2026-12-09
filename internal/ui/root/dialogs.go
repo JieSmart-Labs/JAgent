@@ -50,6 +50,8 @@ func confirmCopy(a *app.App) (string, string) {
 			"」的模型列表中移除。此操作不可撤销。"
 	case app.ConfirmMCPServer:
 		return "删除服务器？", "「" + name + "」会从配置中移除，模型将不再看到它提供的工具。此操作不可撤销。"
+	case app.ConfirmSherpa:
+		return "删除语音引擎？", "「" + name + "」的引擎与模型约 200MB 会从磁盘删除，可以随时重新下载。"
 	default:
 		return "删除会话？", "「" + name + "」及其消息将被永久删除，此操作不可撤销。"
 	}

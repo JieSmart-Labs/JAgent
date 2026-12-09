@@ -6,6 +6,7 @@ func (a *App) Boot() {
 	a.loadConfig()
 	a.LoadSettings()
 	a.loadChat()
+	a.InitVoice()
 	a.WarmRailOpenerIcons()
 }
 
@@ -54,6 +55,10 @@ func (a *App) Shutdown() {
 	a.closeChat()
 	a.Term.Close()
 	a.CloseRailTerminals()
+	if a.voiceCancel != nil {
+		a.voiceCancel()
+		a.voiceCancel = nil
+	}
 	if a.Mcp != nil {
 		a.Mcp.Close()
 	}

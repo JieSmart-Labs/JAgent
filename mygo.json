@@ -3,7 +3,13 @@
   "identifier": "com.example.jagent",
   "version": "0.1.0",
   "out": "build",
-  "macos": { "minimumSystemVersion": "13.0" },
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "JAgent 用麦克风把你说的话转成输入框里的文字。",
+      "NSSpeechRecognitionUsageDescription": "JAgent 在本机把语音转成文字，音频不会上传。"
+    }
+  },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }
 }

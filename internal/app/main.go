@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"jagent/internal/appearance"
+	"jagent/internal/asr"
+	"jagent/internal/voice/sherpa"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -216,6 +218,39 @@ type App struct {
 	ModelOpen      bool
 	ContextOpen    bool
 	SettingsOpen   bool
+
+	// 语音输入：引擎（nil 表示这个平台没有）、按钮状态、按住与否、是否锁定
+	// 持续录音，以及最近一次提示。voiceCancel 放弃这次识别，只在应用退出或
+	// 用户明确取消时用；停止录音走引擎的 Stop，才能拿回已识别的文本。
+	Voice           VoiceRecognizer
+	VoiceStatus     asr.Status
+	VoiceLocale     string
+	VoiceDevice     string
+	VoiceDevices    []asr.Device
+	VoiceDevicesErr string
+	VoiceDeviceBusy bool
+	// VoiceLocalePick 与 VoiceDevicePick 是设置页下拉框当前显示的文字：
+	// ui.Select 绑定字符串，选项文字随设备列表刷新而变化。
+	VoiceLocalePick string
+	VoiceDevicePick string
+	voicePhase      VoicePhase
+	voiceDown       bool
+	voiceLocked     bool
+	voicePressAt    time.Time
+	voiceStartedAt  time.Time
+	voiceNote       string
+	voiceCancel     context.CancelFunc
+	// VoiceEngine 是选中的引擎（系统内置或外挂的 sherpa-onnx）；外挂引擎的
+	// 安装状态、下载进度与提示都在下面的字段里。
+	VoiceEngine      EngineKind
+	VoiceMirror      string
+	SherpaStatus     sherpa.Status
+	SherpaInstalling bool
+	SherpaProgress   sherpa.Progress
+	SherpaNote       string
+	sherpaCancel     context.CancelFunc
+	// voiceStop 是外挂引擎这次录音的停止信号，stopVoice 关闭它让录制协程收尾。
+	voiceStop chan struct{}
 
 	// appearance 是选中的主题（浅色或深色）；settingsFile 是跨启动保存
 	// 偏好的文件。lastAppearance 与 themeFade 让场景在切换外观时交叉淡化。

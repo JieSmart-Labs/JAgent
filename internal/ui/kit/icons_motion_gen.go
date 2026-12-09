@@ -312,6 +312,16 @@ var iconMotionDefs = map[*ui.SVG]*iconMotionDef{
 			{kind: "orbit", on: []string{"all"}, radius: 0.8, turns: 2},
 		},
 	),
+	IconMicrophone: newIconMotionDef(
+		[]iconLayer{
+			{key: "capsule", d: `M9.4 6.5C9.4 5.065 10.564 3.9 12 3.9C13.436 3.9 14.6 5.065 14.6 6.5L14.6 12C14.6 13.435 13.436 14.6 12 14.6C10.564 14.6 9.4 13.435 9.4 12Z`, inner: `<path d="M9.4 6.5C9.4 5.065 10.564 3.9 12 3.9C13.436 3.9 14.6 5.065 14.6 6.5L14.6 12C14.6 13.435 13.436 14.6 12 14.6C10.564 14.6 9.4 13.435 9.4 12Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+			{key: "cradle", d: `M5.6 11.6C5.6 15.135 8.465 18 12 18C15.535 18 18.4 15.135 18.4 11.6`, inner: `<path d="M5.6 11.6C5.6 15.135 8.465 18 12 18C15.535 18 18.4 15.135 18.4 11.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+			{key: "stem", d: `M12 18L12 20.4`, inner: `<path d="M12 18L12 20.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},
+		},
+		[]iconFx{
+			{kind: "keys", on: []string{"capsule"}, ys: []float64{-1.4, 0.3}},
+		},
+	),
 	IconArchive: newIconMotionDef(
 		[]iconLayer{
 			{key: "box", d: `M5 8V17.5A2.5 2.5 0 0 0 7.5 20H16.5A2.5 2.5 0 0 0 19 17.5V8`, inner: `<path d="M5 8V17.5A2.5 2.5 0 0 0 7.5 20H16.5A2.5 2.5 0 0 0 19 17.5V8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>`},

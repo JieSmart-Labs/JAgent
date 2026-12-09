@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>JAgent 用麦克风把你说的话转成输入框里的文字。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>JAgent 在本机把语音转成文字，音频不会上传。</string>
+</dict>
+</plist>

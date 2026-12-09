@@ -28,6 +28,7 @@ func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.
 	kit.Frost(card, t, 30, func() {
 		editBadge(a, c)
 		planBadge(a, c)
+		voiceNote(a, c)
 		attachmentRow(a, c)
 		// 编辑器在卡片阴影设置之前记录焦点。
 		composerEditor(a, c)
@@ -40,6 +41,7 @@ func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				context = contextRing(a, c)
 				model = modelButton(a, c)
+				micButton(a, c)
 				sendButton(a, c)
 			})
 		})
@@ -93,6 +95,26 @@ func planBadge(a *app.App, c *ui.Context) {
 	})
 }
 
+// voiceNote 显示语音输入最近一次失败或空结果的原因，带关闭钮。成功时不占位。
+func voiceNote(a *app.App, c *ui.Context) {
+	note := a.VoiceNote()
+	if note == "" {
+		return
+	}
+	t := c.Theme()
+	row := ui.Row(c).Height(26).Padding(0, 6, 0, 10).Gap(6).Radius(13).
+		AlignSelf(ui.Start).AlignItems(ui.Center).
+		Background(t.Danger.Alpha(0.12)).MarginBottom(8)
+	row.Children(func() {
+		kit.AppIcon(c, kit.IconCircleAlert, 12, t.Danger, row.Hovered())
+		ui.Text(c, note).FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Danger).
+			MaxWidth(520).SingleLine().Ellipsis("…").Tooltip(note)
+		if close := kit.IconButton(c, kit.IconX, 18, 9, "关闭提示"); close.Clicked() {
+			a.DismissVoiceNote()
+		}
+	})
+}
+
 // editor 构建富文本编辑器：高度约两行到十二行，随文字增长，且不超过窗口
 // 可用的空间。
 func composerEditor(a *app.App, c *ui.Context) {
@@ -143,6 +165,9 @@ func editorMaxHeight(a *app.App, c *ui.Context) float32 {
 	}
 	if a.PlanMode {
 		room -= 26 + 6
+	}
+	if a.VoiceNote() != "" {
+		room -= 26 + 8
 	}
 	if a.EditingKey != 0 {
 		room -= 26 + 6
@@ -231,6 +256,71 @@ func modelButton(a *app.App, c *ui.Context) ui.Element {
 	}
 	return b
 }
+
+// micButton 是语音输入按钮：点一下开始录音、再点一下停止；按住说话则在
+// 松开时结束。录音时染成品牌强调色并呼吸，准备与识别期间转圈禁用。
+func micButton(a *app.App, c *ui.Context) ui.Element {
+	t := c.Theme()
+	phase := a.VoicePhase()
+
+	label, icon := "语音输入", kit.IconMicrophone
+	fg := t.TextMuted
+	disabled := false
+	recording := phase == app.VoiceRecording
+	switch phase {
+	case app.VoiceUnavailable:
+		label = "当前平台不支持语音输入"
+		fg, disabled = t.TextMuted.Alpha(0.4), true
+	case app.VoiceStarting:
+		label, icon = "正在准备录音", kit.IconLoader
+		disabled = true
+	case app.VoiceRecording:
+		label = "停止录音 " + voiceClock(a.VoiceElapsed())
+		fg = t.Background
+	case app.VoiceTranscribing:
+		label, icon = "正在识别", kit.IconLoader
+		disabled = true
+	}
+
+	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
+		Label(label).Cursor(ui.CursorPointer).Tooltip(label).Disabled(disabled)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	if recording {
+		// 呼吸让「正在录音」在余光里也能看见，不必盯着计时。
+		c.After(16 * time.Millisecond)
+		seconds := float64(a.Now.UnixNano()) / float64(time.Second)
+		pulse := 0.70 + 0.30*float32(math.Sin(seconds*4))
+		base = t.Accent.Alpha(pulse)
+		hover = base
+	} else if disabled {
+		base, hover = ui.Color{}, ui.Color{}
+	}
+	b.Background(kit.HoverTint(b, base, hover))
+	b.Children(func() {
+		size := float32(14)
+		if icon == kit.IconLoader {
+			size = 12
+		}
+		kit.AppIcon(c, icon, size, fg, b.Hovered() || phase == app.VoiceTranscribing)
+	})
+	b = kit.PressFeedback(b)
+	// 每帧上报按住状态，让「按住说话」在松开的那一刻生效。
+	a.VoicePress(b.Pressed())
+	if b.Clicked() {
+		a.ToggleVoice()
+	}
+	return b
+}
+
+// voiceClock 把录音时长写成 0:07 这样的秒数，过一分钟补上分钟。
+func voiceClock(d time.Duration) string {
+	secs := int(d / time.Second)
+	if secs < 60 {
+		return fmt.Sprintf("0:%02d", secs)
+	}
+	return fmt.Sprintf("%d:%02d", secs/60, secs%60)
+}
+
 func sendButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
 	phase := a.Phase()

@@ -44,6 +44,10 @@ func ReadSettings(path string) AppSettings {
 	s.Workspace = strings.TrimSpace(saved.Workspace)
 	s.SubagentProvider = strings.TrimSpace(saved.SubagentProvider)
 	s.SubagentModel = strings.TrimSpace(saved.SubagentModel)
+	s.VoiceLocale = strings.TrimSpace(saved.VoiceLocale)
+	s.VoiceDevice = strings.TrimSpace(saved.VoiceDevice)
+	s.VoiceEngine = strings.TrimSpace(saved.VoiceEngine)
+	s.VoiceMirror = strings.TrimSpace(saved.VoiceMirror)
 	return s
 }
 
@@ -88,6 +92,15 @@ func (a *App) LoadSettings() {
 	a.Level = len(a.CurrentLevels()) / 2
 	a.LevelValue = float64(a.Level)
 	a.SubagentProvider, a.SubagentModel = a.ResolveSubagentModel(s.SubagentProvider, s.SubagentModel)
+	a.VoiceLocale, a.VoiceDevice = s.VoiceLocale, s.VoiceDevice
+	// 引擎只有两个值；认不出的值回落到系统识别，避免升级后卡在坏状态。
+	switch s.VoiceEngine {
+	case string(EngineSherpa):
+		a.VoiceEngine = EngineSherpa
+	default:
+		a.VoiceEngine = EngineApple
+	}
+	a.VoiceMirror = s.VoiceMirror
 	mygo.Theme.SetSource(a.ThemeSource())
 	if workspace := strings.TrimSpace(s.Workspace); workspace != "" {
 		if !a.SetWorkspace(workspace, false) {
@@ -128,6 +141,10 @@ func (a *App) savePreferences() {
 		Workspace:        workspace,
 		SubagentProvider: a.SubagentProvider,
 		SubagentModel:    a.SubagentModel,
+		VoiceLocale:      a.VoiceLocale,
+		VoiceDevice:      a.VoiceDevice,
+		VoiceEngine:      string(a.VoiceEngine),
+		VoiceMirror:      a.VoiceMirror,
 	})
 }
 
@@ -194,6 +211,7 @@ const (
 	SettingsAppearance = iota
 	SettingsWorkspace
 	SettingsModels
+	SettingsVoice
 	SettingsMCP
 	SettingsArchived
 )
@@ -203,13 +221,18 @@ func (a *App) OpenSettings() {
 	a.OpenSettingsTab(a.SettingsTab)
 }
 
-// openSettingsTab 在指定分区上显示设置对话框。
+// openSettingsTab 在指定分区上显示设置对话框。语音分区在打开时刷新设备与
+// 语言资产状态，省得用户再点一次。
 func (a *App) OpenSettingsTab(tab int) {
 	a.SettingsTab = tab
 	a.SettingsOpen = true
 	a.PlusOpen, a.PermissionOpen, a.ModelOpen, a.ContextOpen = false, false, false, false
 	a.CloseCompletionForMenu()
 	a.CloseConfigViews()
+	if tab == SettingsVoice {
+		a.RefreshVoiceDevices()
+		a.RefreshVoiceStatus()
+	}
 }
 
 // setWorkspace 切换工具、技能、AGENTS.md 和 @ 文件列表所基于的目录。

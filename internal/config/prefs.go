@@ -16,6 +16,15 @@ type Preferences struct {
 	// 跟随当前模型。
 	SubagentProvider string `json:"subagent_provider,omitempty"`
 	SubagentModel    string `json:"subagent_model,omitempty"`
+	// VoiceLocale 是语音识别的语言（BCP 47），空表示跟随系统；
+	// VoiceDevice 是输入设备的平台 ID，空表示系统默认输入。
+	VoiceLocale string `json:"voice_locale,omitempty"`
+	VoiceDevice string `json:"voice_device,omitempty"`
+	// VoiceEngine 是选中的语音引擎：apple（系统内置，默认）或 sherpa
+	// （外挂的 sherpa-onnx，需先下载）。VoiceMirror 是下载镜像前缀，
+	// 空表示直连官方源。
+	VoiceEngine string `json:"voice_engine,omitempty"`
+	VoiceMirror string `json:"voice_mirror,omitempty"`
 }
 
 // PreferencesFile 返回偏好文件的位置。
