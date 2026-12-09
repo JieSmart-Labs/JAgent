@@ -144,7 +144,8 @@ func View(a *app.App, c *ui.Context) {
 		// 侧栏开关位于窗口控件右侧，侧栏收起时仍然可见。
 		uisidebar.SidebarToggle(a, c)
 
-		// 右侧导轨与之对称，从边缘滑入，用于浏览会话所在目录。
+		// 右侧导轨与之对称，从边缘滑入，用于浏览会话所在目录。顶部内边距与
+		// 右上角的开关按钮同高，标签栏和它齐平。
 		if rightShown > 0 {
 			ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(rightW).Clip().Opacity(rightShown).Children(func() {
 				rail := ui.Column(c).Absolute().Right(0).Top(0).Bottom(0).Width(panelW).
