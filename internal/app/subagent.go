@@ -338,7 +338,10 @@ func (a *App) SpawnSubagent(def Agent, description, task string) (convID, title,
 	system := a.subagentSystemPrompt(def, conv.Permission, a.PlanMode, specs)
 	// 技能与权限在启动时快照，运行期间切换工作区不会影响这个子代理。
 	skills := append([]Skill(nil), a.Skills...)
-	go a.runSubagent(ctx, conv, def, provider, model, system, specs, skills, task)
+	go func() {
+		defer a.guardSubagent(conv.ID)()
+		a.runSubagent(ctx, conv, def, provider, model, system, specs, skills, task)
+	}()
 
 	note = fmt.Sprintf("子代理 %s 已启动（id=%s，任务：%s）。它完成后结论会自动回到本对话并触发新一轮；"+
 		"需要看进度用 agent 工具 action=status id=%s，要补充说明用 action=send。", def.Name, conv.ID, title, conv.ID)
@@ -923,6 +926,7 @@ func (a *App) deliverReport(conv *Conversation, conclusion string, status Subage
 // 什么都不做：汇报已在历史里，下一轮自然带上。
 func (a *App) startFollowup() {
 	var run func()
+	var guard func()
 	var convID string
 	a.onMain(func() {
 		if a.Busy || a.Chat == nil || a.Chat.IsSubagent() {
@@ -942,6 +946,7 @@ func (a *App) startFollowup() {
 		a.StreamCancel = cancel
 		a.StreamMsg = assistant
 		run = func() { a.runExchange(ctx, epoch, assistant, turn) }
+		guard = a.guardTurn(epoch, assistant)
 	})
 	if run == nil {
 		return
@@ -952,7 +957,10 @@ func (a *App) startFollowup() {
 		run()
 		return
 	}
-	go run()
+	go func() {
+		defer guard()
+		run()
+	}()
 }
 
 // storeAppendMessage 用 store 追加一条消息并回填 ID。

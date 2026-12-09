@@ -18,6 +18,7 @@ var railWarmExtensions = []string{".go", ".js", ".ts", ".py", ".rs", ".json", ".
 // 查一次就能让第一次点开文件时图标立刻出现。它只填缓存，不改界面状态。
 func (a *App) WarmRailOpenerIcons() {
 	go func() {
+		defer a.Guard("rail", "预热打开方式图标")()
 		for _, ext := range railWarmExtensions {
 			a.railOpenMu.Lock()
 			_, cached := a.RailOpenCache[ext]

@@ -90,6 +90,9 @@ func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn
 		roundStart := time.Now()
 		deltas, textDeltas := 0, 0
 		var firstText time.Duration
+		// roundUsage 只累计本轮：回合总量留在消息上，缓存的命中判断要看
+		// 单轮，否则同一前缀的重复请求会把第一轮的全新输入摊匀。
+		var roundUsage UsageInfo
 		err := a.Stream(ctx, req, func(ev StreamEvent) {
 			switch ev.Kind {
 			case StreamText, StreamThinking:
@@ -100,6 +103,8 @@ func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn
 						firstText = time.Since(roundStart)
 					}
 				}
+			case StreamUsage:
+				roundUsage = roundUsage.Add(ev.Usage)
 			}
 			a.applyStreamEvent(epoch, msg, round, ev)
 			calls = assembleToolCalls(calls, ev)
@@ -115,6 +120,9 @@ func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn
 			a.finishOnMain(epoch, msg, err)
 			return
 		}
+		// 成功的一轮才计入缓存观察，失败或中止的轮次没有完整用量。
+		logRound(round, turn.provider.Protocol, roundUsage)
+		a.observeCache(turn.provider.Protocol, turn.provider.ID, turn.model.ID, roundUsage)
 		pending := make([]*ToolCall, 0, len(calls))
 		for _, call := range calls {
 			if strings.TrimSpace(call.Name) == "" {

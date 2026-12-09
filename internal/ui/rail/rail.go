@@ -22,34 +22,151 @@ import (
 const railBandHeight = float32(26)
 
 // rightTabBar 是右栏顶部的多标签栏：标签与末尾的新建 ＋ 排在同一行，不滚动。
-// 可用宽度按标签数等分（上限 railTabMaxWidth），所以标签宽度彼此一致，栏窄
-// 时一起收窄、标题一起走省略号，＋ 始终在最后。
+// 每个标签的宽度按自己的标题实测宽度决定（短标题就窄，长文件名就宽），
+// 不再按标签数等分撑满；总宽超出可用空间时一起按比例收窄，标题走省略号，
+// ＋ 始终在最后。
+//
+// 标签的关闭与新建会改动 a.RailTabs，而视图是在构建过程中逐个子元素调用的：
+// 在循环里直接改切片会让后续下标越界。所以这一帧只快照一份标签，动作挂到
+// 构建结束后执行，见 pendingRail。
 func rightTabBar(a *app.App, c *ui.Context, width float32) {
-	ui.Row(c).FillWidth().Height(railBandHeight).Gap(4).AlignItems(ui.Center).
+	tabs := a.RailTabSnapshot()
+	labels := make([]string, len(tabs))
+	for i := range tabs {
+		labels[i] = tabs[i].Label()
+	}
+	widths := tabWidths(labels, measureTabLabel(c), railBarRoom(width, len(tabs)))
+	pending := newPendingRail()
+	ui.Row(c).FillWidth().Height(railBandHeight).Gap(tabGap).AlignItems(ui.Center).
 		PaddingRight(app.RailTabRightInset).Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(tabGap).AlignItems(ui.Center).
 			Clip().Children(func() {
-			// 每帧量一次可用宽度再等分：标签数变化时下帧就跟上。
-			per := railTabMaxWidth
-			if n := len(a.RailTabs); n > 0 {
-				if room := (width - float32(app.RailTabRightInset) - railPlusSize -
-					float32(n-1)*tabGap) / float32(n); room < per {
-					per = max(room, railTabMinWidth)
-				}
-			}
-			for i := range a.RailTabs {
-				railTabChip(a, c, i, per)
+			for i, tab := range tabs {
+				railTabChip(a, c, tab, i, widths[i], pending)
 			}
 		})
-		railPlusButton(a, c)
+		railPlusButton(a, c, pending)
 	})
+	pending.apply(a)
+}
+
+// pendingRail 收集本帧标签栏上发生的结构变更，构建结束后统一执行。在构建
+// 中途改 a.RailTabs 会让这一帧剩余的下标失效。
+type pendingRail struct {
+	// closeIndex 是要关闭的标签下标，-1 表示不关。一帧内最多关一个：用户
+	// 一次只点得中一个关闭钮。
+	closeIndex int
+	open       bool
+	activate   int
+}
+
+// newPendingRail 返回一个什么都不做的 pendingRail。
+func newPendingRail() *pendingRail { return &pendingRail{closeIndex: -1, activate: -1} }
+
+// apply 依次执行本帧挂起的变更：先关（可能连带收起右栏），再新建，最后
+// 激活。顺序保证下标都按执行时刻的切片解释，互不串位。
+func (p *pendingRail) apply(a *app.App) {
+	if p.closeIndex >= 0 {
+		a.CloseRailTab(p.closeIndex)
+	}
+	if p.open {
+		a.OpenRailTab(app.RailTabChooser)
+	}
+	if p.activate >= 0 {
+		a.ActivateRailTab(p.activate)
+	}
+}
+
+// railBarRoom 返回标签区可用的宽度：整栏宽度扣掉外层 Column 的左右内边距、
+// 右侧给开关按钮让出的内衬、末尾的 ＋ 与标签之间的间隔。漏掉 Column 的
+// 24 内边距会让标签算得过宽，把 ＋ 顶到右上角按钮下面。
+func railBarRoom(width float32, tabs int) float32 {
+	room := width - railColumnPadding - float32(app.RailTabRightInset) - railPlusSize
+	if tabs > 1 {
+		room -= float32(tabs-1) * tabGap
+	}
+	return max(room, 0)
+}
+
+// tabWidths 按每个标题的实测宽度给出标签宽度，总宽超出可用空间时整体等比
+// 收缩，但每项不低于 railTabMinWidth。仍放不下时保持下限交给外层裁剪：
+// 标题本来就会省略，宁可挤一点也不能窄到点不中关闭钮。
+//
+// measure 返回标题的文本宽度；标签里除文字外还有图标、关闭钮、左右内边距
+// 与两处间距，见 railTabChrome。
+func tabWidths(labels []string, measure func(string) float32, available float32) []float32 {
+	widths := make([]float32, len(labels))
+	var total float32
+	for i, label := range labels {
+		want := measure(label) + railTabChrome + railTabTextSlack
+		if want < railTabMinWidth {
+			want = railTabMinWidth
+		}
+		if want > railTabMaxWidth {
+			want = railTabMaxWidth
+		}
+		widths[i] = want
+		total += want
+	}
+	if total <= available || total <= 0 {
+		return widths
+	}
+	// 先按比例收缩；收缩会把某些项压到下限以下时，按“下限 + 剩余部分按比例”
+	// 再分一次，避免反复迭代。
+	scale := available / total
+	var fixed float32
+	var flexibleTotal float32
+	for i, w := range widths {
+		if w*scale < railTabMinWidth {
+			widths[i] = railTabMinWidth
+			fixed += railTabMinWidth
+		} else {
+			flexibleTotal += w
+		}
+	}
+	if flexibleTotal <= 0 {
+		return widths
+	}
+	flexRoom := available - fixed
+	if flexRoom < 0 {
+		flexRoom = 0
+	}
+	for i, w := range widths {
+		if w == railTabMinWidth {
+			continue
+		}
+		shrunk := w * flexRoom / flexibleTotal
+		if shrunk < railTabMinWidth {
+			shrunk = railTabMinWidth
+		}
+		widths[i] = shrunk
+	}
+	return widths
+}
+
+// measureTabLabel 用标签实际渲染的字号与字重测标题宽度；两者与
+// railTabChip 里的 ui.Text 保持一致，否则算出的宽度与画出来的对不上。
+func measureTabLabel(c *ui.Context) func(string) float32 {
+	return func(label string) float32 {
+		w, _ := c.MeasureText(0, ui.Span{Text: label, Size: kit.TextSmall, Weight: 500})
+		return w
+	}
 }
 
 // railTabMaxWidth 是单个标签的宽度上限；没有它时标签会按标题撑得过宽。
 const railTabMaxWidth = float32(140)
 
-// railTabMinWidth 是标签的宽度下限：再窄连图标和关闭钮都放不下。
-const railTabMinWidth = float32(46)
+// railTabMinWidth 是标签的宽度下限：必须容得下图标、关闭钮、内边距与间距，
+// 否则关闭钮会被挤出胶囊。等于 railTabChrome 再加一点文字余量。
+const railTabMinWidth = railTabChrome + railTabTextSlack
+
+// railTabChrome 是标签里文字以外的固定宽度：图标 14、关闭钮 18、左右内边距
+// 9+4、两处间距 5+5。
+const railTabChrome = float32(55)
+
+// railTabTextSlack 是给文字测量留的取整余量。标签宽度恰好等于实测文字宽
+// 时，亚像素误差就会让它走省略号——哪怕整条栏还空着。
+const railTabTextSlack = float32(4)
 
 // tabGap 是标签之间的间隔。
 const tabGap = float32(4)
@@ -57,11 +174,14 @@ const tabGap = float32(4)
 // railPlusSize 是新建 ＋ 按钮的边长，算可用宽度时要从栏里扣掉。
 const railPlusSize = float32(24)
 
-// railTabChip 画一个标签：图标、标题与关闭。整块可点，点中切换标签。width
-// 由栏按标签数等分给出，标题按它省略。
-func railTabChip(a *app.App, c *ui.Context, i int, width float32) {
+// railColumnPadding 是右栏 Column 的左右内边距之和，标签栏嵌在它里面。
+const railColumnPadding = float32(24)
+
+// railTabChip 画一个标签：图标、标题与关闭。整块可点，点中切换标签。tab 是
+// 本帧快照里的一项，它的下标 i 只用于读选中态与挂起动作；width 由栏按标题
+// 宽度给出，标题按它省略。
+func railTabChip(a *app.App, c *ui.Context, tab app.RailTab, i int, width float32, pending *pendingRail) {
 	t := c.Theme()
-	tab := a.RailTabs[i]
 	active := i == a.RailActive
 	chip := ui.ButtonBase(c).Key(tab.Key).Height(railBandHeight).Width(width).
 		Radius(8).Gap(5).AlignItems(ui.Center).PaddingLeft(9).PaddingRight(4).
@@ -92,18 +212,24 @@ func railTabChip(a *app.App, c *ui.Context, i int, width float32) {
 			kit.AppIcon(c, kit.IconX, 10, t.TextMuted, close.Hovered())
 		})
 		if close.Clicked() {
-			// 先记下来再关：关门后索引会挪位，后面不能再按旧下标激活。
 			closed = true
-			a.CloseRailTab(i)
+			pending.closeIndex = i
 		}
 	})
 	if chip.Clicked() && !closed {
-		a.ActivateRailTab(i)
+		pending.activate = i
+	}
+	// 中键（滚轮按下）关闭这个标签。mygo 只把主键与次键的释放算作点击，
+	// 中键只有按下状态可读，所以在按下时关；按住指针挪到别处也不会改到
+	// 别的标签，它始终属于按下的那一张。
+	if button, ok := chip.PressedButton(); ok && button == 2 {
+		pending.closeIndex = i
 	}
 }
 
-// railPlusButton 是标签栏末尾的新建按钮：追加一个选择页标签。
-func railPlusButton(a *app.App, c *ui.Context) {
+// railPlusButton 是标签栏末尾的新建按钮：追加一个选择页标签。新建同样挂到
+// 构建结束后执行，避免在构建中途追加切片。
+func railPlusButton(a *app.App, c *ui.Context, pending *pendingRail) {
 	t := c.Theme()
 	plus := ui.ButtonBase(c).Key("rail-plus").Size(railPlusSize, railPlusSize).Radius(7).Center().
 		Label("新建标签页").Tooltip("新建标签页").Cursor(ui.CursorPointer)
@@ -113,7 +239,7 @@ func railPlusButton(a *app.App, c *ui.Context) {
 		kit.AppIcon(c, kit.IconPlus, 14, t.TextMuted, plus.Hovered())
 	})
 	if plus.Clicked() {
-		a.OpenRailTab(app.RailTabChooser)
+		pending.open = true
 	}
 }
 

@@ -82,7 +82,18 @@ func (t *httpTransport) SetVersion(version string) {
 	t.mu.Lock()
 	t.version = version
 	t.mu.Unlock()
-	t.listenOnce.Do(func() { go t.listen() })
+	t.listenOnce.Do(func() {
+		go func() {
+			// 订阅流崩掉只影响服务器主动推送；下次重连由 listen 自己的循环负责，
+			// 这里仅保证 panic 不留成进程退出。
+			defer func() {
+				if r := recover(); r != nil {
+					logx.Panicf("mcp", "HTTP 订阅流", r)
+				}
+			}()
+			t.listen()
+		}()
+	})
 }
 
 // Request 发送一次 JSON-RPC 请求，并解码结果。

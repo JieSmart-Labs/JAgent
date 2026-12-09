@@ -46,6 +46,13 @@ func (t *RailTab) Label() string {
 	}
 }
 
+// RailTabSnapshot 拷贝一份当前标签供视图构建使用。标签栏在构建过程中会被
+// 点击（关闭、切换），直接在 a.RailTabs 上遍历会让循环边界与本帧剩余的下标
+// 失效；用快照遍历，结构变更由视图挂到构建结束后再执行。
+func (a *App) RailTabSnapshot() []RailTab {
+	return append([]RailTab(nil), a.RailTabs...)
+}
+
 // ActiveRailTab 返回当前选中的标签；没有标签时返回 nil。
 func (a *App) ActiveRailTab() *RailTab {
 	if a.RailActive < 0 || a.RailActive >= len(a.RailTabs) {

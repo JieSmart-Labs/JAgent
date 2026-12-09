@@ -49,6 +49,13 @@ func (a *App) RailOpenersFor(path string) *RailOpeners {
 	a.railOpenMu.Unlock()
 
 	go func() {
+		// panic 时缓存里仍是 Loading，菜单会一直转圈；换成错误项让它可读。
+		defer func() {
+			if r := recover(); r != nil {
+				a.reportFault("rail", "查询打开方式", r)
+				a.storeRailOpeners(key, &RailOpeners{Err: "内部错误，查询打开方式失败"})
+			}
+		}()
 		items, err := listRailOpeners(path)
 		a.storeRailOpeners(key, &RailOpeners{Items: items})
 		if err != nil {

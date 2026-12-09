@@ -65,6 +65,7 @@ func (a *App) PickProjectFolder() {
 		return
 	}
 	go func() {
+		defer a.Guard("project", "新建项目对话框")()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            win,
 			Title:             "新建项目",
@@ -79,7 +80,10 @@ func (a *App) PickProjectFolder() {
 		if len(paths) == 0 {
 			return
 		}
-		win.Update(func() { a.AddProject(paths[0]) })
+		win.Update(func() {
+			defer a.Guard("project", "登记项目")()
+			a.AddProject(paths[0])
+		})
 	}()
 }
 

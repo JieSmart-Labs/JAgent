@@ -332,6 +332,23 @@ type App struct {
 	// focusComposer 让输入卡在下一帧获得焦点，即发送消息的点击处理完成
 	// 之后。
 	FocusComposer bool
+
+	// Fault 是被 recover 的后台 panic 的摘要，由对话区的提示条展示；用户
+	// 关掉提示条即清空。ViewFault 是视图回调自身崩溃的摘要：非空时根视图
+	// 只画兜底页，不再执行正常布局，避免每帧重崩。
+	Fault     string
+	FaultAt   time.Time
+	ViewFault string
+
+	// CacheSilent 表示当前端点连续多次没回报缓存用量，用量卡据此说明
+	// “当前端点未返回缓存用量”，而不是干巴巴地显示命中 0%。CacheProbeKey
+	// 与 CacheMissStreak 是这套判断的累计状态，换端点或命中缓存时清零。
+	CacheSilent     bool
+	CacheProbeKey   string
+	CacheMissStreak int
+	// LastRequestInput 是最近一轮请求实际发送的输入 token（含缓存读写），
+	// 上下文圆环按它占模型窗口的比例显示。
+	LastRequestInput int
 }
 
 func NewApp() *App {

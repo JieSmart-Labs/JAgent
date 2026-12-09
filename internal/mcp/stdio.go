@@ -82,6 +82,28 @@ func newStdioTransport(cfg config.MCPServer, workspace string, onNotify func(str
 	return t, nil
 }
 
+// guardLoop 是 stdio 后台循环的 panic 守卫。循环崩掉后这条连接已经不可用，
+// 所以除记录外还要像 wait 那样让等待中的请求立刻失败，而不是挂到超时。
+func (t *stdioTransport) guardLoop(what string) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	logx.Panicf("mcp", t.name+" "+what, r)
+	err := fmt.Errorf("内部错误：%v", r)
+	t.pendingMu.Lock()
+	t.err = err
+	for _, ch := range t.pending {
+		select {
+		case ch <- jrpcIncoming{Error: &jrpcError{Code: -32603, Message: "MCP 服务器内部错误"}}:
+		default:
+		}
+	}
+	t.pending = map[string]chan jrpcIncoming{}
+	t.pendingMu.Unlock()
+	t.doneOnce.Do(func() { close(t.done) })
+}
+
 // SetVersion 记录协商出的协议版本。
 func (t *stdioTransport) SetVersion(version string) { t.protocolVers = version }
 
@@ -160,6 +182,7 @@ func (t *stdioTransport) write(body []byte) error {
 
 // readLoop 分发响应、通知和服务器请求。
 func (t *stdioTransport) readLoop(r io.Reader) {
+	defer t.guardLoop("读取循环")
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	for scanner.Scan() {
@@ -194,7 +217,14 @@ func (t *stdioTransport) dispatch(message jrpcIncoming) {
 			}
 		}
 	case message.Method != "" && len(message.ID) > 0:
-		go t.answer(message)
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logx.Panicf("mcp", t.name+" 应答服务器请求", r)
+				}
+			}()
+			t.answer(message)
+		}()
 	case message.Method != "":
 		if t.onNotify != nil {
 			t.onNotify(message.Method, message.Params)
@@ -231,6 +261,11 @@ func (t *stdioTransport) answer(message jrpcIncoming) {
 // logStderr 把 MCP 服务器的 stderr 写进日志；需 JAGENT_LOG_MCP_STDERR=1
 // 显式开启，因为服务器输出可能包含用户数据或凭据。
 func (t *stdioTransport) logStderr(r io.Reader) {
+	defer func() {
+		if r := recover(); r != nil {
+			logx.Panicf("mcp", t.name+" stderr 读取", r)
+		}
+	}()
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 16<<10), 1<<20)
 	for scanner.Scan() {
@@ -243,6 +278,12 @@ func (t *stdioTransport) logStderr(r io.Reader) {
 
 // wait 回收进程，并让仍在等待的请求失败。
 func (t *stdioTransport) wait() {
+	defer func() {
+		if r := recover(); r != nil {
+			logx.Panicf("mcp", t.name+" 进程回收", r)
+			t.doneOnce.Do(func() { close(t.done) })
+		}
+	}()
 	err := t.cmd.Wait()
 	logx.Eventf("mcp", "%s process exited: %s", t.name, logx.SafeError(err))
 	t.pendingMu.Lock()

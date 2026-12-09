@@ -23,6 +23,7 @@ func (a *App) StartExplorerWatch() {
 	a.ExplorerWatchCancel = cancel
 	root := a.WorkspaceRoot
 	go func() {
+		defer a.Guard("explorer", "文件树监听")()
 		watch, err := mygo.WatchFiles(ctx, root, mygo.FileWatchOptions{
 			Recursive: true,
 			HintsOnly: true,
@@ -45,7 +46,10 @@ func (a *App) StartExplorerWatch() {
 				}
 				return
 			}
-			a.Win.Update(func() { a.ApplyExplorerHints(root, events) })
+			a.Win.Update(func() {
+				defer a.Guard("explorer", "文件树更新")()
+				a.ApplyExplorerHints(root, events)
+			})
 		}
 	}()
 }

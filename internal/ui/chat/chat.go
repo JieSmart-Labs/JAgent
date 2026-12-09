@@ -766,6 +766,22 @@ func ChatErrorBanner(a *app.App, c *ui.Context) {
 	})
 }
 
+// FaultBanner 提示一次被 recover 的后台崩溃：本轮已中止，但应用还能继续用。
+// 它比 ChatErrorBanner 多一个关闭钮，因为故障可能只发生一次，看完即可收起。
+func FaultBanner(a *app.App, c *ui.Context) {
+	ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(8).Children(func() {
+		ui.Box(c).MaxWidth(768).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
+				kit.Callout(c, kit.ToneDanger, kit.IconCircleAlert, "后台出错："+a.Fault).Grow(1)
+				close := kit.IconButtonKeyed(c, "fault-dismiss", kit.IconX, 20, 5, "关闭提示")
+				if close.Clicked() {
+					a.Fault = ""
+				}
+			})
+		})
+	})
+}
+
 // toolRow 是工作过程里的一个工具调用：收起时只有动作名称与状态，展开后
 // 才显示具体命令、差异与结果。等待批准的调用强制展开并给出审批按钮。
 func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app.ChatPart) {

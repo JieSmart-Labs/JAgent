@@ -189,6 +189,7 @@ func (a *App) PickFiles() {
 		return
 	}
 	go func() {
+		defer a.Guard("attachments", "添加文件对话框")()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:   win,
 			Title:    "添加文件",
@@ -202,6 +203,9 @@ func (a *App) PickFiles() {
 		if len(paths) == 0 {
 			return
 		}
-		win.Update(func() { a.AddAttachmentPaths(paths) })
+		win.Update(func() {
+			defer a.Guard("attachments", "加入附件")()
+			a.AddAttachmentPaths(paths)
+		})
 	}()
 }

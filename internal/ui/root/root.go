@@ -1,6 +1,7 @@
 package root
 
 import (
+	"fmt"
 	"time"
 
 	"jagent/internal/app"
@@ -18,6 +19,40 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+// safeView 是窗口内容回调的兜底：正常时画整棵视图，视图一旦 panic 就记一次
+// 堆栈并改为常驻兜底页。用 ViewFault 当标记而不是每帧重试，否则崩溃的视图
+// 会每帧再崩一次，窗口再也画不出东西。
+func safeView(a *app.App, c *ui.Context) {
+	if a.ViewFault != "" {
+		faultPage(a, c)
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			logx.Panicf("ui", "视图绘制", r)
+			a.ViewFault = fmt.Sprintf("%v", r)
+			faultPage(a, c)
+		}
+	}()
+	View(a, c)
+}
+
+// faultPage 是视图崩溃后常驻的兜底页：说明发生了什么、日志在哪里，并提示
+// 重启。它只用 kit 的基础控件，不依赖任何可能一起崩掉的状态。
+func faultPage(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	kit.ApplyBrandTheme(c)
+	ui.Box(c).Fill().Background(t.Background).Children(func() {
+		ui.Column(c).Width(520).Margin(0, ui.Auto).Gap(14).AlignItems(ui.Stretch).Children(func() {
+			ui.Text(c, "界面出错了").FontSize(kit.TextHeading).FontWeight(600).TextColor(t.Text)
+			kit.Callout(c, kit.ToneDanger, kit.IconCircleAlert, a.ViewFault)
+			ui.Text(c, "完整堆栈已写入 PathLogs/jagent.log。重启应用即可继续使用；"+
+				"如果反复出现，请把这段日志发出来。").
+				FontSize(kit.TextSmall).TextColor(t.TextMuted).LineHeight(1.5)
+		})
+	})
+}
 
 // startThemeFade 在外观变化时记录场景淡化的起点；桌面要求减少动态时
 // 直接切到新场景。
@@ -168,6 +203,9 @@ func View(a *app.App, c *ui.Context) {
 					} else if a.Section == 0 {
 						if a.ChatError != "" {
 							uichat.ChatErrorBanner(a, c)
+						}
+						if a.Fault != "" {
+							uichat.FaultBanner(a, c)
 						}
 						uichat.View(a, c)
 					} else if a.Section == 1 {
@@ -336,6 +374,14 @@ func dragBand(c *ui.Context, r, span ui.Rect, cursor ui.Cursor) (dx, dy float32,
 }
 func Run() {
 	logx.Setup()
+	// 启动期（加载配置、建窗）的 panic 一定留痕再退出：这是最后一次能记录
+	// 的机会，进程很快就会消失。
+	defer func() {
+		if r := recover(); r != nil {
+			logx.Panicf("app", "启动", r)
+			panic(r)
+		}
+	}()
 	logx.Noticef("app", "starting %s", mygo.App.Name())
 	a := app.NewApp()
 	a.Boot()
@@ -355,8 +401,9 @@ func Run() {
 			// 在用户上次离开的位置打开。由于窗口变大，状态键已更换，
 			// 旧的 720×520 状态不会把它缩小。
 			StateKey: "main-v2",
-			// 窗口展示 MyGo 绘制的界面，而不是网页。
-			Content: ui.View(func(c *ui.Context) { View(a, c) }),
+			// 窗口展示 MyGo 绘制的界面，而不是网页。视图每帧都要重建；这里
+			// 兜住整棵视图的 panic，崩溃后改画兜底页，避免每帧重崩。
+			Content: ui.View(func(c *ui.Context) { safeView(a, c) }),
 		})
 		a.Win = w
 		logx.Noticef("app", "window ready %dx%d", app.WindowWidth, app.WindowHeight)

@@ -230,6 +230,21 @@ func (a *App) ProviderTask(key, running string, work func() (func() string, erro
 	a.ConfigRunning[key] = true
 	a.ConfigNotes[key] = ProviderNote{Text: running}
 	go func() {
+		// panic 也要把 running 标记清掉，否则同一任务永远无法重试。
+		defer func() {
+			if r := recover(); r != nil {
+				a.reportFault("settings", "提供商任务", r)
+				if a.Win != nil {
+					a.Win.Update(func() {
+						delete(a.ConfigRunning, key)
+						a.ConfigNotes[key] = ProviderNote{Text: "内部错误，任务已中止", Bad: true}
+					})
+					return
+				}
+				delete(a.ConfigRunning, key)
+				a.ConfigNotes[key] = ProviderNote{Text: "内部错误，任务已中止", Bad: true}
+			}
+		}()
 		apply, err := work()
 		finish := func() {
 			delete(a.ConfigRunning, key)

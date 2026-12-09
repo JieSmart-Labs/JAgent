@@ -102,10 +102,16 @@ func (a *App) startExchange(text string, namedSkills []string) {
 	if a.Win == nil {
 		// 测试不创建窗口就构建视图：此时回合在当前线程运行，点击会在检查
 		// 帧之前完成。
-		a.runExchange(ctx, epoch, assistant, turn)
+		func() {
+			defer a.guardTurn(epoch, assistant)()
+			a.runExchange(ctx, epoch, assistant, turn)
+		}()
 		return
 	}
-	go a.runExchange(ctx, epoch, assistant, turn)
+	go func() {
+		defer a.guardTurn(epoch, assistant)()
+		a.runExchange(ctx, epoch, assistant, turn)
+	}()
 }
 
 // endStream 收尾占位消息：标记完成、停止或出错，并保存回复到达的最后
@@ -198,23 +204,33 @@ func (a *App) settleStreamForReset() {
 	}
 }
 
-// onMain 在视图线程上运行 fn。
+// onMain 在视图线程上运行 fn。fn 里的 panic 会在这里被拦下：它跑在 mygo
+// 的主循环回调里，未恢复的 panic 会直接结束进程。
 func (a *App) onMain(fn func()) {
-	if a.Win == nil {
+	guarded := func() {
+		defer a.Guard("ui", "视图更新")()
 		fn()
+	}
+	if a.Win == nil {
+		guarded()
 		return
 	}
-	a.Win.Update(fn)
+	a.Win.Update(guarded)
 }
 
 // onMainSync 在视图线程上运行 fn 并等待完成。goroutine 用它作为投递更新
-// 后的屏障，也用于在不与视图竞争的情况下读取应用状态。
+// 后的屏障，也用于在不与视图竞争的情况下读取应用状态。fn 的 panic 同样
+// 在这里拦下，否则 RunOnMain 的阻塞调用会让 panic 变成进程退出。
 func (a *App) onMainSync(fn func()) {
-	if a.Win == nil {
+	guarded := func() {
+		defer a.Guard("ui", "视图同步更新")()
 		fn()
+	}
+	if a.Win == nil {
+		guarded()
 		return
 	}
-	mygo.RunOnMain(fn)
+	mygo.RunOnMain(guarded)
 }
 
 // chatCloneMessage 深拷贝一条消息，供后台请求读取，避免与视图竞争。

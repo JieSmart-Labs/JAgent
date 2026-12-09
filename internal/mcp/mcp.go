@@ -395,6 +395,11 @@ func (c *mcpClient) handleNotification(method string, _ json.RawMessage) {
 	switch method {
 	case "notifications/tools/list_changed":
 		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logx.Panicf("mcp", c.cfg.Name+" 刷新工具", r)
+				}
+			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := c.refreshTools(ctx); err != nil {
@@ -587,8 +592,17 @@ func (m *Manager) connectAt(gen, index int, cfg config.MCPServer) {
 		client.setState(StateUnconfigured, "填写命令或 URL")
 	} else {
 		logx.Noticef("mcp", "%s connect start transport=%s", serverName, cfg.Transport)
-		// 连接失败也保留客户端，设置页才能显示错误。
-		_ = client.connect(context.Background())
+		// 连接失败也保留客户端，设置页才能显示错误。panic 同样落到失败状态，
+		// 否则这个条目会一直显示“连接中”。
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logx.Panicf("mcp", serverName+" 连接", r)
+					client.fail(fmt.Errorf("内部错误：%v", r))
+				}
+			}()
+			_ = client.connect(context.Background())
+		}()
 	}
 	m.mu.Lock()
 	if m.generation != gen || index >= len(m.clients) {

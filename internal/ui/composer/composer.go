@@ -440,7 +440,7 @@ func contextUsageTip(a *app.App, c *ui.Context, anchor ui.Element) {
 			MarginBottom(8)
 		kit.FrostPanel(tip, t, 20)
 		tip.Children(func() {
-			usageRows(c, total)
+			usageRows(c, total, a.CacheSilent)
 		})
 	})
 }
@@ -491,14 +491,15 @@ func ContextCard(a *app.App, c *ui.Context, anchor ui.Element) {
 				ui.Text(c, fmt.Sprintf("%d%%", pct)).FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
 			})
 			ui.Box(c).FillWidth().MarginTop(10).Children(func() {
-				usageRows(c, app.ConversationUsage(a.Chat))
+				usageRows(c, app.ConversationUsage(a.Chat), a.CacheSilent)
 			})
 		})
 	})
 }
 
 // usageRows 写出会话的缓存与 token 总量；第一次回复上报用量之前显示空状态。
-func usageRows(c *ui.Context, total app.UsageInfo) {
+// silent 为真时说明当前端点不回报缓存用量，避免把“命中 0%”读成缓存失效。
+func usageRows(c *ui.Context, total app.UsageInfo, silent bool) {
 	t := c.Theme()
 	if total.IsZero() {
 		ui.Text(c, "还没有用量记录").FontSize(kit.TextSmall).TextColor(t.TextMuted)
@@ -516,6 +517,10 @@ func usageRows(c *ui.Context, total app.UsageInfo) {
 		detail += " · 写入 " + usageTokens(total.CacheWriteTokens)
 	}
 	ui.Text(c, detail).FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(2)
+	if silent {
+		ui.Text(c, "当前端点未返回缓存用量，命中率不可用").
+			FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(6).LineHeight(1.4)
+	}
 }
 
 // usageTokens 写出统计项的 token 数；零写作 0，而不是模型列表里的破折号。

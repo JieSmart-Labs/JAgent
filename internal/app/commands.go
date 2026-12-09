@@ -305,6 +305,7 @@ func (a *App) startCompact() {
 	stream := a.Stream
 	logx.Noticef("chat", "compact Conversation=%s history=%d at=%d transcript=%d bytes", a.Chat.ID, len(a.Chat.Messages), summaryAt, len(transcript))
 	run := func() {
+		defer a.Guard("chat", "对话压缩")()
 		var b strings.Builder
 		err := stream(ctx, StreamRequest{
 			Provider: provider,

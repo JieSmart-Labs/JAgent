@@ -278,6 +278,7 @@ func (a *App) PickWorkspace() {
 		return
 	}
 	go func() {
+		defer a.Guard("settings", "选择工作区对话框")()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      win,
 			Title:       "选择工作区",
@@ -292,6 +293,7 @@ func (a *App) PickWorkspace() {
 			return
 		}
 		win.Update(func() {
+			defer a.Guard("settings", "切换工作区")()
 			if a.SetWorkspace(paths[0], true) {
 				a.SaveSettings()
 			}

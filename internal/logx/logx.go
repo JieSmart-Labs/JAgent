@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -116,6 +117,39 @@ func Criticalf(domain, format string, args ...any) { Logf(LevelCritical, domain,
 func Fatalf(domain, format string, args ...any) {
 	Logf(LevelFatal, domain, format, args...)
 	os.Exit(1)
+}
+
+// stackLines 是 Panicf 最多写出的堆栈行数：够看清调用链，又不至于把
+// 20MB 的日志配额一次吃掉。
+const stackLines = 40
+
+// Panicf 记录一次被 recover 的 panic：先写一行头信息说明在哪里崩、崩溃值
+// 是什么，再把 runtime 堆栈拆成逐行日志。
+//
+// 拆行是因为 TextHandler 会把整段消息转义成一行；逐行写能让堆栈保持可读，
+// 也复用既有的文件轮转。崩溃值走 SafeText 截断，堆栈只含函数名与文件路径。
+func Panicf(domain, what string, r any) {
+	Logf(LevelCritical, domain, "panic in %s: %s", what, SafeText(fmt.Sprint(r), errorMaxSize))
+	for _, line := range stackLinesOf(debug.Stack()) {
+		Logf(LevelCritical, domain, "  %s", SafeText(line, 400))
+	}
+}
+
+// stackLinesOf 把 debug.Stack 的多行输出拆成非空行，最多 stackLines 行；
+// 超出时以一行省略号结束。
+func stackLinesOf(stack []byte) []string {
+	var out []string
+	for _, line := range strings.Split(string(stack), "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		if len(out) == stackLines {
+			out = append(out, "…")
+			break
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // MCPStderrEnabled 报告是否把 MCP 子进程的 stderr 写进应用日志。默认关闭：
