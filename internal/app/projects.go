@@ -90,6 +90,7 @@ func (a *App) OpenConversation(id string) {
 	}
 
 	a.settleStreamForReset()
+	a.clearSuggestion()
 	a.ChatEpoch++
 	a.Busy, a.Stopping = false, false
 	a.StreamMsg = nil

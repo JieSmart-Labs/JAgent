@@ -95,6 +95,11 @@ func (a *App) OnEditorKey(key ui.Key, mods ui.Modifiers) bool {
 			return true
 		}
 	}
+	// 输入框为空时，右方向键采纳上方展示的下一条消息预测；有草稿后
+	// 预测隐藏，方向键恢复编辑器的光标移动。
+	if key == ui.KeyRight && mods == 0 && a.SuggestionText() != "" {
+		return a.AcceptSuggestion()
+	}
 	if key == ui.KeyEnter && mods == 0 {
 		// 参考设计在回复进行中会吞掉 Enter，因此它既不发送也不换行。
 		if a.Busy {

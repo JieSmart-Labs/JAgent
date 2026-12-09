@@ -148,6 +148,13 @@ func appearanceSettings(a *app.App, c *ui.Context) {
 					a.ApplyAppearance()
 				}
 			})
+			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+			settingsRow(a, c, "下一条消息预测",
+				"回复结束后用当前模型预测下一句话，显示在输入框上方；输入框为空时按 → 采纳。每轮会多发一次短请求。", func() {
+					if ui.Switch(c.Key("suggest-next"), &a.SuggestNext).Changed() {
+						a.SetSuggestNext(a.SuggestNext)
+					}
+				})
 		})
 }
 

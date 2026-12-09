@@ -48,6 +48,7 @@ func ReadSettings(path string) AppSettings {
 	s.VoiceDevice = strings.TrimSpace(saved.VoiceDevice)
 	s.VoiceEngine = strings.TrimSpace(saved.VoiceEngine)
 	s.VoiceMirror = strings.TrimSpace(saved.VoiceMirror)
+	s.SuggestNext = saved.SuggestNext
 	return s
 }
 
@@ -101,6 +102,7 @@ func (a *App) LoadSettings() {
 		a.VoiceEngine = EngineApple
 	}
 	a.VoiceMirror = s.VoiceMirror
+	a.SuggestNext = s.SuggestNextEnabled()
 	mygo.Theme.SetSource(a.ThemeSource())
 	if workspace := strings.TrimSpace(s.Workspace); workspace != "" {
 		if !a.SetWorkspace(workspace, false) {
@@ -135,6 +137,7 @@ func (a *App) savePreferences() {
 	if workspace == a.LaunchRoot {
 		workspace = ""
 	}
+	suggestNext := a.SuggestNext
 	WriteSettings(a.SettingsFile, AppSettings{
 		Theme:            theme,
 		Model:            a.Model,
@@ -145,6 +148,7 @@ func (a *App) savePreferences() {
 		VoiceDevice:      a.VoiceDevice,
 		VoiceEngine:      string(a.VoiceEngine),
 		VoiceMirror:      a.VoiceMirror,
+		SuggestNext:      &suggestNext,
 	})
 }
 

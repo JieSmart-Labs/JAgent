@@ -63,6 +63,7 @@ func (a *App) startExchange(text string, namedSkills []string) {
 		a.Chat.Workspace = a.WorkspaceRoot
 	}
 	a.cancelStream()
+	a.clearSuggestion()
 	a.Busy, a.Stopping = true, false
 	a.StreamMsg = nil
 	// 每次发送都从第一句工作文案开始轮播。
@@ -120,6 +121,7 @@ func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
 	if epoch != a.ChatEpoch {
 		return
 	}
+	a.clearSuggestion()
 	if a.StreamCancel != nil {
 		a.StreamCancel()
 		a.StreamCancel = nil
@@ -152,6 +154,9 @@ func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
 		a.Chat.ID, m.Status, len(m.Text), len(m.Thinking),
 		m.Usage.InputTokens, m.Usage.CacheReadTokens, m.Usage.CacheWriteTokens, m.Usage.OutputTokens, m.Error)
 	a.persistMessage(m)
+	if m.Status == ChatDone {
+		a.startSuggestion(m)
+	}
 }
 
 // failAssistant 结束一次从未到达提供商的回合。
@@ -250,6 +255,7 @@ func (a *App) BeginEdit(m *ChatMessage) {
 	if a.Busy || a.Chat == nil || m.Role != ChatUser {
 		return
 	}
+	a.clearSuggestion()
 	a.EditingKey = m.Key
 	a.Doc.SetText(richtext.NewText(m.Text))
 	n := len([]rune(m.Text))

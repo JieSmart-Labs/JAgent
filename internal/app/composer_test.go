@@ -44,6 +44,9 @@ func repoRoot(t *testing.T) string {
 func newTester(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	a := NewApp()
+	// 预测会走真实提供商；测试默认关掉，需要它的用例自己打开并替换
+	// Predict，避免普通视图测试发起网络请求。
+	a.SuggestNext = false
 	a.HomeDir = t.TempDir()
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot

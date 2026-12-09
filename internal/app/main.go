@@ -102,6 +102,19 @@ type App struct {
 	StreamMsg    *ChatMessage
 	ChatEpoch    int
 
+	// suggestNext 开启后，每轮回复完成时用当前模型预测用户的下一句话。
+	// suggestion 是当前会话可采纳的文本，suggestionPending 标记预测请求
+	// 还在跑；suggestionChat 与 suggestionEpoch 绑定结果来自哪条会话与
+	// 回合，切换会话或开始新回合后旧结果作废。Predict 供测试替换生成器。
+	SuggestNext       bool
+	Predict           PredictFunc
+	suggestion        string
+	suggestionChat    string
+	suggestionEpoch   int
+	suggestionSeq     int
+	suggestionPending bool
+	suggestionCancel  context.CancelFunc
+
 	// editingKey 是草稿将要替换的用户消息；copiedKey 与 copiedAt 用于
 	// 短暂显示复制成功的确认。
 	EditingKey int
@@ -426,6 +439,8 @@ func NewApp() *App {
 		ConfigRunning:    map[string]bool{},
 		Chat:             NewConversation(),
 		Stream:           StreamProvider,
+		SuggestNext:      true,
+		Predict:          CollectSuggestion,
 		Clipboard:        mygo.Clipboard.WriteText,
 		PendingApprovals: map[string]chan ApprovalChoice{},
 		ToolAlways:       map[string]bool{},

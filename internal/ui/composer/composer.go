@@ -29,6 +29,7 @@ func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.
 		editBadge(a, c)
 		planBadge(a, c)
 		voiceNote(a, c)
+		suggestionRow(a, c)
 		attachmentRow(a, c)
 		// 编辑器在卡片阴影设置之前记录焦点。
 		composerEditor(a, c)
@@ -115,6 +116,46 @@ func voiceNote(a *app.App, c *ui.Context) {
 	})
 }
 
+// suggestionRow 是输入框上方的下一条消息预测：助手回复完成后显示一条
+// 弱化的建议，末尾的键帽提示按右方向键采纳。生成中只显示状态，不占键帽。
+func suggestionRow(a *app.App, c *ui.Context) {
+	if !a.SuggestionVisible() {
+		return
+	}
+	t := c.Theme()
+	row := ui.Row(c).FillWidth().Height(26).Padding(0, 4).Gap(7).Radius(8).
+		MarginBottom(8).AlignItems(ui.Center)
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
+	if a.SuggestionText() != "" {
+		row.Cursor(ui.CursorPointer)
+	}
+	row.Children(func() {
+		kit.AppIcon(c, kit.IconSparkles, 13, t.Accent.Alpha(0.85), row.Hovered())
+		if a.SuggestionPending() {
+			ui.Text(c, "正在预测下一条消息…").FontSize(kit.TextSmall).
+				TextColor(t.TextMuted).Grow(1).SingleLine()
+			return
+		}
+		text := a.SuggestionText()
+		ui.Text(c, text).FontSize(kit.TextSmall).TextColor(t.TextMuted).
+			Grow(1).SingleLine().Ellipsis("…").Tooltip(text)
+		suggestionKeycap(c, t)
+	})
+	if row.Clicked() && !a.SuggestionPending() {
+		a.AcceptSuggestion()
+	}
+}
+
+// suggestionKeycap 画右方向键的小键帽，让「按什么采纳」不必另写一句说明。
+func suggestionKeycap(c *ui.Context, t *ui.Theme) {
+	key := ui.Row(c).Height(20).Padding(0, 6).Radius(5).Shrink(0).
+		Border(1, t.Border.Alpha(0.55)).Background(t.Surface.Alpha(0.30)).
+		AlignItems(ui.Center).Tooltip("填入这条预测")
+	key.Children(func() {
+		ui.Text(c, "→").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted).SingleLine()
+	})
+}
+
 // editor 构建富文本编辑器：高度约两行到十二行，随文字增长，且不超过窗口
 // 可用的空间。
 func composerEditor(a *app.App, c *ui.Context) {
@@ -167,6 +208,9 @@ func editorMaxHeight(a *app.App, c *ui.Context) float32 {
 		room -= 26 + 6
 	}
 	if a.VoiceNote() != "" {
+		room -= 26 + 8
+	}
+	if a.SuggestionVisible() {
 		room -= 26 + 8
 	}
 	if a.EditingKey != 0 {

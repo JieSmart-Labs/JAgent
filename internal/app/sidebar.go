@@ -21,6 +21,7 @@ func (a *App) NewChat() {
 		previous, previousCount = a.Chat.ID, len(a.Chat.Messages)
 	}
 	a.settleStreamForReset()
+	a.clearSuggestion()
 	a.ChatEpoch++
 	a.Busy, a.Stopping = false, false
 	a.Doc.SetText(richtext.NewText(""))

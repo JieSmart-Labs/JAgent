@@ -25,6 +25,15 @@ type Preferences struct {
 	// 空表示直连官方源。
 	VoiceEngine string `json:"voice_engine,omitempty"`
 	VoiceMirror string `json:"voice_mirror,omitempty"`
+	// SuggestNext 控制回复结束后是否预测下一条用户消息。指针用来区分
+	// 「没有这个字段」（默认开启）与显式关闭。
+	SuggestNext *bool `json:"suggest_next,omitempty"`
+}
+
+// SuggestNextEnabled 报告下一条消息预测是否开启。没有保存过这个字段时
+// 按默认开启处理。
+func (p Preferences) SuggestNextEnabled() bool {
+	return p.SuggestNext == nil || *p.SuggestNext
 }
 
 // PreferencesFile 返回偏好文件的位置。

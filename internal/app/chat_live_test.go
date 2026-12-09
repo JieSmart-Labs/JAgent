@@ -29,6 +29,7 @@ func TestLiveExchange(t *testing.T) {
 	a.Model = 0
 	a.Level = 0
 	a.Stream = streamProvider
+	a.SuggestNext = false // 冒烟只验证主对话，不额外消耗预测请求
 	a.Clipboard = func(string) {}
 
 	store, err := OpenChatStore(filepath.Join(t.TempDir(), "conversations.db"))
@@ -82,6 +83,7 @@ func TestLiveToolCall(t *testing.T) {
 	a.Model = 0
 	a.Level = 0
 	a.Permission = permissionFull
+	a.SuggestNext = false // 冒烟只验证主对话，不额外消耗预测请求
 	a.Clipboard = func(string) {}
 
 	a.Doc.SetText(richtext.NewText("请先调用 read_file 读取 README.md（只读前 5 行），然后用一句话告诉我第一行是什么。"))
