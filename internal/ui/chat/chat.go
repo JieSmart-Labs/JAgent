@@ -265,7 +265,8 @@ func growSegmentHead(c *ui.Context, a *app.App, m *app.ChatMessage, keys []int, 
 	if latest := segmentLatestThinking(m, keys); latest != "" && !expanded {
 		ui.Text(c, "思考").FontSize(kit.TextSmall).FontWeight(500).
 			TextColor(t.TextMuted).Shrink(0)
-		rollingLine(a, c, fmt.Sprintf("seg-%d-%d", m.Key, keys[0]), latest, kit.TextSmall)
+		kit.RollingText(c, fmt.Sprintf("seg-%d-%d", m.Key, keys[0]), latest,
+			kit.TextSmall, t.TextMuted)
 		return
 	}
 	label, _ := segmentLabel(m, keys)
@@ -348,7 +349,7 @@ func segmentLabel(m *app.ChatMessage, keys []int) (string, bool) {
 func segmentStatusIcon(m *app.ChatMessage, keys []int, t *ui.Theme) (*ui.SVG, ui.Color) {
 	switch {
 	case segmentAwaiting(m, keys):
-		return kit.IconHand, ui.Hex("#b45309")
+		return kit.IconHand, t.Warning
 	case m.Status == app.ChatStreaming && segmentThinkingLive(m, keys):
 		return kit.IconBrain, t.TextMuted
 	case m.Status == app.ChatStreaming:
@@ -438,7 +439,7 @@ func subagentCard(a *app.App, c *ui.Context, call *app.ToolCall) {
 
 	card := ui.Column(c).FillWidth().Gap(5).Padding(7, 10).Radius(kit.RadiusCard)
 	if pending {
-		card.Background(ui.Hex("#f59e0b").Alpha(0.10)).Border(1, ui.Hex("#f59e0b").Alpha(0.35))
+		card.Background(t.Warning.Alpha(0.10)).Border(1, t.Warning.Alpha(0.35))
 	} else {
 		card.Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.30))
 	}
@@ -483,9 +484,9 @@ func subagentCard(a *app.App, c *ui.Context, call *app.ToolCall) {
 
 		if pending {
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				kit.AppIcon(c, kit.IconHand, 12, ui.Hex("#b45309"), false)
+				kit.AppIcon(c, kit.IconHand, 12, t.Warning, false)
 				ui.Text(c, "子代理需要批准："+sub.Pending.Detail).
-					FontSize(kit.TextMeta).TextColor(ui.Hex("#b45309")).Grow(1).SingleLine().Ellipsis("…")
+					FontSize(kit.TextMeta).TextColor(t.Warning).Grow(1).SingleLine().Ellipsis("…")
 			})
 			subagentApprovalRow(a, c, sub)
 		}
@@ -505,15 +506,15 @@ func subagentTint(sub *app.Subagent, call *app.ToolCall, t *ui.Theme) ui.Color {
 	if sub != nil {
 		switch sub.Status {
 		case app.SubagentFailed:
-			return ui.Hex("#dc4b41")
+			return t.Danger
 		case app.SubagentDone:
-			return ui.Hex("#2f9e68")
+			return t.Success
 		case app.SubagentWaiting:
-			return ui.Hex("#b45309")
+			return t.Warning
 		}
 	}
 	if call.IsError {
-		return ui.Hex("#dc4b41")
+		return t.Danger
 	}
 	return t.TextMuted
 }
@@ -523,21 +524,21 @@ func subagentStateView(c *ui.Context, sub *app.Subagent, call *app.ToolCall) {
 	t := c.Theme()
 	if sub == nil {
 		if call.Status == app.ToolError {
-			kit.AppIcon(c, kit.IconCircleAlert, 12, ui.Hex("#dc4b41"), false)
+			kit.AppIcon(c, kit.IconCircleAlert, 12, t.Danger, false)
 			return
 		}
-		kit.AppIcon(c, kit.IconCheck, 11, ui.Hex("#2f9e68"), false)
+		kit.AppIcon(c, kit.IconCheck, 11, t.Success, false)
 		return
 	}
 	switch sub.Status {
 	case app.SubagentStarting, app.SubagentRunning:
 		ui.Spinner(c).Size(12, 12).Label("子代理运行中")
 	case app.SubagentWaiting:
-		ui.Text(c, "等待批准").FontSize(kit.TextMeta).TextColor(ui.Hex("#b45309")).SingleLine()
+		ui.Text(c, "等待批准").FontSize(kit.TextMeta).TextColor(t.Warning).SingleLine()
 	case app.SubagentDone:
-		kit.AppIcon(c, kit.IconCheck, 11, ui.Hex("#2f9e68"), false)
+		kit.AppIcon(c, kit.IconCheck, 11, t.Success, false)
 	case app.SubagentFailed:
-		kit.AppIcon(c, kit.IconCircleAlert, 12, ui.Hex("#dc4b41"), false)
+		kit.AppIcon(c, kit.IconCircleAlert, 12, t.Danger, false)
 	case app.SubagentStopped:
 		ui.Text(c, "已停止").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
 	}
@@ -630,8 +631,8 @@ func thinkingRow(a *app.App, c *ui.Context, m *app.ChatMessage, at int, text str
 					ui.Spacer(c)
 				} else {
 					// 折叠时滚动展示最新一句，让「它正在想什么」始终可见。
-					rollingLine(a, c, fmt.Sprintf("think-%d-%d", m.Key, at),
-						lastNonEmptyLine(text), kit.TextMeta)
+					kit.RollingText(c, fmt.Sprintf("think-%d-%d", m.Key, at),
+						lastNonEmptyLine(text), kit.TextMeta, t.TextMuted)
 				}
 				chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
 				if !expanded {
@@ -647,32 +648,6 @@ func thinkingRow(a *app.App, c *ui.Context, m *app.ChatMessage, at int, text str
 					TextColor(t.TextMuted).Selectable()
 			}
 		})
-	})
-}
-
-// rollingLine 在单行视口里展示一段文字，内容换新时旧行向上移出、新行从下
-// 移入。它靠元素 Key 记住上一次的文本，因此同一位置换文案才播放动画；
-// 没有真实窗口或要求减少动态时直接显示终态。
-func rollingLine(a *app.App, c *ui.Context, key, text string, size float32) {
-	t := c.Theme()
-	box := ui.Box(c).Key(key).Height(size + 3).Grow(1).Clip()
-	prev := a.RollText[key]
-	if prev == "" {
-		prev = text
-	}
-	a.RollText[key] = text
-	swap := float32(1)
-	if prev != text && kit.MotionEnabled {
-		swap = box.Keyframes(text, []ui.Keyframe{
-			{Value: 0},
-			{At: workingLineSwap, Value: 1, Ease: ui.EaseOut},
-		})
-	}
-	box.Children(func() {
-		ui.Text(c, prev).FontSize(size).TextColor(t.TextMuted).SingleLine().
-			Absolute().Left(0).Top(0).Translate(0, -(size+1)*swap).Opacity(1 - swap)
-		ui.Text(c, text).FontSize(size).TextColor(t.TextMuted).SingleLine().
-			Absolute().Left(0).Top(0).Translate(0, (size+1)*(1-swap)).Opacity(swap)
 	})
 }
 
@@ -769,27 +744,24 @@ func thinkingLive(m *app.ChatMessage) bool {
 	return m.Parts[len(m.Parts)-1].Kind == app.PartThinking
 }
 
-// errorLine 展示失败或空回复，使用上下文圆环将满时的红色。
+// errorLine 展示失败或空回复，使用主题的危险色。
 func errorLine(a *app.App, c *ui.Context, message string) {
 	if strings.TrimSpace(message) == "" {
 		message = "请求失败"
 	}
-	color := ui.Hex("#dc4b41")
+	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Start).Children(func() {
-		kit.AppIcon(c, kit.IconCircleAlert, 14, color, false).MarginTop(2)
-		ui.Text(c, message).FontSize(kit.TextSmall).TextColor(color).Grow(1)
+		kit.AppIcon(c, kit.IconCircleAlert, 14, t.Danger, false).MarginTop(2)
+		ui.Text(c, message).FontSize(kit.TextSmall).TextColor(t.Danger).Grow(1)
 	})
 }
 
-// chatErrorBanner 提示数据库不可用；对话仍在内存中可用，但下次启动不会
+// ChatErrorBanner 提示数据库不可用；对话仍在内存中可用，但下次启动不会
 // 恢复。
 func ChatErrorBanner(a *app.App, c *ui.Context) {
 	ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(8).Children(func() {
-		ui.Row(c).FillWidth().MaxWidth(768).Gap(7).AlignItems(ui.Center).
-			Padding(8, 12).Radius(kit.RadiusCard).Background(ui.RGBA(220, 75, 65, 0.10)).Children(func() {
-			kit.AppIcon(c, kit.IconCircleAlert, 14, ui.Hex("#dc4b41"), false)
-			ui.Text(c, "对话存储不可用："+a.ChatError).FontSize(kit.TextMeta).
-				TextColor(ui.Hex("#dc4b41")).Grow(1)
+		ui.Box(c).MaxWidth(768).Children(func() {
+			kit.Callout(c, kit.ToneDanger, kit.IconCircleAlert, "对话存储不可用："+a.ChatError)
 		})
 	})
 }
@@ -810,7 +782,7 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 	row := ui.Column(c).FillWidth().Gap(4)
 	if call.Status == app.ToolAwaiting {
 		row.Padding(4, 6).Radius(kit.RadiusChip + 1).
-			Background(ui.Hex("#f59e0b").Alpha(0.10))
+			Background(t.Warning.Alpha(0.10))
 	}
 	// opened 记住这一帧是否点了路径按钮：嵌套按钮的点击会一路冒泡到行，
 	// 这里据此跳过展开/折叠，避免「点开文件」顺带把工具行也翻开。
@@ -838,8 +810,8 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 		}
 		if call.Approval != "" && call.Status == app.ToolAwaiting {
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				kit.AppIcon(c, kit.IconHand, 12, ui.Hex("#b45309"), false)
-				ui.Text(c, call.Approval).FontSize(kit.TextMeta).TextColor(ui.Hex("#b45309")).Grow(1)
+				kit.AppIcon(c, kit.IconHand, 12, t.Warning, false)
+				ui.Text(c, call.Approval).FontSize(kit.TextMeta).TextColor(t.Warning).Grow(1)
 			})
 		}
 		if call.Status == app.ToolAwaiting {
@@ -881,12 +853,12 @@ func toolChoiceButton(c *ui.Context, label string, primary, danger bool) ui.Elem
 	case primary:
 		base, hover = t.Accent.Alpha(0.16), t.Accent.Alpha(0.26)
 	case danger:
-		base, hover = ui.Hex("#dc4b41").Alpha(0.12), ui.Hex("#dc4b41").Alpha(0.2)
+		base, hover = t.Danger.Alpha(0.12), t.Danger.Alpha(0.2)
 	}
 	b.Background(kit.HoverTint(b, base, hover))
 	color := t.Text
 	if danger {
-		color = ui.Hex("#dc4b41")
+		color = t.Danger
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(kit.TextMeta).FontWeight(500).TextColor(color).SingleLine()
@@ -899,13 +871,13 @@ func toolStatusView(a *app.App, c *ui.Context, call *app.ToolCall) {
 	t := c.Theme()
 	switch call.Status {
 	case app.ToolAwaiting:
-		ui.Text(c, "等待批准").FontSize(kit.TextMeta).TextColor(ui.Hex("#b45309")).SingleLine()
+		ui.Text(c, "等待批准").FontSize(kit.TextMeta).TextColor(t.Warning).SingleLine()
 	case app.ToolRunning:
 		ui.Spinner(c).Size(12, 12).Label("运行中")
 	case app.ToolDone:
-		kit.AppIcon(c, kit.IconCheck, 11, ui.Hex("#2f9e68"), false)
+		kit.AppIcon(c, kit.IconCheck, 11, t.Success, false)
 	case app.ToolError:
-		kit.AppIcon(c, kit.IconCircleAlert, 12, ui.Hex("#dc4b41"), false)
+		kit.AppIcon(c, kit.IconCircleAlert, 12, t.Danger, false)
 	case app.ToolRejected:
 		ui.Text(c, "已拒绝").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
 	default:
@@ -966,7 +938,7 @@ func toolDetails(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part 
 				ui.Box(c).FillWidth().Padding(7, 9).Radius(8).
 					Background(t.Surface.Alpha(0.5)).Children(func() {
 					ui.Text(c, call.Result).Font("SF Mono, Menlo, monospace").FontSize(kit.TextMeta).LineHeight(1.45).
-						TextColor(ui.Hex("#dc4b41")).Selectable()
+						TextColor(t.Danger).Selectable()
 				})
 				return
 			}
@@ -1187,11 +1159,11 @@ func toolIcon(call *app.ToolCall) *ui.SVG {
 func toolTint(call *app.ToolCall, t *ui.Theme) ui.Color {
 	switch call.Status {
 	case app.ToolError, app.ToolRejected:
-		return ui.Hex("#dc4b41")
+		return t.Danger
 	case app.ToolAwaiting:
-		return ui.Hex("#b45309")
+		return t.Warning
 	case app.ToolDone:
-		return ui.Hex("#2f9e68")
+		return t.Success
 	}
 	return t.TextMuted
 }

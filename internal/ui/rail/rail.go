@@ -70,10 +70,9 @@ func railTabChip(a *app.App, c *ui.Context, i int, width float32) {
 	if active {
 		base = t.Accent.Alpha(0.16)
 	}
-	// 右栏内容区是玻璃洞，洞里是清晰壁纸；胶囊自己得是磨砂面才看得出玻璃感，
-	// 单铺一层半透明色只会像色斑。
-	chip = kit.FrostSurface(chip, t, 20)
-	chip.Background(kit.HoverTint(chip, base, t.SurfaceHover.Alpha(0.55)))
+	// 右栏内容区是玻璃洞，洞里是清晰壁纸；胶囊自己得是磨砂面才看得出玻璃感。
+	// 选中与悬停的染色走材质本身：磨砂会顶掉 Background，在外面铺色不生效。
+	chip = kit.FrostInteractive(chip, t, 20, base, t.SurfaceHover.Alpha(0.55), t.SurfaceHover)
 	icon := t.TextMuted
 	if active {
 		icon = t.Accent
@@ -106,10 +105,10 @@ func railTabChip(a *app.App, c *ui.Context, i int, width float32) {
 // railPlusButton 是标签栏末尾的新建按钮：追加一个选择页标签。
 func railPlusButton(a *app.App, c *ui.Context) {
 	t := c.Theme()
-	plus := ui.ButtonBase(c).Size(railPlusSize, railPlusSize).Radius(7).Center().
+	plus := ui.ButtonBase(c).Key("rail-plus").Size(railPlusSize, railPlusSize).Radius(7).Center().
 		Label("新建标签页").Tooltip("新建标签页").Cursor(ui.CursorPointer)
-	plus = kit.FrostSurface(plus, t, 20)
-	plus.Background(kit.HoverTint(plus, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
+	// 与标签胶囊同理：磨砂自带染色，不能再叠 Background。
+	plus = kit.FrostInteractive(plus, t, 20, ui.Color{}, t.SurfaceHover.Alpha(0.6), t.SurfaceHover)
 	plus.Children(func() {
 		kit.AppIcon(c, kit.IconPlus, 14, t.TextMuted, plus.Hovered())
 	})
@@ -138,11 +137,12 @@ func railChooserView(a *app.App, c *ui.Context, width float32) {
 // 胶囊。整张卡片都是按钮，点胶囊与点卡片其余部分效果一致。
 func railViewCard(a *app.App, c *ui.Context, icon *ui.SVG, title, subtitle string, compact bool, open func()) {
 	t := c.Theme()
-	card := ui.ButtonBase(c).FillWidth().Padding(10, 10).Gap(10).Radius(12).
+	card := ui.ButtonBase(c).Key("rail-view-"+title).FillWidth().Padding(10, 10).Gap(10).Radius(12).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.5)).
 		Label("打开" + title).Tooltip("打开" + title).Cursor(ui.CursorPointer)
-	card = kit.FrostSurface(card, t, 20)
-	card.Background(kit.HoverTint(card, t.Surface.Alpha(0.30), t.SurfaceHover.Alpha(0.55)))
+	// 卡片落在玻璃洞里，磨砂自带状态染色：常态压一层淡 Surface，悬停提亮。
+	card = kit.FrostInteractive(card, t, 20, t.Surface.Alpha(0.30),
+		t.SurfaceHover.Alpha(0.55), t.SurfaceHover)
 	card = kit.PressFeedback(card)
 	card.Children(func() {
 		ui.Box(c).Width(36).Height(36).Radius(10).Center().
@@ -358,8 +358,8 @@ func railAddSelectionBubble(a *app.App, c *ui.Context, ed *editor.State, file *a
 		Radius(12).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Label(fmt.Sprintf("把第 %d–%d 行添加到对话", fromLine, toLine)).
 		Tooltip("添加到对话")
-	el = kit.FrostSurface(el, t, 20)
-	el.Background(kit.HoverTint(el, t.Accent.Alpha(0.10), t.Accent.Alpha(0.22)))
+	// 气泡浮在玻璃洞上，磨砂自带常态染色与悬停提亮。
+	el = kit.FrostInteractive(el, t, 20, t.Accent.Alpha(0.10), t.Accent.Alpha(0.22), t.Accent.Alpha(0.30))
 	el.Children(func() {
 		kit.AppIcon(c, kit.IconMessage, 12, t.Accent, el.Hovered())
 		ui.Text(c, "添加到对话").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Text)
@@ -376,9 +376,10 @@ func railFileName(c *ui.Context, file *app.RailFile) {
 		ui.Text(c, file.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
 			SingleLine().Ellipsis("…").Grow(1).Tooltip(file.Path)
 		if file.Mode == app.RailFileDiff && file.Diff != nil {
-			chip := ui.Box(c).Padding(2, 6).Radius(kit.RadiusChip)
-			chip = kit.FrostSurface(chip, t, 20)
-			chip.Background(t.SurfaceHover.Alpha(0.6))
+			// 静态标签：底色与磨砂一起画，Material 之后 Background 不会生效。
+			chip := ui.Box(c).Padding(2, 6).Radius(kit.RadiusChip).
+				Material(kit.FrostTinted(t, 20, t.SurfaceHover.Alpha(0.6))).
+				Border(1, kit.FrostEdge(t))
 			chip.Children(func() {
 				ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
 			})

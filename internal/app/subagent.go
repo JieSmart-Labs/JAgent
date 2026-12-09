@@ -33,8 +33,8 @@ const (
 const (
 	maxRunningSubagents = 4
 	subagentTimeout     = 15 * time.Minute
-	subagentToolRounds  = 20
-	subagentToolCalls   = 40
+	subagentToolRounds  = 100
+	subagentToolCalls   = 130
 	// subagentReportLimit 是汇报正文回到主会话时的上限；完整结论留在子代理
 	// 自己的会话里，主线只需要可判断的摘要。
 	subagentReportLimit = 8 << 10

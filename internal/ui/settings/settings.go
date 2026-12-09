@@ -79,14 +79,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 		ui.Row(c).FillWidth().Height(30).Padding(0, 4, 0, 8).
 			AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "设置").FontSize(kit.TextHeading).FontWeight(600).TextColor(t.Text).Grow(1)
-			close := ui.ButtonBase(c).Size(24, 24).Radius(12).Center().
-				Label("关闭设置").Cursor(ui.CursorPointer).Tooltip("关闭")
-			if close.Hovered() {
-				close.Background(t.SurfaceHover)
-			}
-			close.Children(func() {
-				kit.AppIcon(c, kit.IconX, 11, t.TextMuted, close.Hovered())
-			})
+			close := kit.IconButton(c, kit.IconX, 24, 12, "关闭设置")
 			if close.Clicked() {
 				a.SettingsOpen = false
 			}
@@ -104,25 +97,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 		}
 		for i, section := range sections {
 			selected := a.SettingsTab == i
-			row := ui.ButtonBase(c).FillWidth().Height(34).
-				Padding(0, 10).Gap(10).Radius(9).
-				AlignItems(ui.Center).Justify(ui.Start).
-				Label(section.Label).Cursor(ui.CursorPointer)
-			if selected {
-				kit.SelectedPane(row, t)
-			} else {
-				row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
-			}
-			row = kit.PressFeedback(row)
-			row.Children(func() {
-				color, weight := t.TextMuted, 400
-				if selected {
-					color, weight = t.Text, 500
-				}
-				kit.AppIcon(c, section.Icon, 16, color, row.Hovered())
-				ui.Text(c, section.Label).FontSize(kit.TextBody).FontWeight(weight).
-					TextColor(color).SingleLine()
-			})
+			row := kit.NavRowHover(c, section.Icon, section.Label, selected, 0.6)
 			if row.Clicked() {
 				if a.SettingsTab != i {
 					a.ArchiveConfirmID = ""
@@ -1018,9 +993,7 @@ func mcpEditorHeader(a *app.App, c *ui.Context, i int) {
 	}
 	status := a.McpStatusFor(i)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-		back := ui.ButtonBase(c.Key("mcp-back")).Size(26, 26).Radius(13).Center().
-			Label("返回").Tooltip("返回").Cursor(ui.CursorPointer)
-		back.Background(kit.HoverTint(back, ui.Color{}, t.SurfaceHover.Alpha(0.5)))
+		back := kit.IconButtonKeyed(c, "mcp-back", kit.IconChevronDown, 26, 13, "返回")
 		back.Children(func() {
 			kit.AppIcon(c, kit.IconChevronDown, 13, t.TextMuted, back.Hovered()).Rotate(90)
 		})
@@ -1192,7 +1165,7 @@ func mcpArgsRow(a *app.App, c *ui.Context, srv *app.McpServerConfig) {
 				}
 			})
 		}
-		in := mcpSmallInput(c, "mcp-arg-input", "新参数", "添加参数后回车", &a.McpArgInput).
+		in := kit.ConfigInputCompact(c, "mcp-arg-input", "新参数", "添加参数后回车", &a.McpArgInput).
 			Width(150)
 		if in.Submitted() {
 			a.AddMCPArg(srv)
@@ -1224,9 +1197,9 @@ func mcpPairsField(a *app.App, c *ui.Context, rows *[]app.McpPairRow, label, key
 				list := *rows
 				row := list[idx]
 				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					keyIn := mcpSmallInput(c, fmt.Sprintf("mcp-pair-key-%d", row.ID), keyHint, keyHint, &list[idx].Key).
+					keyIn := kit.ConfigInputCompact(c, fmt.Sprintf("mcp-pair-key-%d", row.ID), keyHint, keyHint, &list[idx].Key).
 						Width(160)
-					valIn := mcpSmallInput(c, fmt.Sprintf("mcp-pair-val-%d", row.ID), valueHint, valueHint, &list[idx].Value).
+					valIn := kit.ConfigInputCompact(c, fmt.Sprintf("mcp-pair-val-%d", row.ID), valueHint, valueHint, &list[idx].Value).
 						Grow(1)
 					if keyIn.Changed() || valIn.Changed() {
 						changed()
@@ -1344,19 +1317,6 @@ func mcpEditorFooter(a *app.App, c *ui.Context, i int) {
 			a.ReloadMCP()
 		}
 	})
-}
-
-// mcpSmallInput 是键值行与参数输入使用的紧凑输入框。
-func mcpSmallInput(c *ui.Context, key, label, placeholder string, value *string) ui.Element {
-	t := c.Theme()
-	in := ui.TextInputBase(c.Key(key), value).
-		Height(28).Padding(3, 8).Radius(7).
-		Background(t.Surface.Alpha(0.35)).Border(1, t.Border.Alpha(0.7)).
-		Placeholder(placeholder).Label(label)
-	if in.Focused() {
-		in.Border(1, t.Accent.Alpha(0.8))
-	}
-	return in
 }
 
 // mcpPaneTransition 是列表与编辑器之间的转场：旧页先退，新页再进，避免

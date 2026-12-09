@@ -66,14 +66,7 @@ func editBadge(a *app.App, c *ui.Context) {
 	badge.Children(func() {
 		kit.AppIcon(c, kit.IconFeather, 12, t.Accent, badge.Hovered())
 		ui.Text(c, "编辑消息").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Accent).SingleLine()
-		close := ui.ButtonBase(c).Size(18, 18).Radius(9).Center().
-			Label("取消编辑").Tooltip("取消编辑").Cursor(ui.CursorPointer)
-		if close.Hovered() {
-			close.Background(t.Accent.Alpha(0.15))
-		}
-		close.Children(func() {
-			kit.AppIcon(c, kit.IconX, 9, t.TextMuted, close.Hovered())
-		})
+		close := kit.IconButton(c, kit.IconX, 18, 9, "取消编辑")
 		if close.Clicked() {
 			a.CancelEdit()
 		}
@@ -86,8 +79,8 @@ func planBadge(a *app.App, c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	amber := ui.Hex("#f59e0b")
-	text := ui.Hex("#b45309")
+	amber := t.Warning
+	text := t.Warning
 	if t.Dark {
 		text = ui.Hex("#fbbf24")
 	}
@@ -209,7 +202,7 @@ func permissionButton(a *app.App, c *ui.Context) ui.Element {
 func permissionColor(mode int, t *ui.Theme) ui.Color {
 	if mode == 2 {
 		if t.Dark {
-			return ui.Hex("#f59e0b")
+			return t.Warning
 		}
 		return ui.Hex("#e25507")
 	}
@@ -264,7 +257,7 @@ func sendButton(a *app.App, c *ui.Context) ui.Element {
 	if !disabled {
 		switch phase {
 		case app.SendPlan:
-			hover = ui.Hex("#b45309")
+			hover = t.Warning
 		case app.SendIdle:
 		default:
 			hover = t.Text.Mix(t.Background, 0.12)
@@ -327,11 +320,8 @@ func CompletionPanel(a *app.App, c *ui.Context, card ui.Element) {
 	}
 	panel := ui.PopoverBase(c, card, &a.Completion.Open, func(p ui.Element) {
 		p = p.Width(width).MaxHeight(320).Padding(6).Radius(18).
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.4)).
-			AttachTo(card, ui.AnchorTopStart, ui.AnchorBottomStart).
-			AttachEdgeMargin(12).
-			MarginBottom(8)
-		kit.FrostPanel(p, t, 24)
+			AttachTo(card, ui.AnchorTopStart, ui.AnchorBottomStart)
+		kit.PopoverPanel(p, t, kit.PopoverStyle{Blur: 24, ShadowY: 16, ShadowBlur: 40, EdgeMargin: 12})
 		p.Children(func() {
 			items := a.CompletionItems()
 			if len(items) == 0 {
@@ -460,9 +450,9 @@ func contextUsageTip(a *app.App, c *ui.Context, anchor ui.Element) {
 func contextRingColor(pct int, t *ui.Theme) ui.Color {
 	switch {
 	case pct >= 92:
-		return ui.Hex("#dc4b41")
+		return t.Danger
 	case pct >= 80:
-		return ui.Hex("#d99015")
+		return t.Warning
 	default:
 		return t.TextMuted
 	}
@@ -615,13 +605,7 @@ func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 			ui.Text(c, att.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine().Ellipsis("…")
 			ui.Text(c, attachmentKindLabel(att)).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
 		})
-		remove := ui.ButtonBase(c).Size(24, 24).Radius(12).Center().
-			Label("移除附件：" + att.Name).Tooltip("移除").
-			Cursor(ui.CursorPointer)
-		remove.Background(kit.HoverTint(remove, ui.Color{}, t.SurfaceHover))
-		remove.Children(func() {
-			kit.AppIcon(c, kit.IconX, 11, t.TextMuted, remove.Hovered())
-		})
+		remove := kit.IconButton(c, kit.IconX, 24, 12, "移除附件："+att.Name)
 		if remove.Clicked() {
 			a.RemoveAttachment(att.ID)
 		}

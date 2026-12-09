@@ -55,26 +55,9 @@ func sidebarNewChat(a *app.App, c *ui.Context) {
 
 // sidebarNavRow 是侧栏里的普通导航项；目前用于「技能」。
 func sidebarNavRow(a *app.App, c *ui.Context, i int) {
-	t := c.Theme()
 	item := navItems[i]
 	selected := a.Section == i && !a.SettingsOpen
-	row := ui.ButtonBase(c).FillWidth().Height(34).
-		Padding(0, 10).Gap(10).Radius(9).
-		AlignItems(ui.Center).Justify(ui.Start).Label(item.Label).Cursor(ui.CursorPointer)
-	if selected {
-		kit.SelectedPane(row, t)
-	} else {
-		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	}
-	row.Children(func() {
-		color, weight := t.TextMuted, 400
-		if selected {
-			color, weight = t.Text, 500
-		}
-		kit.AppIcon(c, item.Icon, 16, color, row.Hovered())
-		ui.Text(c, item.Label).FontSize(kit.TextBody).FontWeight(weight).
-			TextColor(color).SingleLine()
-	})
+	row := kit.NavRow(c, item.Icon, item.Label, selected)
 	if row.Clicked() {
 		a.Section = i
 	}
@@ -82,25 +65,8 @@ func sidebarNavRow(a *app.App, c *ui.Context, i int) {
 
 // sidebarSettingsRow 是侧栏底部的设置入口。
 func sidebarSettingsRow(a *app.App, c *ui.Context) {
-	t := c.Theme()
-	settings := ui.ButtonBase(c).FillWidth().Height(34).
-		Padding(0, 10).Gap(10).Radius(9).
-		AlignItems(ui.Center).Justify(ui.Start).Label("设置").Cursor(ui.CursorPointer)
-	if a.SettingsOpen {
-		kit.SelectedPane(settings, t)
-	} else {
-		settings.Background(kit.HoverTint(settings, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	}
-	settings.Children(func() {
-		color, weight := t.TextMuted, 400
-		if a.SettingsOpen {
-			color, weight = t.Text, 500
-		}
-		kit.AppIcon(c, kit.IconGear, 16, color, settings.Hovered())
-		ui.Text(c, "设置").FontSize(kit.TextBody).FontWeight(weight).
-			TextColor(color).SingleLine()
-	})
-	if settings.Clicked() {
+	row := kit.NavRow(c, kit.IconGear, "设置", a.SettingsOpen)
+	if row.Clicked() {
 		a.OpenSettings()
 	}
 }
@@ -108,7 +74,6 @@ func sidebarSettingsRow(a *app.App, c *ui.Context) {
 // sidebarToggle 收起或展开侧栏。它位于窗口控件右侧，也就是系统放置侧栏按钮
 // 的位置；侧栏收起时它仍留在原处。
 func SidebarToggle(a *app.App, c *ui.Context) {
-	t := c.Theme()
 	bar := c.TitleBar()
 	band := kit.TitleBand(bar)
 	const size = float32(26)
@@ -117,14 +82,8 @@ func SidebarToggle(a *app.App, c *ui.Context) {
 	if a.SidebarCollapsed {
 		label, icon = "展开侧边栏", kit.IconPanelLeftOpen
 	}
-	b := ui.ButtonBase(c).Key("sidebar-toggle").Absolute().
-		Left(bar.Left+8).Top((band-size)/2).
-		Size(size, size).Radius(7).Center().
-		Label(label).Cursor(ui.CursorPointer).Tooltip(label)
-	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
-	b.Children(func() {
-		kit.AppIcon(c, icon, 16, t.TextMuted, b.Hovered())
-	})
+	b := kit.IconButtonKeyed(c, "sidebar-toggle", icon, size, 7, label)
+	b.Absolute().Left(bar.Left + 8).Top((band - size) / 2)
 	if b.Clicked() {
 		a.SidebarCollapsed = !a.SidebarCollapsed
 	}
@@ -203,12 +162,8 @@ func sidebarProjectSection(a *app.App, c *ui.Context) {
 			a.ProjectsExpanded = !a.ProjectsExpanded
 			a.Section = 1
 		}
-		plus := ui.ButtonBase(c).Size(26, 26).Radius(7).Center().
-			Label("新建项目").Tooltip("新建项目").Cursor(ui.CursorPointer).MarginRight(4)
-		plus.Background(kit.HoverTint(plus, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
-		plus.Children(func() {
-			kit.AppIcon(c, kit.IconPlus, 13, t.TextMuted, plus.Hovered())
-		})
+		plus := kit.IconButton(c, kit.IconPlus, 26, 7, "新建项目")
+		plus.MarginRight(4)
 		if plus.Clicked() {
 			a.PickProjectFolder()
 		}
@@ -324,12 +279,8 @@ func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) {
 		if head.Clicked() {
 			a.ProjectsOpen[group.Root] = !open
 		}
-		plus := ui.ButtonBase(c).Size(22, 22).Radius(6).Center().
-			Label("在 " + name + " 中新建会话").Tooltip("新建会话").Cursor(ui.CursorPointer)
-		plus.Background(kit.HoverTint(plus, ui.Color{}, t.SurfaceHover.Alpha(0.7)))
-		plus.Children(func() {
-			kit.AppIcon(c, kit.IconPlus, 12, t.TextMuted, plus.Hovered())
-		})
+		plus := kit.IconButtonKeyed(c, "project-plus-"+group.Root, kit.IconPlus, 22, 6,
+			"在 "+name+" 中新建会话")
 		if plus.Clicked() {
 			a.NewProjectChat(group)
 		}

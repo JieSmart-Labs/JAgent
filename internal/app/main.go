@@ -111,9 +111,6 @@ type App struct {
 	// WorkLine 是当前句子下标，WorkLineAt 是它开始显示的时间。
 	WorkLine   int
 	WorkLineAt time.Time
-	// RollText 记住每个滚动行上一帧显示的文案，键是视图给的稳定名字；
-	// 只有文案真的换新时才播放上移动画。只由视图线程读写。
-	RollText map[string]string
 
 	// ActivityOpen 是输入卡上方状态胶囊弹出面板的开关；ToolCancels 按
 	// 审批键记录在跑命令的取消函数，供胶囊里单独停止一条命令。
@@ -359,7 +356,6 @@ func NewApp() *App {
 		Clipboard:        mygo.Clipboard.WriteText,
 		PendingApprovals: map[string]chan ApprovalChoice{},
 		ToolAlways:       map[string]bool{},
-		RollText:         map[string]string{},
 		ToolCancels:      map[string]context.CancelFunc{},
 		Subagents:        map[string]*Subagent{},
 		McpEditor:        -1,

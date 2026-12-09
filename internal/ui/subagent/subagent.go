@@ -63,9 +63,9 @@ func header(a *app.App, c *ui.Context, conv *app.Conversation) {
 		if sub != nil && sub.Active() {
 			stop := ui.ButtonBase(c).Key("subagent-stop").Height(26).Padding(0, 11).Radius(8).
 				AlignItems(ui.Center).Label("停止").Cursor(ui.CursorPointer)
-			stop.Background(kit.HoverTint(stop, ui.Hex("#dc4b41").Alpha(0.12), ui.Hex("#dc4b41").Alpha(0.2)))
+			stop.Background(kit.HoverTint(stop, t.Danger.Alpha(0.12), t.Danger.Alpha(0.2)))
 			stop.Children(func() {
-				ui.Text(c, "停止").FontSize(kit.TextMeta).FontWeight(500).TextColor(ui.Hex("#dc4b41"))
+				ui.Text(c, "停止").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Danger)
 			})
 			if stop.Clicked() {
 				a.StopSubagent(a.SubagentView)

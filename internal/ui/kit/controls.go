@@ -35,6 +35,21 @@ func ConfigInput(c *ui.Context, key, label, placeholder string, value *string) u
 	return in
 }
 
+// ConfigInputCompact 是 28 高的紧凑输入框，用于键值对与参数行：与标准尺寸
+// 同一套底、边与焦点环，只是更矮、更紧的内边距。
+func ConfigInputCompact(c *ui.Context, key, label, placeholder string, value *string) ui.Element {
+	t := c.Theme()
+	in := ui.TextInputBase(c.Key(key), value).
+		FillWidth().Height(28).Padding(3, 8).Radius(7).
+		Background(t.Surface.Alpha(0.35)).
+		Border(1, t.Border.Alpha(0.7)).
+		Placeholder(placeholder).Label(label)
+	if in.Focused() {
+		in.Border(1, t.Accent.Alpha(0.8))
+	}
+	return in
+}
+
 // ConfigButton 是设置模型分区中的小胶囊按钮。
 func ConfigButton(c *ui.Context, label string, style ConfigButtonStyle, disabled bool) ui.Element {
 	t := c.Theme()

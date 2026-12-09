@@ -26,8 +26,8 @@ func ActivityPill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	if a.ActivityOpen {
 		base = t.Accent.Alpha(0.10)
 	}
-	pill = kit.FrostSurface(pill, t, 20)
-	pill.Background(kit.HoverTint(pill, base, hover))
+	// 胶囊浮在对话洞上，磨砂自带常态与悬停染色：Material 之后 Background 不生效。
+	pill = kit.FrostInteractive(pill, t, 20, base, hover, t.SurfaceHover)
 	pill.Children(func() {
 		first := true
 		add := func(icon *ui.SVG, text string, color ui.Color, live bool) {

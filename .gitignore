@@ -1,8 +1,24 @@
+# 构建产物
 /build/
 /.mygo/
-mygo_windows_*.syso
 /jagent
-.DS_Store
+*.syso
 
-# 本地工作树
+# 本机与工具
+.DS_Store
+**/.DS_Store
+/.zcode/
 /.worktrees/
+/.idea/
+/.vscode/
+
+# 日志与临时文件
+*.log
+*.swp
+*~
+*.tmp
+PathLogs/
+
+# 密钥（配置在 ~/.jagent，绝不进库）
+.env
+.env.*

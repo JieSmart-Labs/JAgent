@@ -43,6 +43,9 @@ func FrostDialog(el ui.Element, t *ui.Theme, blur float32) ui.Element {
 
 // FrostMaterial 用一次绘制完成磨砂玻璃：先把背景按 blur DIP 模糊，再在其上
 // 叠加各层薄膜，全部限制在元素的圆角形状内。
+//
+// 它不读元素状态，因此挂上之后仍可继续调用 Key。需要随悬停、按压变色的磨砂
+// 用 FrostStateMaterial。
 type FrostMaterial struct {
 	blur  float32
 	films []ui.Color
@@ -55,10 +58,60 @@ func (m FrostMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float3
 	}
 }
 
+// FrostStateMaterial 是会随元素状态叠色的磨砂。它在 BuildMaterial 里读
+// Hovered 与 Pressed，而 ui.Element.Material 会立刻调用 BuildMaterial，因此
+// 用它的元素必须先把 Key 设好：状态一旦读过再设 Key 会 panic。
+type FrostStateMaterial struct {
+	FrostMaterial
+	hover ui.Color
+	press ui.Color
+}
+
+// BuildMaterial 按元素此刻的按压与悬停状态补上染色薄膜。磨砂会把元素填充
+// 改成材质，此后 Background 不再绘制（Element.Background 只在渐变填充时
+// 重置回纯色），所以状态色只能走这里。
+func (m FrostStateMaterial) BuildMaterial(e ui.Element) ui.Material {
+	switch {
+	case e.Pressed() && m.press.A > 0:
+		m.films = append(append([]ui.Color(nil), m.films...), m.press)
+	case e.Hovered() && m.hover.A > 0:
+		m.films = append(append([]ui.Color(nil), m.films...), m.hover)
+	}
+	return m.FrostMaterial
+}
+
 // FrostSurface 给 el 套上磨砂材质和细边。
 func FrostSurface(el ui.Element, t *ui.Theme, blur float32) ui.Element {
 	return el.Material(FrostMaterial{blur: blur, films: []ui.Color{FrostFilm(t)}}).
 		Border(1, FrostEdge(t))
+}
+
+// FrostTinted 是带固定底色的磨砂材质，供非交互的静态标签使用：底色与磨砂
+// 一次画完，避免调用方在 Material 之后再调 Background（那不会绘制）。
+func FrostTinted(t *ui.Theme, blur float32, tint ui.Color) FrostMaterial {
+	films := []ui.Color{FrostFilm(t)}
+	if tint.A > 0 {
+		films = append(films, tint)
+	}
+	return FrostMaterial{blur: blur, films: films}
+}
+
+// FrostInteractive 给 el 套上会随状态变色的磨砂：常态叠 base（选中或打开
+// 时的强调色底，可为零值），悬停叠 hover，按下叠 press。用于落在玻璃洞里
+// 的控件——洞里没有玻璃打底，它们必须自带磨砂才看得出质感，而染色又不能
+// 走 Background。
+//
+// 调用前必须已经设置 Key：状态色在 Material 时读取。
+func FrostInteractive(el ui.Element, t *ui.Theme, blur float32, base, hover, press ui.Color) ui.Element {
+	films := []ui.Color{FrostFilm(t)}
+	if base.A > 0 {
+		films = append(films, base)
+	}
+	return el.Material(FrostStateMaterial{
+		FrostMaterial: FrostMaterial{blur: blur, films: films},
+		hover:         hover,
+		press:         press,
+	}).Border(1, FrostEdge(t))
 }
 
 // Frost 把 el 做成磨砂窗格，并在其中执行 build 绘制内容。
