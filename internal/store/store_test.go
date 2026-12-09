@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,6 +213,7 @@ func TestChatStorePartsRoundTrip(t *testing.T) {
 		{Kind: chat.PartTool, Round: 0, Tool: &chat.ToolCall{
 			ID: "call_1", Name: "read_file", Arguments: `{"path":"a.txt"}`,
 			Result: "内容", Status: chat.ToolDone,
+			DiffOld: "旧内容", DiffNew: "新内容",
 		}},
 		{Kind: chat.PartText, Round: 1, Text: "读完了。"},
 	}
@@ -245,6 +247,9 @@ func TestChatStorePartsRoundTrip(t *testing.T) {
 	tool := reply.ToolPart(0, 0)
 	if tool == nil || tool.Result != "内容" || tool.Name != "read_file" {
 		t.Fatalf("tool %+v", tool)
+	}
+	if tool.DiffOld != "旧内容" || tool.DiffNew != "新内容" {
+		t.Fatalf("diff %q -> %q", tool.DiffOld, tool.DiffNew)
 	}
 	if reply.Parts[0].Signature != "sig" {
 		t.Fatalf("signature %q", reply.Parts[0].Signature)
@@ -479,5 +484,199 @@ func TestStoreDuplicateConversation(t *testing.T) {
 	}
 	if list, err := store.ListConversations(); err != nil || len(list) != 2 {
 		t.Fatalf("list %+v err %v", list, err)
+	}
+}
+
+// TestStoreConversationPermission 检查审批模式随会话创建、更新，并在分支
+// 复制时一并沿用。
+func TestStoreConversationPermission(t *testing.T) {
+	store := openTestStore(t)
+	conv := chat.NewConversation()
+	conv.Permission = 2
+	user := storeMessage(1, chat.RoleUser, "问", chat.StatusDone)
+	assistant := storeMessage(2, chat.RoleAssistant, "答", chat.StatusDone)
+	if err := store.AppendExchange(conv, user, assistant); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.ConversationByID(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Permission != 2 {
+		t.Fatalf("created permission %d", loaded.Permission)
+	}
+	if err := store.UpdatePermission(conv.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = store.ConversationByID(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Permission != 1 {
+		t.Fatalf("updated permission %d", loaded.Permission)
+	}
+	id, err := store.DuplicateConversation(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch, err := store.ConversationByID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if branch.Permission != 1 {
+		t.Fatalf("branch permission %d", branch.Permission)
+	}
+}
+
+// TestStoreSubagentConversation 验证子代理会话的归属字段能往返，且不会
+// 被 LatestConversation 当成主会话恢复。
+func TestStoreSubagentConversation(t *testing.T) {
+	store := openTestStore(t)
+	parent := chat.NewConversation()
+	if err := store.AppendExchange(parent,
+		storeMessage(1, chat.RoleUser, "帮我调研", chat.StatusDone),
+		storeMessage(2, chat.RoleAssistant, "好的", chat.StatusDone)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+
+	child := chat.NewConversation()
+	child.ParentID = parent.ID
+	child.AgentName = "explore"
+	child.AgentType = "explore"
+	child.AgentTask = "摸清 agent 循环"
+	if err := store.AppendExchange(child,
+		storeMessage(1, chat.RoleUser, "摸清 agent 循环", chat.StatusDone),
+		storeMessage(2, chat.RoleAssistant, "结论", chat.StatusDone)); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := store.ConversationByID(child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ParentID != parent.ID || loaded.AgentName != "explore" || loaded.AgentType != "explore" || loaded.AgentTask != "摸清 agent 循环" {
+		t.Fatalf("child = %+v", loaded)
+	}
+	if !loaded.IsSubagent() {
+		t.Fatalf("IsSubagent = false")
+	}
+
+	// 子代理最后更新，但主会话仍应被恢复。
+	latest, err := store.LatestConversation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest == nil || latest.ID != parent.ID {
+		t.Fatalf("latest = %+v, want parent %q", latest, parent.ID)
+	}
+
+	// 列表里两条都在，且带得上归属信息，好让侧栏分流。
+	list, err := store.ListConversations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundChild bool
+	for _, conv := range list {
+		if conv.ID == child.ID {
+			foundChild = true
+			if conv.ParentID != parent.ID || conv.AgentName != "explore" {
+				t.Fatalf("summary = %+v", conv)
+			}
+		}
+	}
+	if !foundChild {
+		t.Fatalf("subagent conversation missing from list")
+	}
+}
+
+// TestStoreMessageSourceRoundTrip 验证子代理汇报消息的来源字段能往返。
+func TestStoreMessageSourceRoundTrip(t *testing.T) {
+	store := openTestStore(t)
+	conv := chat.NewConversation()
+	if err := store.AppendExchange(conv,
+		storeMessage(1, chat.RoleUser, "开始", chat.StatusDone),
+		storeMessage(2, chat.RoleAssistant, "好", chat.StatusDone)); err != nil {
+		t.Fatal(err)
+	}
+	report := storeMessage(3, chat.RoleUser, "子代理结论", chat.StatusDone)
+	report.Source = "agent"
+	report.AgentName = "explore"
+	report.AgentConvID = "child-1"
+	if err := store.AppendMessage(conv, report); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := store.ConversationByID(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Messages) != 3 {
+		t.Fatalf("messages = %d", len(loaded.Messages))
+	}
+	got := loaded.Messages[2]
+	if got.Source != "agent" || got.AgentName != "explore" || got.AgentConvID != "child-1" {
+		t.Fatalf("report = %+v", got)
+	}
+}
+
+// TestStoreConcurrentWrites 验证主会话与子代理会话同时写入时不互相干扰：
+// 这是子代理后台运行的前提。
+func TestStoreConcurrentWrites(t *testing.T) {
+	store := openTestStore(t)
+	parent := chat.NewConversation()
+	mainMsg := storeMessage(2, chat.RoleAssistant, "主回复", chat.StatusStreaming)
+	if err := store.AppendExchange(parent,
+		storeMessage(1, chat.RoleUser, "主", chat.StatusDone),
+		mainMsg); err != nil {
+		t.Fatal(err)
+	}
+	child := chat.NewConversation()
+	child.ParentID = parent.ID
+	childMsg := storeMessage(2, chat.RoleAssistant, "子回复", chat.StatusStreaming)
+	if err := store.AppendExchange(child,
+		storeMessage(1, chat.RoleUser, "子", chat.StatusDone),
+		childMsg); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 2)
+	write := func(conv *chat.Conversation, m *chat.Message, text string) {
+		for i := 0; i < 40; i++ {
+			m.Text += text
+			if err := store.UpdateMessage(conv.ID, m); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}
+	go write(parent, mainMsg, "甲")
+	go write(child, childMsg, "乙")
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Fatalf("concurrent write: %v", err)
+		}
+	}
+
+	reloadedParent, err := store.ConversationByID(parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloadedChild, err := store.ConversationByID(child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 两边各自累加 40 次，且没有写串到对方。
+	if got := strings.Count(reloadedParent.Messages[1].Text, "甲"); got != 40 {
+		t.Fatalf("parent 甲 count = %d text=%q", got, reloadedParent.Messages[1].Text)
+	}
+	if strings.Contains(reloadedParent.Messages[1].Text, "乙") {
+		t.Fatalf("parent text contains child writes: %q", reloadedParent.Messages[1].Text)
+	}
+	if got := strings.Count(reloadedChild.Messages[1].Text, "乙"); got != 40 {
+		t.Fatalf("child 乙 count = %d text=%q", got, reloadedChild.Messages[1].Text)
+	}
+	if strings.Contains(reloadedChild.Messages[1].Text, "甲") {
+		t.Fatalf("child text contains parent writes: %q", reloadedChild.Messages[1].Text)
 	}
 }

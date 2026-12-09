@@ -31,6 +31,10 @@ func (a *App) NewChat() {
 	a.Chat = NewConversation()
 	a.Chat.Workspace = a.WorkspaceRoot
 	a.Chat.ProjectID = a.projectIDForRoot(a.WorkspaceRoot)
+	// 新会话沿用当前选中的审批模式，也就是用户最后一次的选择。
+	a.Permission = clampPermission(a.Permission)
+	a.Chat.Permission = a.Permission
+	a.Diffs = nil
 	a.ChatList = ui.ListState{}
 	a.EditingKey = 0
 	a.CopiedKey = 0

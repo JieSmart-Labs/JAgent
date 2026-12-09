@@ -249,3 +249,41 @@ func TestDeleteConversationAndProject(t *testing.T) {
 		t.Fatalf("project folder removed: %v", err)
 	}
 }
+
+// TestConversationRemembersPermission checks each chat restores the approval
+// mode it last selected, and a new chat keeps the current selection.
+func TestConversationRemembersPermission(t *testing.T) {
+	a, store, _, loose := projectApp(t)
+	projectChat := a.Projects[0].Conversations[0].ID
+
+	a.OpenConversation(loose.ID)
+	a.SetPermission(permissionFull)
+	if a.Permission != permissionFull || a.Chat.Permission != permissionFull {
+		t.Fatalf("selected permission app=%d chat=%d", a.Permission, a.Chat.Permission)
+	}
+	loaded, err := store.ConversationByID(loose.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Permission != permissionFull {
+		t.Fatalf("stored permission %d", loaded.Permission)
+	}
+
+	// The other chat never changed its mode and still reads as the default.
+	a.OpenConversation(projectChat)
+	if a.Permission != permissionAsk {
+		t.Fatalf("other chat permission %d", a.Permission)
+	}
+
+	// Switching back restores the stored selection.
+	a.OpenConversation(loose.ID)
+	if a.Permission != permissionFull {
+		t.Fatalf("restored permission %d", a.Permission)
+	}
+
+	// A new chat carries the last selection instead of resetting.
+	a.NewChat()
+	if a.Permission != permissionFull || a.Chat.Permission != permissionFull {
+		t.Fatalf("new chat permission app=%d chat=%d", a.Permission, a.Chat.Permission)
+	}
+}

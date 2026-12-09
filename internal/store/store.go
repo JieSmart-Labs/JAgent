@@ -103,8 +103,11 @@ func (s *Store) migrate() error {
 		}
 	}
 	if err := s.ensureColumns("messages", map[string]string{
-		"parts": "TEXT NOT NULL DEFAULT ''",
-		"usage": "TEXT NOT NULL DEFAULT ''",
+		"parts":   "TEXT NOT NULL DEFAULT ''",
+		"usage":   "TEXT NOT NULL DEFAULT ''",
+		"source":  "TEXT NOT NULL DEFAULT ''",
+		"agent":   "TEXT NOT NULL DEFAULT ''",
+		"agentid": "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -114,6 +117,11 @@ func (s *Store) migrate() error {
 		"workspace":  "TEXT NOT NULL DEFAULT ''",
 		"project_id": "TEXT NOT NULL DEFAULT ''",
 		"archived":   "INTEGER NOT NULL DEFAULT 0",
+		"permission": "INTEGER NOT NULL DEFAULT 0",
+		"parent_id":  "TEXT NOT NULL DEFAULT ''",
+		"agent_name": "TEXT NOT NULL DEFAULT ''",
+		"agent_type": "TEXT NOT NULL DEFAULT ''",
+		"agent_task": "TEXT NOT NULL DEFAULT ''",
 	})
 }
 
@@ -156,20 +164,22 @@ func (s *Store) AppendExchange(conv *chat.Conversation, user, assistant *chat.Me
 	title := chatTitle(user.Text)
 	statements := []sqlite.Statement{
 		{
-			SQL:  `INSERT OR IGNORE INTO conversations(id, title, workspace, project_id, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)`,
-			Args: []any{conv.ID, title, conv.Workspace, conv.ProjectID, conv.CreatedAt, now},
+			SQL: `INSERT OR IGNORE INTO conversations(id, title, workspace, project_id, permission, created_at, updated_at, parent_id, agent_name, agent_type, agent_task)
+				VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			Args: []any{conv.ID, title, conv.Workspace, conv.ProjectID, conv.Permission, conv.CreatedAt, now,
+				conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask},
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, user),
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, assistant),
 		},
 		{
-			SQL:  `UPDATE conversations SET title = CASE WHEN title = '' THEN ? ELSE title END, workspace = CASE WHEN workspace = '' THEN ? ELSE workspace END, updated_at = ? WHERE id = ?`,
-			Args: []any{title, conv.Workspace, now, conv.ID},
+			SQL:  `UPDATE conversations SET title = CASE WHEN title = '' THEN ? ELSE title END, workspace = CASE WHEN workspace = '' THEN ? ELSE workspace END, permission = ?, updated_at = ? WHERE id = ?`,
+			Args: []any{title, conv.Workspace, conv.Permission, now, conv.ID},
 		},
 	}
 	results, err := s.db.Transaction(context.Background(), statements)
@@ -191,11 +201,13 @@ func (s *Store) AppendMessage(conv *chat.Conversation, m *chat.Message) error {
 	}
 	results, err := s.db.Transaction(context.Background(), []sqlite.Statement{
 		{
-			SQL:  `INSERT OR IGNORE INTO conversations(id, title, workspace, project_id, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)`,
-			Args: []any{conv.ID, "", conv.Workspace, conv.ProjectID, conv.CreatedAt, now},
+			SQL: `INSERT OR IGNORE INTO conversations(id, title, workspace, project_id, permission, created_at, updated_at, parent_id, agent_name, agent_type, agent_task)
+				VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			Args: []any{conv.ID, "", conv.Workspace, conv.ProjectID, conv.Permission, conv.CreatedAt, now,
+				conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask},
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, m),
 		},
 		{
@@ -266,7 +278,8 @@ func (s *Store) DeleteFrom(convID string, fromID int64) error {
 }
 
 // Summary 是侧栏与项目页里的一个会话：属于哪个文件夹与项目、何时最后
-// 更新，以及是否已归档。
+// 更新，以及是否已归档。ParentID 与 AgentName 在子代理会话上有值，侧栏据
+// 此把它们分到单独的分区。
 type Summary struct {
 	ID        string
 	Workspace string
@@ -274,6 +287,8 @@ type Summary struct {
 	Title     string
 	UpdatedAt int64
 	Archived  bool
+	ParentID  string
+	AgentName string
 }
 
 // ListConversations 读取未归档的会话，最新的在前，供「对话」列表与项目
@@ -291,7 +306,7 @@ func (s *Store) ListArchivedConversations() ([]Summary, error) {
 // 外部输入。
 func (s *Store) listConversations(where string) ([]Summary, error) {
 	rows, err := s.db.Query(context.Background(),
-		`SELECT id, workspace, project_id, title, updated_at, archived FROM conversations WHERE `+where+` ORDER BY updated_at DESC, id`)
+		`SELECT id, workspace, project_id, title, updated_at, archived, parent_id, agent_name FROM conversations WHERE `+where+` ORDER BY updated_at DESC, id`)
 	if err != nil {
 		return nil, fmt.Errorf("读取会话列表：%w", err)
 	}
@@ -304,6 +319,8 @@ func (s *Store) listConversations(where string) ([]Summary, error) {
 			Title:     asString(row[3]),
 			UpdatedAt: asInt64(row[4]),
 			Archived:  asInt64(row[5]) != 0,
+			ParentID:  asString(row[6]),
+			AgentName: asString(row[7]),
 		})
 	}
 	return out, nil
@@ -318,6 +335,19 @@ func (s *Store) UpdateWorkspace(id, root string) error {
 	if _, err := s.db.Execute(context.Background(),
 		`UPDATE conversations SET workspace = ? WHERE id = ?`, root, id); err != nil {
 		return fmt.Errorf("更新会话文件夹：%w", err)
+	}
+	return nil
+}
+
+// UpdatePermission 保存会话最后选择的审批模式下标。会话还没写入数据库时
+// 更新不到任何行，值会在第一次写入消息、创建会话行时带上。
+func (s *Store) UpdatePermission(id string, permission int) error {
+	if id == "" {
+		return nil
+	}
+	if _, err := s.db.Execute(context.Background(),
+		`UPDATE conversations SET permission = ? WHERE id = ?`, permission, id); err != nil {
+		return fmt.Errorf("更新会话审批模式：%w", err)
 	}
 	return nil
 }
@@ -496,16 +526,18 @@ func (s *Store) CreateConversation(conv *chat.Conversation) error {
 		archived = 1
 	}
 	if _, err := s.db.Execute(context.Background(),
-		`INSERT INTO conversations(id, title, workspace, project_id, archived, created_at, updated_at, summary, summary_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		conv.ID, conv.Title, conv.Workspace, conv.ProjectID, archived, conv.CreatedAt, conv.UpdatedAt, conv.Summary, conv.SummaryAt); err != nil {
+		`INSERT INTO conversations(id, title, workspace, project_id, archived, permission, created_at, updated_at, summary, summary_at, parent_id, agent_name, agent_type, agent_task)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		conv.ID, conv.Title, conv.Workspace, conv.ProjectID, archived, conv.Permission, conv.CreatedAt, conv.UpdatedAt,
+		conv.Summary, conv.SummaryAt, conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask); err != nil {
 		return fmt.Errorf("创建会话：%w", err)
 	}
 	return nil
 }
 
 // DuplicateConversation 把一条会话完整复制成新的会话：新 ID、新时间，
-// 沿用 workspace 与 project_id，复制全部消息；摘要按消息行号映射到副本。
-// 中途失败时删除副本，不留下半条会话。
+// 沿用 workspace、project_id 与审批模式，复制全部消息；摘要按消息行号
+// 映射到副本。中途失败时删除副本，不留下半条会话。
 func (s *Store) DuplicateConversation(id string) (string, error) {
 	src, err := s.ConversationByID(id)
 	if err != nil {
@@ -518,6 +550,7 @@ func (s *Store) DuplicateConversation(id string) (string, error) {
 	dup.Title = branchTitle(src.Title)
 	dup.Workspace = src.Workspace
 	dup.ProjectID = src.ProjectID
+	dup.Permission = src.Permission
 	if err := s.CreateConversation(dup); err != nil {
 		return "", err
 	}
@@ -554,10 +587,11 @@ func branchTitle(title string) string {
 	return title + "（分支）"
 }
 
-// LatestConversation 加载最后更新的未归档对话；数据库为空时返回 nil。
+// LatestConversation 加载最后更新的未归档主会话；数据库为空时返回 nil。
+// 子代理会话不算主会话，否则重启会把它当成用户正在看的对话恢复。
 func (s *Store) LatestConversation() (*chat.Conversation, error) {
 	rows, err := s.db.Query(context.Background(),
-		`SELECT id FROM conversations WHERE archived = 0 ORDER BY updated_at DESC, id LIMIT 1`)
+		`SELECT id FROM conversations WHERE archived = 0 AND parent_id = '' ORDER BY updated_at DESC, id LIMIT 1`)
 	if err != nil {
 		return nil, fmt.Errorf("读取对话：%w", err)
 	}
@@ -573,7 +607,7 @@ func (s *Store) LatestConversation() (*chat.Conversation, error) {
 func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 	ctx := context.Background()
 	rows, err := s.db.Query(ctx,
-		`SELECT id, title, workspace, project_id, archived, created_at, updated_at, summary, summary_at FROM conversations WHERE id = ?`, id)
+		`SELECT id, title, workspace, project_id, archived, created_at, updated_at, summary, summary_at, permission, parent_id, agent_name, agent_type, agent_task FROM conversations WHERE id = ?`, id)
 	if err != nil {
 		return nil, fmt.Errorf("读取对话：%w", err)
 	}
@@ -582,18 +616,23 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 	}
 	row := rows.Values[0]
 	conv := &chat.Conversation{
-		ID:        asString(row[0]),
-		Title:     asString(row[1]),
-		Workspace: asString(row[2]),
-		ProjectID: asString(row[3]),
-		Archived:  asInt64(row[4]) != 0,
-		CreatedAt: asInt64(row[5]),
-		UpdatedAt: asInt64(row[6]),
-		Summary:   asString(row[7]),
-		SummaryAt: asInt64(row[8]),
+		ID:         asString(row[0]),
+		Title:      asString(row[1]),
+		Workspace:  asString(row[2]),
+		ProjectID:  asString(row[3]),
+		Archived:   asInt64(row[4]) != 0,
+		Permission: int(asInt64(row[9])),
+		CreatedAt:  asInt64(row[5]),
+		UpdatedAt:  asInt64(row[6]),
+		Summary:    asString(row[7]),
+		SummaryAt:  asInt64(row[8]),
+		ParentID:   asString(row[10]),
+		AgentName:  asString(row[11]),
+		AgentType:  asString(row[12]),
+		AgentTask:  asString(row[13]),
 	}
 	messages, err := s.db.Query(ctx,
-		`SELECT id, role, text, thinking, status, error, parts, usage, created_at FROM messages WHERE conversation_id = ? ORDER BY id`,
+		`SELECT id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at FROM messages WHERE conversation_id = ? ORDER BY id`,
 		conv.ID)
 	if err != nil {
 		return nil, fmt.Errorf("读取消息：%w", err)
@@ -601,13 +640,16 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 	interrupted := false
 	for _, values := range messages.Values {
 		m := &chat.Message{
-			ID:        asInt64(values[0]),
-			Role:      chat.Role(asString(values[1])),
-			Text:      asString(values[2]),
-			Thinking:  asString(values[3]),
-			Status:    chat.Status(asString(values[4])),
-			Error:     asString(values[5]),
-			CreatedAt: asInt64(values[8]),
+			ID:          asInt64(values[0]),
+			Role:        chat.Role(asString(values[1])),
+			Text:        asString(values[2]),
+			Thinking:    asString(values[3]),
+			Status:      chat.Status(asString(values[4])),
+			Error:       asString(values[5]),
+			Source:      asString(values[8]),
+			AgentName:   asString(values[9]),
+			AgentConvID: asString(values[10]),
+			CreatedAt:   asInt64(values[11]),
 		}
 		if raw := asString(values[6]); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &m.Parts); err != nil {
@@ -648,7 +690,8 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 
 // messageArgs 按插入列的顺序返回一条消息的值。
 func messageArgs(convID string, m *chat.Message) []any {
-	return []any{convID, string(m.Role), m.Text, m.Thinking, string(m.Status), m.Error, partsJSON(m), usageJSON(m), m.CreatedAt}
+	return []any{convID, string(m.Role), m.Text, m.Thinking, string(m.Status), m.Error,
+		partsJSON(m), usageJSON(m), m.Source, m.AgentName, m.AgentConvID, m.CreatedAt}
 }
 
 // partsJSON 编码结构化分段，没有分段或编码失败时返回空串。

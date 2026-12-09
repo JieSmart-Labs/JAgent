@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"jagent/internal/app"
 	"jagent/internal/ui/kit"
 
 	"github.com/egoist/mygo/ui"
@@ -66,7 +67,7 @@ func TestVisualStates(t *testing.T) {
 	a5.Chat.Add(chatUser, "你好", chatDone)
 	reply := a5.Chat.Add(chatAssistant, "", chatStreaming)
 	reply.Thinking = "先确认用户想聊什么，再给出简短回答。"
-	reply.ThinkingOpen = true
+	reply.Parts = []ChatPart{{Kind: partThinking, Round: 0, Text: reply.Thinking}}
 	a5.Busy, a5.Stopping = true, true
 	t5 := ui.NewTester(func(c *ui.Context) { view(a5, c) }, WindowWidth, WindowHeight)
 	t5.Frame()
@@ -74,7 +75,7 @@ func TestVisualStates(t *testing.T) {
 }
 
 // TestVisualChat shows the Conversation: a user bubble with its actions,
-// the model's reply as Markdown, and the thinking fold above it.
+// the collapsed work container, and the model's reply as Markdown.
 func TestVisualChat(t *testing.T) {
 	a := NewApp()
 	a.Chat.Add(chatUser, "帮我用 Go 写一个带毛玻璃的侧栏，可以收起。", chatDone)
@@ -85,7 +86,11 @@ func TestVisualChat(t *testing.T) {
 		"## 对话页\n\n- 用户消息靠右，气泡下放复制与编辑图标\n- 助手回复用 Markdown 直接铺开\n\n```go\nui.List(c, &app.ChatList, len(app.Chat.Messages), app.chatRow)\n```",
 		chatDone)
 	latest.Thinking = "消息列表与输入卡要放进同一列，列表跟随末尾，折叠切换时保持位置。"
-	latest.ThinkingOpen = true
+	latest.Parts = []ChatPart{
+		{Kind: partThinking, Round: 0, Text: latest.Thinking},
+		{Kind: partText, Round: 0, Text: latest.Text},
+	}
+	latest.WorkOpen = false
 
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.SetDark(true)
@@ -97,6 +102,12 @@ func TestVisualChat(t *testing.T) {
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-chat-light.png")
 
+	a.Appearance = kit.AppearanceDark
+	tt.SetDark(true)
+	latest.WorkOpen = true
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-chat-work-open.png")
+
 	click(t, tt, "编辑")
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-chat-edit.png")
@@ -106,7 +117,11 @@ func TestVisualChat(t *testing.T) {
 	reply := narrow.Chat.Add(chatAssistant,
 		"气泡最大 560，助手内容与输入卡同宽，窄窗口时一起收缩。", chatDone)
 	reply.Thinking = "先量可用宽度，再决定气泡上限。"
-	reply.ThinkingOpen = true
+	reply.Parts = []ChatPart{
+		{Kind: partThinking, Round: 0, Text: reply.Thinking},
+		{Kind: partText, Round: 0, Text: reply.Text},
+	}
+	reply.WorkOpen = true
 	nt := ui.NewTester(func(c *ui.Context) { view(narrow, c) }, MinWindowWidth, MinWindowHeight)
 	nt.SetDark(true)
 	nt.Frame()
@@ -264,7 +279,7 @@ func TestVisualToolCards(t *testing.T) {
 	a.Chat.Add(chatUser, "读一下 README，再跑个命令", chatDone)
 	m := a.Chat.Add(chatAssistant, "", chatDone)
 	m.Thinking = "先读再跑。"
-	m.ThinkingOpen = true
+	m.WorkOpen = true
 	m.Parts = []ChatPart{
 		{Kind: partThinking, Round: 0, Text: "先读再跑。"},
 		{Kind: partText, Round: 0, Text: "我先看看 README。"},
@@ -273,17 +288,51 @@ func TestVisualToolCards(t *testing.T) {
 			Result: "# JAgent\n\nMyGo 原生 UI 桌面应用。", Status: toolDone, StreamIndex: 0, Expanded: true,
 		}},
 		{Kind: partTool, Round: 0, Tool: &ToolCall{
-			ID: "call_2", Name: "bash", Arguments: `{"command":"git status"}`,
-			Status: toolAwaiting, Approval: "执行命令", StreamIndex: 1,
+			ID: "call_2", Name: "write_file", Arguments: `{"path":"notes.md","content":"# 笔记\n\n- 第一行\n- 第二行\n"}`,
+			Result: "已写入 notes.md", Status: toolDone, StreamIndex: 1,
+			DiffOld: "# 笔记\n\n- 旧的一行\n", DiffNew: "# 笔记\n\n- 第一行\n- 第二行\n",
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "call_3", Name: "bash", Arguments: `{"command":"git status"}`,
+			Status: toolAwaiting, Approval: "执行命令", StreamIndex: 2,
 		}},
 	}
 	m.Aggregate()
-	a.PendingApprovals[toolApprovalKey(m.Key, 0, 1)] = make(chan ApprovalChoice, 1)
+	a.PendingApprovals[toolApprovalKey(m.Key, 0, 2)] = make(chan ApprovalChoice, 1)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-tool-cards.png")
 	tt.SetDark(false)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-tool-cards-light.png")
+}
+
+// TestVisualWorkDiff 展示文件工具的差异视图与收起态。
+func TestVisualWorkDiff(t *testing.T) {
+	a, tt := newTester(t)
+	tt.SetDark(true)
+	a.Chat.Add(chatUser, "把笔记改一下", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "call_1", Name: "edit_file", Arguments: `{"path":"notes.md","old_string":"旧的一行","new_string":"第一行"}`,
+			Result: "已编辑 notes.md，替换 1 处。", Status: toolDone, StreamIndex: 0, Expanded: true,
+			DiffOld: "# 笔记\n\n- 旧的一行\n- 第二行\n- 第三行\n", DiffNew: "# 笔记\n\n- 第一行\n- 第二行\n- 第三行\n",
+		}},
+	}
+	m.Aggregate()
+	m.WorkOpen = true
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-tool-diff.png")
+}
+
+// TestVisualWorking 展示发送后、首个片段到达前的工作文案轮播。
+func TestVisualWorking(t *testing.T) {
+	a, tt := newTester(t)
+	tt.SetDark(true)
+	a.Chat.Add(chatUser, "帮我看看这个项目", chatDone)
+	a.Chat.Add(chatAssistant, "", chatStreaming)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-working.png")
 }
 
 func TestVisualMCPSettings(t *testing.T) {
@@ -435,4 +484,48 @@ func TestVisualPanels(t *testing.T) {
 	tt.SetDark(true)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-terminal-error.png")
+}
+
+// TestVisualSubagentCard 展示 task 卡片在运行中、等待批准、已完成三态，以及
+// 汇报回到主会话后的样子。
+func TestVisualSubagentCard(t *testing.T) {
+	a, tt := newTester(t)
+	tt.SetDark(true)
+	a.Chat.Add(chatUser, "帮我调研一下 agent 循环", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.WorkOpen = true
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "call_1", Name: "task", Arguments: `{"description":"核对 agent 循环","prompt":"看看 runExchange","agent":"explore"}`,
+			Result: "子代理 explore 已启动。", Status: toolDone, StreamIndex: 0, ChildID: "child-1",
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "call_2", Name: "task", Arguments: `{"description":"改名并跑测试","prompt":"把 Y 里的函数改名","agent":"general"}`,
+			Result: "子代理 general 已启动。", Status: toolDone, StreamIndex: 1, ChildID: "child-2",
+		}},
+	}
+	m.Aggregate()
+
+	a.Subagents["child-1"] = &Subagent{
+		ConvID: "child-1", Name: "explore", Task: "核对 agent 循环",
+		Status: app.SubagentRunning, Step: "正在读取 agent.go",
+	}
+	a.Subagents["child-2"] = &Subagent{
+		ConvID: "child-2", Name: "general", Task: "改名并跑测试",
+		Status: app.SubagentWaiting, Step: "等待批准：bash",
+		Pending: &app.SubagentApproval{Round: 1, Index: 0, Tool: "bash", Risk: "执行命令", Detail: "运行命令"},
+	}
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-subagent-card-v2.png")
+
+	// 汇报回到主会话后的卡片。
+	report := a.Chat.AddSourced(chatUser, "【子代理 explore 汇报】核对 agent 循环\n\n结论：循环在 runExchange 里。", chatDone, "agent")
+	report.AgentName = "explore"
+	report.AgentConvID = "child-1"
+	if sub := a.Subagents["child-1"]; sub != nil {
+		sub.Status = app.SubagentDone
+		sub.Step = "已完成"
+	}
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-subagent-report-v2.png")
 }

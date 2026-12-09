@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 
+	"jagent/internal/logx"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -38,15 +40,6 @@ func (a *App) CanSend() bool {
 	return strings.TrimSpace(a.Doc.Text().PlainText()) != "" || len(a.Attachments) > 0
 }
 
-func (a *App) TagStyle(tag string, s *ui.Span) {
-	switch tag {
-	case "Skill":
-		s.Color = ui.Hex("#38bdf8")
-	case "file":
-		s.Color = ui.Hex("#2dd4bf")
-	}
-}
-
 // send 清空草稿和文件，在本地执行命令，或追加这一轮并启动可被停止按钮结束
 // 的回复。
 func (a *App) Send() bool {
@@ -65,6 +58,13 @@ func (a *App) Send() bool {
 		a.FocusComposer = true
 		a.RunCommand(name, arg)
 		return true
+	}
+	// 开头的 @子代理名 是一次手动委派：不进入主回合，直接交给子代理跑。
+	if def, task, ok := a.parseAgentMention(text); ok {
+		a.Attachments = nil
+		a.Section = 0
+		a.FocusComposer = true
+		return a.StartAgentFromComposer(def, task)
 	}
 	a.Attachments = nil
 	a.Section = 0
@@ -102,11 +102,32 @@ func (a *App) OnEditorKey(key ui.Key, mods ui.Modifiers) bool {
 	return false
 }
 
-// permissionName 返回选中的审批模式，超出列表时取第一个。
+// PermissionName 返回选中的审批模式，超出列表时取第一个。
 func (a *App) PermissionName() string {
 	i := a.Permission
 	if i < 0 || i >= len(PermissionList) {
 		return PermissionList[0].Label
 	}
 	return PermissionList[i].Label
+}
+
+// SetPermission 选择审批模式并记到当前会话。切换回会话或重启后恢复这个
+// 选择；会话还没写入数据库时，值在第一次发送创建会话行时一并写入。
+func (a *App) SetPermission(i int) {
+	if i < 0 || i >= len(PermissionList) {
+		return
+	}
+	a.Permission = i
+	if a.Chat == nil {
+		logx.Noticef("chat", "permission=%d", i)
+		return
+	}
+	a.Chat.Permission = i
+	logx.Noticef("chat", "permission=%d Conversation=%s", i, a.Chat.ID)
+	if a.ChatStore == nil {
+		return
+	}
+	if err := a.ChatStore.UpdatePermission(a.Chat.ID, i); err != nil {
+		a.setChatError(err)
+	}
 }

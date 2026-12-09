@@ -5,10 +5,11 @@ import (
 	"os"
 	"time"
 
-	"jagent/internal/ui/kit"
+	"jagent/internal/appearance"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -90,6 +91,15 @@ type App struct {
 	CopiedAt   time.Time
 	Clipboard  func(string)
 
+	// WorkLine 与 WorkLineAt 驱动发送后、首个片段到达前的工作文案轮播：
+	// WorkLine 是当前句子下标，WorkLineAt 是它开始显示的时间。
+	WorkLine   int
+	WorkLineAt time.Time
+
+	// Diffs 缓存工具调用的差异视图状态，按消息 Key、轮次与片段下标索引；
+	// 切换会话或删除消息时清空。
+	Diffs map[[3]int]*editor.DiffState
+
 	// planMode 会给发送按钮染上琥珀色，并显示计划模式徽标。
 	PlanMode bool
 
@@ -101,6 +111,27 @@ type App struct {
 	HomeDir       string
 	Skills        []Skill
 	Instructions  []InstructionFile
+	// Agents 是发现的子代理定义：内置的 explore 与 general，加上项目与
+	// 用户目录里的自定义定义。
+	Agents []Agent
+
+	// Subagents 是在跑的子代理，按子会话 ID 索引；只在视图线程读写。
+	// 界面据此显示名称、任务、步骤与等待中的审批。
+	Subagents map[string]*Subagent
+	// SubagentView 是正在查看的子代理会话 ID；非空时中间列显示子代理页
+	// 而不是主对话。SubagentList 是那一页的滚动状态，与主对话分开。
+	SubagentView string
+	SubagentList ui.ListState
+	// AgentConversations 是侧栏「子代理」分区列出的会话；AgentsExpanded
+	// 是它的展开状态。
+	AgentConversations []ConversationSummary
+	AgentsExpanded     bool
+	// SubagentProvider 与 SubagentModel 是设置里为子代理单独选定的模型；
+	// 两者都为空表示跟随当前模型。
+	SubagentProvider string
+	SubagentModel    string
+	// SubagentModelLabel 是设置页下拉框当前显示的那一项，跨帧保留。
+	SubagentModelLabel string
 
 	// 配置列出的 MCP 服务器，以及连接它们的管理器。
 	Mcp        *McpManager
@@ -132,6 +163,8 @@ type App struct {
 	Attachments  []Attachment
 	NextAttachID int
 
+	// Permission 是输入卡当前选中的审批模式；它随会话保存，切换会话时
+	// 从该会话恢复。
 	Permission int
 	Model      int
 	Level      int
@@ -273,8 +306,8 @@ func NewApp() *App {
 		EffortTarget:     1,
 		EffortPress:      1,
 		EffortBoost:      1,
-		Appearance:       kit.AppearanceDark,
-		LastAppearance:   kit.AppearanceDark,
+		Appearance:       appearance.Dark,
+		LastAppearance:   appearance.Dark,
 		ConfigProvider:   -1,
 		ConfigModel:      -1,
 		ConfigFetched:    -1,
@@ -285,6 +318,8 @@ func NewApp() *App {
 		Clipboard:        mygo.Clipboard.WriteText,
 		PendingApprovals: map[string]chan ApprovalChoice{},
 		ToolAlways:       map[string]bool{},
+		Subagents:        map[string]*Subagent{},
+		AgentsExpanded:   true,
 		McpEditor:        -1,
 		ExplorerExpanded: map[string]bool{},
 		ExplorerDirs:     map[string]ExplorerListing{},
@@ -307,26 +342,10 @@ func NewApp() *App {
 		a.HomeDir = home
 	}
 	a.LoadSkills()
+	a.LoadAgentDefs()
 	a.loadInstructions()
 	a.Mcp = NewMCPManager(a.WorkspaceRoot, a.mcpChanged)
 	return a
-}
-
-// themeFadeScene 返回淡化期间垫在底下的旧配色、新场景的不透明度和是否
-// 仍在淡化。
-func (a *App) ThemeFadeScene(current kit.SceneColors) (kit.SceneColors, float32, bool) {
-	if a.ThemeFadeAt.IsZero() {
-		return current, 0, false
-	}
-	p := float32(a.Now.Sub(a.ThemeFadeAt)) / float32(kit.MotionTheme)
-	if p >= 1 {
-		a.ThemeFadeAt = time.Time{}
-		return current, 0, false
-	}
-	if p < 0 {
-		p = 0
-	}
-	return kit.ScenePaletteFor(a.ThemeFadeFrom), kit.EaseOutCubic(p), true
 }
 
 // mcpChanged 在服务器状态或工具列表变化后请求重绘。

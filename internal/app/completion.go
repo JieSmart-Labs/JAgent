@@ -6,9 +6,6 @@ import (
 	"strings"
 	"unicode"
 
-	"jagent/internal/ui/kit"
-
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
@@ -22,6 +19,7 @@ const (
 	TriggerFile
 	TriggerModelArg
 	TriggerThinkingArg
+	TriggerAgentArg
 )
 
 // Completion 是触发词下方列表的状态，跨帧保留。
@@ -42,7 +40,6 @@ type CompletionItem struct {
 	Insert   string
 	Tag      string
 	Category string
-	Icon     *ui.SVG
 }
 
 const completionLimit = 50
@@ -120,6 +117,7 @@ func slashArgs(text []rune, caret int) (TriggerKind, string, int, bool) {
 	}{
 		{"/model", TriggerModelArg},
 		{"/thinking", TriggerThinkingArg},
+		{"/agent", TriggerAgentArg},
 	}
 	for _, cmd := range commands {
 		if line != cmd.name && !strings.HasPrefix(line, cmd.name+" ") {
@@ -165,7 +163,6 @@ func (a *App) CompletionItems() []CompletionItem {
 				Detail:   cmd.Description,
 				Insert:   cmd.Name,
 				Category: "命令",
-				Icon:     kit.IconTerminal,
 			})
 		}
 		return limitItems(items)
@@ -181,7 +178,6 @@ func (a *App) CompletionItems() []CompletionItem {
 				Insert:   "$" + sk.Name,
 				Tag:      "Skill",
 				Category: "技能",
-				Icon:     kit.IconSparkles,
 			})
 		}
 		return limitItems(items)
@@ -201,7 +197,20 @@ func (a *App) CompletionItems() []CompletionItem {
 				Detail:   detail,
 				Insert:   "/model " + m.Name,
 				Category: "模型",
-				Icon:     kit.IconBulb,
+			})
+		}
+		return limitItems(items)
+	case TriggerAgentArg:
+		items := make([]CompletionItem, 0, len(a.Agents))
+		for _, def := range a.Agents {
+			if q != "" && !matchText(def.Name, def.Description, q) {
+				continue
+			}
+			items = append(items, CompletionItem{
+				Title:    def.Name,
+				Detail:   def.Description,
+				Insert:   "/agent " + def.Name,
+				Category: "子代理",
 			})
 		}
 		return limitItems(items)
@@ -217,11 +226,16 @@ func (a *App) CompletionItems() []CompletionItem {
 				Detail:   ThinkingDetail(level),
 				Insert:   "/thinking " + level,
 				Category: "思考",
-				Icon:     ThinkingIcon(level),
 			})
 		}
 		return limitItems(items)
 	case TriggerFile:
+		// 只有在行首、且还没输入路径分隔符时，@ 同时提供子代理名；这样
+		// 用户既能 @explore 委派，也能照旧 @internal/app/x.go 引用文件。
+		if !strings.Contains(q, "/") {
+			agents := a.agentItems(q)
+			return limitItems(append(agents, a.fileItems(q)...))
+		}
 		return limitItems(a.fileItems(q))
 	}
 	return nil
@@ -234,6 +248,24 @@ func matchText(name, detail, q string) bool {
 func limitItems(items []CompletionItem) []CompletionItem {
 	if len(items) > completionLimit {
 		return items[:completionLimit]
+	}
+	return items
+}
+
+// agentItems 过滤子代理名，插在 @ 列表前面，让委派先被发现。
+func (a *App) agentItems(q string) []CompletionItem {
+	items := make([]CompletionItem, 0, len(a.Agents))
+	for _, def := range a.Agents {
+		if q != "" && !matchText(def.Name, def.Description, q) {
+			continue
+		}
+		items = append(items, CompletionItem{
+			Title:    def.Name,
+			Detail:   def.Description,
+			Insert:   "@" + def.Name,
+			Tag:      "Agent",
+			Category: "子代理",
+		})
 	}
 	return items
 }
@@ -277,7 +309,6 @@ func (a *App) fileItems(q string) []CompletionItem {
 			Insert:   "@" + m.path,
 			Tag:      "file",
 			Category: "文件",
-			Icon:     kit.IconFile,
 		})
 	}
 	return items
@@ -359,17 +390,5 @@ func ThinkingDetail(level string) string {
 		return "深入思考，适合复杂任务"
 	default:
 		return "最高的推理强度"
-	}
-}
-
-// ThinkingIcon 为每档强度返回图标，与参考设计一致。
-func ThinkingIcon(level string) *ui.SVG {
-	switch level {
-	case "简单", "低":
-		return kit.IconFeather
-	case "深度", "高", "极高":
-		return kit.IconBrain
-	default:
-		return kit.IconBulb
 	}
 }

@@ -16,8 +16,8 @@ import (
 // agent 循环在工具轮之后继续询问模型，但受以下上限约束，避免持续调用
 // 工具的模型无限运行。
 const (
-	maxToolRounds = 25
-	maxToolCalls  = 60
+	maxToolRounds = 100
+	maxToolCalls  = 160
 )
 
 // ApprovalChoice 是用户对工具卡的答复。
@@ -431,6 +431,10 @@ func (a *App) setToolResult(epoch, msgKey, round int, call *ToolCall, res ToolRe
 		t.Result = res.Text
 		if t.Result == "" {
 			t.Result = "（完成）"
+		}
+		t.DiffOld, t.DiffNew = res.DiffOld, res.DiffNew
+		if res.ChildID != "" {
+			t.ChildID = res.ChildID
 		}
 	})
 }

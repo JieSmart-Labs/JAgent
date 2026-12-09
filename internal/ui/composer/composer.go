@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// composerView 构建磨砂输入卡片，以及各弹出层所锚定的按钮，全部在一帧内完成。
+// View 构建磨砂输入卡片，以及各弹出层所锚定的按钮，全部在一帧内完成。
 func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.Element) {
 	t := c.Theme()
 	// 磨砂卡片会模糊背景，卡片自身的阴影会渗进边缘附近的材质；阴影过强会
@@ -121,7 +121,7 @@ func composerEditor(a *app.App, c *ui.Context) {
 			Font:        ui.Font{Size: kit.TextBody, LineHeight: 1.5},
 			NoScrollbar: true,
 			OnKey:       a.OnEditorKey,
-			TagStyle:    a.TagStyle,
+			TagStyle:    tagStyle,
 		}).Bind(&a.Composer).FillWidth().Height(h)
 		if !a.AutoFocused {
 			in.AutoFocus()
@@ -362,6 +362,8 @@ func completionSection(kind app.TriggerKind) string {
 		return "模型"
 	case app.TriggerThinkingArg:
 		return "推理强度"
+	case app.TriggerAgentArg:
+		return "子代理"
 	default:
 		return "建议"
 	}
@@ -378,7 +380,8 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) {
 	row.Children(func() {
 		commandRow := a.Completion.Kind == app.TriggerCommand ||
 			a.Completion.Kind == app.TriggerModelArg ||
-			a.Completion.Kind == app.TriggerThinkingArg
+			a.Completion.Kind == app.TriggerThinkingArg ||
+			a.Completion.Kind == app.TriggerAgentArg
 		if commandRow {
 			ui.Text(c, item.Title).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
 				Width(130).SingleLine().Ellipsis("…")
@@ -389,9 +392,7 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) {
 			return
 		}
 		ui.Box(c).Size(16, 16).Shrink(0).Center().Children(func() {
-			if item.Icon != nil {
-				kit.AppIcon(c, item.Icon, 14, t.TextMuted, row.Hovered())
-			}
+			kit.AppIcon(c, kit.IconFile, 14, t.TextMuted, row.Hovered())
 		})
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
 			ui.Text(c, item.Title).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine().Ellipsis("…")
@@ -676,7 +677,7 @@ func PermissionMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 						}
 					})
 					if row.Clicked() {
-						a.Permission = i
+						a.SetPermission(i)
 						a.PermissionOpen = false
 						a.Composer.Focus(c)
 					}
@@ -686,7 +687,7 @@ func PermissionMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 	})
 }
 
-// modelMenu 先列出模型，再在分隔线下列出强度滑杆和它的档位。
+// ModelMenu 先列出模型，再在分隔线下列出强度滑杆和它的档位。
 func ModelMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	if a.ModelOpen {
@@ -773,7 +774,7 @@ func levelLabels(a *app.App, c *ui.Context, levels []string) {
 	})
 }
 
-// plusMenu 提供添加文件、插入技能或文件引用，以及 MCP 服务器入口。
+// PlusMenu 提供添加文件、插入技能或文件引用，以及 MCP 服务器入口。
 func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	ui.PopoverBase(c, anchor, &a.PlusOpen, func(p ui.Element) {
@@ -1040,4 +1041,18 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 }
 func circleRect(x, y, r float32) ui.Rect {
 	return ui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r}
+}
+
+// tagStyle 给技能与文件标记上色，让输入卡里的引用与正文区分开。
+func tagStyle(tag string, s *ui.Span) {
+	switch tag {
+	case "Skill":
+		s.Color = ui.Hex("#38bdf8")
+	case "Agent":
+		// 子代理由品牌玫瑰色标示（固定深浅两档，与 tagStyle 无主题参数
+		// 的签名一致），与技能、文件的冷色区分开。
+		s.Color = ui.Hex("#a63d66")
+	case "file":
+		s.Color = ui.Hex("#2dd4bf")
+	}
 }

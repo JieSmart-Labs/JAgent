@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,84 @@ func toolTestApp(t *testing.T) (*App, string) {
 	t.Helper()
 	root := t.TempDir()
 	return &App{WorkspaceRoot: root}, root
+}
+
+// TestSkillToolCall 验证目录名 skill 能被执行分派命中；大小写不一致时
+// 会得到“这个工具还没有实现”。
+func TestSkillToolCall(t *testing.T) {
+	a, tt := newTester(t)
+	if len(a.Skills) == 0 {
+		t.Skip("测试工作区没有技能")
+	}
+	useTestProvider(a)
+	a.Permission = permissionFull
+	args, err := json.Marshal(map[string]string{"name": a.Skills[0].Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rounds := 0
+	a.Stream = func(ctx context.Context, req StreamRequest, emit func(StreamEvent)) error {
+		rounds++
+		if rounds == 1 {
+			emitToolCall(emit, 0, "call_1", "skill", string(args))
+			return nil
+		}
+		emit(StreamEvent{Kind: streamText, Text: "技能已加载。"})
+		return nil
+	}
+
+	tt.Type("加载技能")
+	click(t, tt, "发送")
+	tt.Frame()
+
+	reply := a.Chat.Messages[1]
+	tool := reply.ToolPart(0, 0)
+	if tool == nil {
+		t.Fatalf("tool part missing: %+v", reply.Parts)
+	}
+	if tool.IsError || tool.Status != toolDone {
+		t.Fatalf("tool %+v", tool)
+	}
+	if strings.Contains(tool.Result, "还没有实现") || strings.TrimSpace(tool.Result) == "" {
+		t.Fatalf("tool result %q", tool.Result)
+	}
+}
+
+// TestEditFileDiff 验证编辑成功后带回写入前后的文本，且只用于界面展示。
+func TestEditFileDiff(t *testing.T) {
+	a, root := toolTestApp(t)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("一\n二\n三\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := a.EditFileTool(&ToolCall{Arguments: `{"path":"a.txt","old_string":"二","new_string":"两"}`})
+	if res.IsError {
+		t.Fatal(res.Text)
+	}
+	if res.DiffOld != "一\n二\n三\n" || res.DiffNew != "一\n两\n三\n" {
+		t.Fatalf("diff %q -> %q", res.DiffOld, res.DiffNew)
+	}
+}
+
+// TestWriteFileDiff 验证覆盖已有文件时带回旧内容，新建文件时旧内容为空。
+func TestWriteFileDiff(t *testing.T) {
+	a, root := toolTestApp(t)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("旧"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := a.WriteFileTool(&ToolCall{Arguments: `{"path":"a.txt","content":"新"}`})
+	if res.IsError {
+		t.Fatal(res.Text)
+	}
+	if res.DiffOld != "旧" || res.DiffNew != "新" {
+		t.Fatalf("overwrite diff %q -> %q", res.DiffOld, res.DiffNew)
+	}
+	res = a.WriteFileTool(&ToolCall{Arguments: `{"path":"b.txt","content":"全新"}`})
+	if res.IsError {
+		t.Fatal(res.Text)
+	}
+	if res.DiffOld != "" || res.DiffNew != "全新" {
+		t.Fatalf("create diff %q -> %q", res.DiffOld, res.DiffNew)
+	}
 }
 
 func TestReadFileTool(t *testing.T) {

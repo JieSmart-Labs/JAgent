@@ -1,6 +1,6 @@
 // Package chat 定义对话的领域模型：会话、消息、内容片段、工具调用与用量。
 //
-// 这些类型不依赖 UI。根目录的视图、internal/store 的持久化与 internal/llm
+// 这些类型不依赖 UI。internal/ui 的视图、internal/store 的持久化与 internal/llm
 // 的请求编码共用同一套结构；字段可跨包读写，内部计数由方法维护。
 package chat
 
@@ -66,6 +66,13 @@ type ToolCall struct {
 	IsError     bool            `json:"is_error,omitempty"`
 	Status      ToolStatus      `json:"status,omitempty"`
 	Annotations map[string]bool `json:"annotations,omitempty"`
+	// DiffOld 与 DiffNew 是文件类工具执行前后的文本，只供界面展示差异；
+	// 任何协议的历史编码都不读取它们。超过工具侧上限时为空。
+	DiffOld string `json:"diff_old,omitempty"`
+	DiffNew string `json:"diff_new,omitempty"`
+	// ChildID 是 task 工具启动的子代理会话标识，供卡片跳转与重启后找回；
+	// 其他工具为空。
+	ChildID string `json:"child_id,omitempty"`
 	// Approval 是卡片等待回答时显示的风险标签。
 	Approval    string `json:"-"`
 	Expanded    bool   `json:"-"`
@@ -99,6 +106,15 @@ type Message struct {
 	CreatedAt    int64
 	Usage        UsageInfo
 	ThinkingOpen bool
+	// WorkOpen 是「工作过程」容器的展开状态，属于视图状态，不落库。
+	WorkOpen bool
+	// Source 标记消息的来源。空值是用户自己写的；"agent" 表示这条是子代理
+	// 的汇报，角色仍是 user（让它进入请求历史），界面据此画成汇报卡。
+	Source string
+	// AgentName 是汇报消息对应的子代理名，供界面显示。
+	AgentName string
+	// AgentConvID 是汇报消息对应的子代理会话，供界面跳转。
+	AgentConvID string
 }
 
 // Conversation 是一条会话，启动时恢复并保存在 SQLite。Workspace 是会话
@@ -110,16 +126,29 @@ type Conversation struct {
 	Workspace string
 	ProjectID string
 	Archived  bool
-	CreatedAt int64
-	UpdatedAt int64
-	Messages  []*Message
+	// Permission 是这条会话最后选择的审批模式下标；切换回会话或重启后
+	// 恢复，因此每个会话各自保留自己的选择。
+	Permission int
+	CreatedAt  int64
+	UpdatedAt  int64
+	Messages   []*Message
 	// Summary 是 /compact 为 SummaryAt 之前的内容保留的摘要；后续请求用
 	// 它代替那些消息。
 	Summary   string
 	SummaryAt int64
+	// ParentID、AgentName、AgentType 与 AgentTask 只在子代理会话上有值：
+	// ParentID 指向发起它的会话，其余三个描述这个子代理。主会话这四个字段
+	// 都为空。
+	ParentID  string
+	AgentName string
+	AgentType string
+	AgentTask string
 
 	NextKey int
 }
+
+// IsSubagent 报告这条会话是否由 task 工具或手动点名启动的子代理。
+func (c *Conversation) IsSubagent() bool { return c != nil && c.ParentID != "" }
 
 // NewConversation 开始一条空会话，并给它一个不会撞车的 ID。
 func NewConversation() *Conversation {
@@ -132,11 +161,18 @@ func NewConversation() *Conversation {
 
 // Add 追加一条消息并给它列表键。
 func (c *Conversation) Add(role Role, text string, status Status) *Message {
+	return c.AddSourced(role, text, status, "")
+}
+
+// AddSourced 追加一条带来源标记的消息。Source 非空时（目前只有子代理汇报）
+// 界面会画成对应的卡片，而它仍然按 role 进入请求历史。
+func (c *Conversation) AddSourced(role Role, text string, status Status, source string) *Message {
 	m := &Message{
 		Key:       c.NextKey,
 		Role:      role,
 		Text:      text,
 		Status:    status,
+		Source:    source,
 		CreatedAt: time.Now().UnixMilli(),
 	}
 	c.NextKey++
@@ -199,6 +235,8 @@ func (m *Message) ToolPart(round, index int) *ToolCall {
 }
 
 // EnsureParts 为早先存储、没有 Parts 的消息重建结构化视图：先思考，再正文。
+// 两个字段都空时不给助手消息补空正文片段：流式占位符必须保持 Parts 为空，
+// 视图才能显示「开始工作」状态，收尾也能把空回复判为失败。
 func (m *Message) EnsureParts() {
 	if len(m.Parts) > 0 {
 		return
@@ -206,9 +244,31 @@ func (m *Message) EnsureParts() {
 	if strings.TrimSpace(m.Thinking) != "" {
 		m.Parts = append(m.Parts, Part{Kind: PartThinking, Text: m.Thinking})
 	}
-	if m.Text != "" || m.Role == RoleAssistant {
+	if strings.TrimSpace(m.Text) != "" {
 		m.Parts = append(m.Parts, Part{Kind: PartText, Text: m.Text})
 	}
+}
+
+// HasVisibleContent 报告消息是否有可展示的内容：正文、思考，或至少一个
+// 工具调用。流式占位消息在第一个片段到达前为空。
+func (m *Message) HasVisibleContent() bool {
+	if strings.TrimSpace(m.Text) != "" || strings.TrimSpace(m.Thinking) != "" {
+		return true
+	}
+	for i := range m.Parts {
+		part := &m.Parts[i]
+		switch part.Kind {
+		case PartText, PartThinking:
+			if strings.TrimSpace(part.Text) != "" {
+				return true
+			}
+		case PartTool:
+			if part.Tool != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Aggregate 从片段刷新 Text 与 Thinking。

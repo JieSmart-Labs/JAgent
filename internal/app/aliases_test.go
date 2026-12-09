@@ -29,6 +29,9 @@ type (
 	CompletionItem      = app.CompletionItem
 	Skill               = app.Skill
 	InstructionFile     = app.InstructionFile
+	Agent               = app.Agent
+	Subagent            = app.Subagent
+	SubagentStatus      = app.SubagentStatus
 	StreamEvent         = app.StreamEvent
 	StreamEventKind     = app.StreamEventKind
 	StreamRequest       = app.StreamRequest
@@ -233,3 +236,13 @@ var (
 	modelList            = app.ModelList
 	webHTTPClient        = app.WebHTTPClient
 )
+
+// 子代理相关：运行器与定义的访问集中在 app 包，测试经这些薄封装调用，
+// 免得把内部细节挂到生产 API 上。
+func defaultAgentOf(a *App) Agent { return a.DefaultAgent() }
+
+func agentByNameOf(a *App, name string) (Agent, bool) { return a.AgentByName(name) }
+
+func subagentSpecsOf(a *App, def Agent, planMode bool) []ToolSpec {
+	return a.SubagentSpecs(def, planMode)
+}

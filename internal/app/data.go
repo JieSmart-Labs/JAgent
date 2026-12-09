@@ -43,6 +43,15 @@ var PermissionList = []permissionInfo{
 	{Label: "完全访问权限", Detail: "可不受限制地访问互联网和您电脑上的任何文件"},
 }
 
+// clampPermission 把存储的审批模式下标限制在列表范围内，越界的旧值
+// 回落到「请求批准」。
+func clampPermission(i int) int {
+	if i < 0 || i >= len(PermissionList) {
+		return PermissionAsk
+	}
+	return i
+}
+
 // commandInfo 是斜杠后提供的内置命令。
 type commandInfo struct {
 	Name        string
@@ -58,6 +67,7 @@ var commandList = []commandInfo{
 	{Name: "/tools", Description: "查看可用工具"},
 	{Name: "/mcp", Description: "查看 MCP 服务器与工具"},
 	{Name: "/skills", Description: "查看技能与 AGENTS.md"},
+	{Name: "/agent", Description: "把任务交给子代理，如 /agent explore 查一下"},
 	{Name: "/reload", Description: "重新扫描技能、AGENTS.md 与 MCP"},
 	{Name: "/help", Description: "查看帮助"},
 }

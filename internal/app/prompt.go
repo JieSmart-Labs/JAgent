@@ -11,6 +11,7 @@ func (a *App) SystemPrompt(permission int, planMode bool, named []string) string
 		Instructions: a.Instructions,
 		Skills:       a.Skills,
 		NamedSkills:  a.resolveSkills(named),
+		Agents:       a.agentMeta(),
 		DisplayPath:  a.ToolDisplayPath,
 	})
 }

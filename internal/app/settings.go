@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"jagent/internal/appearance"
 	"jagent/internal/config"
 	"jagent/internal/logx"
-	"jagent/internal/ui/kit"
 
 	"github.com/egoist/mygo"
 )
@@ -42,6 +42,8 @@ func ReadSettings(path string) AppSettings {
 		s.Model = saved.Model
 	}
 	s.Workspace = strings.TrimSpace(saved.Workspace)
+	s.SubagentProvider = strings.TrimSpace(saved.SubagentProvider)
+	s.SubagentModel = strings.TrimSpace(saved.SubagentModel)
 	return s
 }
 
@@ -60,7 +62,7 @@ func WriteSettings(path string, s AppSettings) {
 
 // themeSource 返回原生窗口边框采用的外观。
 func (a *App) ThemeSource() mygo.ThemeSource {
-	if a.Appearance == kit.AppearanceLight {
+	if a.Appearance == appearance.Light {
 		return mygo.ThemeLight
 	}
 	return mygo.ThemeDark
@@ -72,9 +74,9 @@ func (a *App) LoadSettings() {
 	a.SettingsFile = settingsFile()
 	s := ReadSettings(a.SettingsFile)
 	if s.Theme == "light" {
-		a.Appearance = kit.AppearanceLight
+		a.Appearance = appearance.Light
 	} else {
-		a.Appearance = kit.AppearanceDark
+		a.Appearance = appearance.Dark
 	}
 	a.Model = s.Model
 	// 保存的索引可能超出后来配置的提供商数量；把它限制在列表范围内。
@@ -85,6 +87,7 @@ func (a *App) LoadSettings() {
 	}
 	a.Level = len(a.CurrentLevels()) / 2
 	a.LevelValue = float64(a.Level)
+	a.SubagentProvider, a.SubagentModel = a.ResolveSubagentModel(s.SubagentProvider, s.SubagentModel)
 	mygo.Theme.SetSource(a.ThemeSource())
 	if workspace := strings.TrimSpace(s.Workspace); workspace != "" {
 		if !a.SetWorkspace(workspace, false) {
@@ -97,21 +100,35 @@ func (a *App) LoadSettings() {
 }
 
 // saveSettings 在窗口存在后写出外观、模型和工作区；测试构建的视图没有窗口，
-// 状态只留在内存中。
+// 状态只留在内存中。子代理模型属于功能配置，用 savePreferences 单独落盘。
 func (a *App) SaveSettings() {
 	if a.Win == nil || a.SettingsFile == "" {
 		return
 	}
+	a.savePreferences()
+}
+
+// savePreferences 写出全部偏好，不要求窗口存在。它读回已有文件再覆盖，避免
+// 在没有窗口的路径里把外观等字段清空。
+func (a *App) savePreferences() {
+	if a.SettingsFile == "" {
+		return
+	}
 	theme := "dark"
-	if a.Appearance == kit.AppearanceLight {
+	if a.Appearance == appearance.Light {
 		theme = "light"
 	}
 	workspace := a.WorkspaceRoot
 	if workspace == a.LaunchRoot {
-		// 启动目录是默认值；只记住用户显式选择的目录。
 		workspace = ""
 	}
-	WriteSettings(a.SettingsFile, AppSettings{Theme: theme, Model: a.Model, Workspace: workspace})
+	WriteSettings(a.SettingsFile, AppSettings{
+		Theme:            theme,
+		Model:            a.Model,
+		Workspace:        workspace,
+		SubagentProvider: a.SubagentProvider,
+		SubagentModel:    a.SubagentModel,
+	})
 }
 
 // applyAppearance 让窗口采用所选外观。
@@ -121,11 +138,42 @@ func (a *App) ApplyAppearance() {
 	}
 	mygo.Theme.SetSource(a.ThemeSource())
 	theme := "dark"
-	if a.Appearance == kit.AppearanceLight {
+	if a.Appearance == appearance.Light {
 		theme = "light"
 	}
 	logx.Infof("settings", "appearance=%s", theme)
 	a.SaveSettings()
+}
+
+// ResolveSubagentModel 把保存的子代理模型与当前配置核对一遍：模型已经不
+// 存在时返回空，表示跟随当前模型。它不改动应用状态，便于测试与启动复用。
+func (a *App) ResolveSubagentModel(providerID, modelID string) (string, string) {
+	modelID = strings.TrimSpace(modelID)
+	if modelID == "" {
+		return "", ""
+	}
+	if _, m, ok := a.modelByIDs(strings.TrimSpace(providerID), modelID); ok {
+		return strings.TrimSpace(providerID), m.ID
+	}
+	logx.Warnf("settings", "subagent model %q/%q no longer configured, falling back to current", providerID, modelID)
+	return "", ""
+}
+
+// SetSubagentModel 选择子代理使用的模型；providerID 与 modelID 都为空表示
+// 跟随当前模型。保存的是稳定 ID，配置变动不会指错模型。
+func (a *App) SetSubagentModel(providerID, modelID string) {
+	a.SubagentProvider = strings.TrimSpace(providerID)
+	a.SubagentModel = strings.TrimSpace(modelID)
+	if a.SubagentModel == "" {
+		a.SubagentProvider = ""
+	}
+	a.SubagentModelLabel = ""
+	if a.SubagentModel != "" {
+		logx.Infof("settings", "subagent model=%s/%s", a.SubagentProvider, a.SubagentModel)
+	} else {
+		logx.Infof("settings", "subagent model follows current")
+	}
+	a.savePreferences()
 }
 
 // SetModel 选择第 i 个模型，把推理强度重置为中间档，并记住这一选择。
@@ -183,6 +231,7 @@ func (a *App) SetWorkspace(root string, reconnect bool) bool {
 	a.WorkspaceRoot = root
 	a.Files = LoadWorkspaceFiles(root)
 	a.LoadSkills()
+	a.LoadAgentDefs()
 	a.loadInstructions()
 	// 当前会话属于当前文件夹：让会话、终端和文件树保持在同一目录上。
 	if a.Chat != nil {

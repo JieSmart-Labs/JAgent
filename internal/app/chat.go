@@ -8,11 +8,8 @@ import (
 
 	"jagent/internal/chat"
 	"jagent/internal/logx"
-	"jagent/internal/ui/kit"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
@@ -54,26 +51,6 @@ const (
 // newConversation 开始一条空会话。
 func NewConversation() *Conversation { return chat.NewConversation() }
 
-// EnsureMarkdownTheme 在每次外观切换时构建一次 Markdown 样式。不能每帧
-// 新建主题：视图会比较主题来决定何时重新排版代码块。
-func (a *App) EnsureMarkdownTheme(t *ui.Theme) {
-	if a.MdReady && a.MdDark == t.Dark {
-		return
-	}
-	theme := markdown.DefaultTheme(t)
-	theme.FontSize = kit.TextBody
-	a.Md.Theme = theme
-
-	// 工具卡的代码采用卡片的密度，并且换行：命令或输出沿页面纵向阅读，
-	// 而不是在卡片内横向滚动。
-	tool := markdown.DefaultTheme(t)
-	tool.FontSize = kit.TextSmall
-	a.MdTool.Theme = tool
-	a.MdTool.WrapCode = true
-
-	a.MdReady, a.MdDark = true, t.Dark
-}
-
 // startExchange 追加用户消息与助手占位消息、写入存储，并运行本轮：
 // 流式回复、执行工具、再次流式回复，直到模型完成。
 func (a *App) startExchange(text string, namedSkills []string) {
@@ -86,6 +63,8 @@ func (a *App) startExchange(text string, namedSkills []string) {
 	a.cancelStream()
 	a.Busy, a.Stopping = true, false
 	a.StreamMsg = nil
+	// 每次发送都从第一句工作文案开始轮播。
+	a.WorkLine, a.WorkLineAt = 0, time.Time{}
 
 	if a.EditingKey != 0 {
 		a.TruncateForEdit(a.EditingKey)
@@ -94,6 +73,7 @@ func (a *App) startExchange(text string, namedSkills []string) {
 	for _, m := range a.Chat.Messages {
 		if m.Role == ChatAssistant {
 			m.ThinkingOpen = false
+			m.WorkOpen = false
 		}
 	}
 
@@ -141,7 +121,7 @@ func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
 	a.StreamMsg = nil
 	switch {
 	case err == nil:
-		if strings.TrimSpace(m.Text) == "" && strings.TrimSpace(m.Thinking) == "" && len(m.Parts) == 0 {
+		if !m.HasVisibleContent() {
 			m.Status = ChatFailed
 			m.Error = "模型没有返回内容"
 		} else {
@@ -237,6 +217,9 @@ func (a *App) onMainSync(fn func()) {
 	mygo.RunOnMain(fn)
 }
 
+// chatCloneMessage 深拷贝一条消息，供后台请求读取，避免与视图竞争。
+func chatCloneMessage(m *ChatMessage) ChatMessage { return chat.CloneMessage(m) }
+
 // requestHistory 是下一次请求携带的历史；过滤规则在 internal/chat。
 func (a *App) RequestHistory(last *ChatMessage) []ChatMessage {
 	if a.Chat != nil && strings.TrimSpace(a.Chat.Summary) != "" && a.Chat.SummaryAt > 0 {
@@ -303,6 +286,7 @@ func (a *App) TruncateForEdit(key int) {
 		}
 	}
 	a.Chat.Messages = a.Chat.Messages[:index]
+	a.Diffs = nil
 	a.ChatEpoch++
 }
 
@@ -378,6 +362,9 @@ func (a *App) loadChat() {
 	}
 	if conv != nil {
 		a.Chat = conv
+		a.Permission = clampPermission(conv.Permission)
+		conv.Permission = a.Permission
+		a.Diffs = nil
 		// 会话所在的文件夹就是当前项目：工具、技能、MCP 根目录、文件树与
 		// 终端都从它出发工作。
 		if conv.Workspace != "" {
@@ -403,6 +390,7 @@ func (a *App) loadChat() {
 
 // closeChat 取消流并关闭数据库。仍在进行的回复会以停止状态保存。
 func (a *App) closeChat() {
+	a.stopAllSubagents()
 	a.settleStreamForReset()
 	a.ChatEpoch++
 	if a.ChatStore != nil {

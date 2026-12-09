@@ -23,15 +23,17 @@ internal/
     settings/   设置对话框：外观、模型、MCP、归档
     sidebar/    侧栏、会话树、项目树、项目页、重命名/删除对话框
     skills/     技能页
+    subagent/   子代理会话页（只读过程）
     explorer/   右侧文件树
     terminal/   终端面板（底部与右栏共用）
     rail/       右侧导轨与视图选择
     root/       根布局、玻璃洞、拖动带、顶栏、弹层组合、Run()
+  agents/     子代理定义发现（内置 explore/general + 项目与用户目录）
   chat/ config/ store/ llm/ mcp/ skills/ tools/ tool/ prompt/ logx/
   sse/ textutil/ execenv/ version/
 ```
 
-依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit}`，`rail` 可单向 import `explorer`/`terminal`；`app → 逻辑包`，`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
+依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`rail` 可单向 import `explorer`/`terminal`，`subagent` 可 import `chat`；`app → 逻辑包`，`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
 
 **视图签名**：视图是普通函数 `func View(a *app.App, c *ui.Context)`（Go 无法跨包定义方法）。跨域动作走 `app.App` 的导出方法，通用控件放 `kit`，`root` 是唯一组合全部功能包的地方。
 
@@ -41,7 +43,7 @@ internal/
 - 完整检查：`test -z "$(gofmt -l .)" && go tool mygo vet . && CGO_ENABLED=0 go test ./...`
 - `go tool mygo vet .` 内部执行 `go vet ./...` 并对所有包做原生 UI 生命周期检查；不要传 `./...` 作为参数（CLI 只接受一个目录）。
 - 打包：`go tool mygo build`
-- 视觉截图：`CGO_ENABLED=0 go test -tags visual -run TestVisual ./internal/app//internal/app/`（默认 `go test ./...` 不跑截图）
+- 视觉截图：`CGO_ENABLED=0 go test -tags visual -run TestVisual ./internal/app/`（默认 `go test ./...` 不跑截图）
 - 真实冒烟（消耗额度）：`go test -tags live -run TestLiveExchange -v ./internal/app/`、`TestLiveToolCall`、`TestTerminalRunsInWorkspace`。
 
 ## 代码约定

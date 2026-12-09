@@ -48,6 +48,7 @@ func RequestHistory(conv *Conversation, last *Message) []Message {
 func CloneMessage(m *Message) Message {
 	c := *m
 	c.ThinkingOpen = false
+	c.WorkOpen = false
 	c.Parts = make([]Part, len(m.Parts))
 	for i, part := range m.Parts {
 		c.Parts[i] = part

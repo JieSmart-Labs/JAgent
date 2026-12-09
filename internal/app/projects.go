@@ -22,6 +22,7 @@ type ProjectGroup struct {
 func (a *App) LoadProjects() {
 	a.ProjectsDirty = false
 	a.ChatConversations = nil
+	a.AgentConversations = nil
 	if a.ChatStore == nil {
 		a.Projects = nil
 		return
@@ -45,6 +46,12 @@ func (a *App) LoadProjects() {
 		groups = append(groups, ProjectGroup{ID: project.ID, Name: project.Name, Root: project.Root})
 	}
 	for _, conv := range list {
+		// 子代理会话单独成组，不混进「对话」或项目树，否则用户会在自己的
+		// 会话里看到一堆工具人。
+		if conv.ParentID != "" {
+			a.AgentConversations = append(a.AgentConversations, conv)
+			continue
+		}
 		if i, ok := index[conv.ProjectID]; ok && conv.ProjectID != "" {
 			groups[i].Conversations = append(groups[i].Conversations, conv)
 			continue
@@ -52,7 +59,7 @@ func (a *App) LoadProjects() {
 		a.ChatConversations = append(a.ChatConversations, conv)
 	}
 	a.Projects = groups
-	logx.Infof("project", "loaded conversations=%d projects=%d loose=%d", len(list), len(groups), len(a.ChatConversations))
+	logx.Infof("project", "loaded conversations=%d projects=%d loose=%d agents=%d", len(list), len(groups), len(a.ChatConversations), len(a.AgentConversations))
 }
 
 // projectOpen 报告一个分组是否展开其会话；当前项目默认展开。
@@ -89,11 +96,14 @@ func (a *App) OpenConversation(id string) {
 	a.Busy, a.Stopping = false, false
 	a.StreamMsg = nil
 	a.Chat = conv
+	a.Diffs = nil
 	a.ChatList = ui.ListState{}
 	a.Doc.SetText(richtext.NewText(""))
 	a.Completion = Completion{}
 	a.Attachments = nil
 	a.PlanMode = false
+	a.Permission = clampPermission(conv.Permission)
+	conv.Permission = a.Permission
 	a.EditingKey, a.CopiedKey = 0, 0
 
 	root := conv.Workspace

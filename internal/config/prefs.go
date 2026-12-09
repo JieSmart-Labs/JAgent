@@ -11,6 +11,11 @@ type Preferences struct {
 	Theme     string `json:"theme"`
 	Model     int    `json:"model"`
 	Workspace string `json:"workspace,omitempty"`
+	// SubagentProvider 与 SubagentModel 是子代理使用的模型，按稳定 ID 保存
+	// 而不是索引：增删提供商时索引会错位，ID 不会。两者都为空表示子代理
+	// 跟随当前模型。
+	SubagentProvider string `json:"subagent_provider,omitempty"`
+	SubagentModel    string `json:"subagent_model,omitempty"`
 }
 
 // PreferencesFile 返回偏好文件的位置。

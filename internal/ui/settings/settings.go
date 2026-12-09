@@ -319,6 +319,8 @@ func providerList(a *app.App, c *ui.Context) {
 			MarginTop(8).SingleLine().Ellipsis("…").Tooltip(a.ConfigError)
 	}
 
+	subagentModelRow(a, c)
+
 	ui.Scroll(c).FillWidth().Grow(1).MarginTop(14).Children(func() {
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			if len(a.Providers) == 0 {
@@ -340,6 +342,62 @@ func providerList(a *app.App, c *ui.Context) {
 			}
 			ui.Text(c, "配置以明文 JSON 保存在 ~/.jagent/config.json。").
 				FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(4)
+		})
+	})
+}
+
+// subagentModelRow 让用户为子代理单独挑一个模型。默认跟随当前模型；挑了
+// 之后按 provider/model 的稳定 ID 保存，配置变动不会指错模型。
+func subagentModelRow(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	models := a.Models()
+	labels := make([]string, 0, len(models)+1)
+	labels = append(labels, "跟随当前模型")
+	keys := make([]string, 0, len(models)+1)
+	keys = append(keys, "")
+	for _, p := range a.Providers {
+		for _, m := range p.Models {
+			labels = append(labels, app.DisplayProviderName(p)+" · "+app.DisplayModelName(m))
+			keys = append(keys, p.ID+"/"+m.ID)
+		}
+	}
+	current := ""
+	if a.SubagentModel != "" {
+		current = a.SubagentProvider + "/" + a.SubagentModel
+	}
+	index := 0
+	for i, key := range keys {
+		if key == current && current != "" {
+			index = i
+		}
+	}
+	ui.Row(c).FillWidth().Gap(10).MarginTop(14).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Gap(1).Children(func() {
+			ui.Text(c, "子代理模型").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text)
+			ui.Text(c, "子代理默认跟随当前模型；也可以在子代理定义里用 model 指定。").
+				FontSize(kit.TextMeta).TextColor(t.TextMuted)
+		})
+		ui.Box(c).Width(240).Children(func() {
+			// Select 把选中项存在 App 字段里，跨帧保留；变化时再按标签还原
+			// 稳定 ID 落盘。
+			if a.SubagentModelLabel == "" {
+				a.SubagentModelLabel = labels[index]
+			}
+			sel := ui.Select(c, &a.SubagentModelLabel, labels).FillWidth().Height(32).Label("子代理模型")
+			if !sel.Changed() {
+				return
+			}
+			for i, l := range labels {
+				if l != a.SubagentModelLabel || i >= len(keys) {
+					continue
+				}
+				if keys[i] == "" {
+					a.SetSubagentModel("", "")
+				} else if pid, mid, cut := strings.Cut(keys[i], "/"); cut {
+					a.SetSubagentModel(pid, mid)
+				}
+				return
+			}
 		})
 	})
 }

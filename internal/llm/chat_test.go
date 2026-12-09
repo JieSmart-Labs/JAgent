@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -627,7 +628,8 @@ func TestHistoryEncoders(t *testing.T) {
 		{Role: chat.RoleAssistant, Status: chat.StatusDone, Parts: []chat.Part{
 			{Kind: chat.PartThinking, Round: 0, Text: "先读", Signature: "sig"},
 			{Kind: chat.PartText, Round: 0, Text: "我读一下。"},
-			{Kind: chat.PartTool, Round: 0, Tool: &chat.ToolCall{ID: "call_1", Name: "read_file", Arguments: `{"path":"README.md"}`, Result: "内容", Status: chat.ToolDone}},
+			{Kind: chat.PartTool, Round: 0, Tool: &chat.ToolCall{ID: "call_1", Name: "read_file", Arguments: `{"path":"README.md"}`, Result: "内容", Status: chat.ToolDone,
+				DiffOld: "DIFF-OLD-SENTINEL", DiffNew: "DIFF-NEW-SENTINEL"}},
 			{Kind: chat.PartText, Round: 1, Text: "读完了。"},
 		}},
 	}
@@ -688,5 +690,17 @@ func TestHistoryEncoders(t *testing.T) {
 	results, ok := anthropic[2]["content"].([]map[string]any)
 	if !ok || len(results) != 1 || results[0]["tool_use_id"] != "call_1" {
 		t.Fatalf("tool results %+v", anthropic[2])
+	}
+
+	// 差异文本只供界面显示，任何协议都不能把它带进请求。
+	for name, payload := range map[string]any{
+		"openai-chat": chat,
+		"openai-resp": responses,
+		"anthropic":   anthropic,
+	} {
+		flat := fmt.Sprintf("%v", payload)
+		if strings.Contains(flat, "DIFF-OLD-SENTINEL") || strings.Contains(flat, "DIFF-NEW-SENTINEL") {
+			t.Fatalf("%s leaked the diff: %s", name, flat)
+		}
 	}
 }

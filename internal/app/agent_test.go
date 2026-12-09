@@ -57,7 +57,17 @@ func TestAgentToolLoop(t *testing.T) {
 	if !strings.Contains(tool.Result, "文件内容") {
 		t.Fatalf("tool result %q", tool.Result)
 	}
-	if !tt.HasText("读取") || !tt.HasText("hello.txt") {
+	if !tt.HasText("已查阅 1 项") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	click(t, tt, "已查阅 1 项")
+	tt.Frame()
+	if !tt.HasText("读取 hello.txt") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	click(t, tt, "读取 hello.txt")
+	tt.Frame()
+	if !tt.HasText("hello.txt") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	// The second request carries the assistant call and its result.
@@ -215,7 +225,7 @@ func TestToolApprovalCard(t *testing.T) {
 	a.PendingApprovals[toolApprovalKey(m.Key, 0, 0)] = ch
 	tt.Frame()
 
-	for _, want := range []string{"运行命令", "等待批准", "允许一次", "总是允许", "拒绝", "参数"} {
+	for _, want := range []string{"列出文件", "等待批准", "允许一次", "总是允许", "拒绝", "$ ls"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
 		}
@@ -235,6 +245,55 @@ func TestToolApprovalCard(t *testing.T) {
 	}
 }
 
+// TestToolDiffView 验证文件工具展开后显示差异视图，并缓存到 App。
+func TestToolDiffView(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat.Add(chatUser, "改一下", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "call_1", Name: "write_file", Arguments: `{"path":"a.txt"}`,
+		Result: "已写入 a.txt", Status: toolDone,
+		DiffOld: "一\n二\n", DiffNew: "一\n两\n",
+	}}}
+	m.Aggregate()
+	tt.Frame()
+
+	click(t, tt, "已修改 1 个文件")
+	tt.Frame()
+	click(t, tt, "写入 a.txt")
+	tt.Frame()
+	if !tt.HasText("差异") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	if len(a.Diffs) == 0 {
+		t.Fatal("diff view state was not cached")
+	}
+}
+
+// TestToolHeadlineUsesDescription 验证 bash 的 description 作为界面标题，
+// 没有时才回退到命令解析。
+func TestToolHeadlineUsesDescription(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat.Add(chatUser, "搜索", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "call_1", Name: "bash",
+		Arguments: `{"command":"grep -rn \"工具调用轮数\" .","description":"搜索提示文案出处"}`,
+		Result:    "ok", Status: toolDone,
+	}}}
+	m.Aggregate()
+	tt.Frame()
+
+	click(t, tt, "已执行 1 个命令")
+	tt.Frame()
+	if !tt.HasText("搜索提示文案出处") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	if tt.HasText("grep -rn") {
+		t.Fatalf("command text should stay collapsed: %q", tt.Texts())
+	}
+}
+
 func TestToolCardResult(t *testing.T) {
 	a, tt := newTester(t)
 	a.Chat.Add(chatUser, "看看", chatDone)
@@ -248,7 +307,12 @@ func TestToolCardResult(t *testing.T) {
 	}
 	m.Aggregate()
 	tt.Frame()
-	for _, want := range []string{"读取", "README.md", "参数", "结果", "文件内容"} {
+	if !tt.HasText("已查阅 1 项") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	click(t, tt, "已查阅 1 项")
+	tt.Frame()
+	for _, want := range []string{"读取 README.md", "参数", "结果", "文件内容"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
 		}

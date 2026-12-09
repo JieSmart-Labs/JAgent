@@ -24,6 +24,9 @@ const (
 	grepFileMax    = 2 << 20
 	walkMatchLimit = 200
 	listDirLimit   = 500
+	// diffTextMax 是写入前后文本各自允许生成差异的上限；更大的文件只
+	// 返回结果文本，避免把整份文件带进消息存储。
+	diffTextMax = 128 << 10
 )
 
 // toolSkipDirs 是默认不应搜索的目录：生成产物、依赖与版本控制。
@@ -155,10 +158,19 @@ func WriteFile(root string, call *chat.ToolCall) tool.Result {
 	if info, err := os.Stat(abs); err == nil && info.IsDir() {
 		return tool.Result{Text: fmt.Sprintf("%s 是目录。", DisplayPath(root, abs)), IsError: true}
 	}
+	// 写入前读旧内容，供界面展示差异；读不到（新建或权限不足）不影响写入。
+	var old []byte
+	if data, err := os.ReadFile(abs); err == nil {
+		old = data
+	}
 	if err := WriteFileAtomic(abs, []byte(args.Content)); err != nil {
 		return tool.Result{Text: fmt.Sprintf("写入 %s：%v", DisplayPath(root, abs), err), IsError: true}
 	}
-	return tool.Result{Text: fmt.Sprintf("已写入 %s（%d 字节）。", DisplayPath(root, abs), len(args.Content))}
+	res := tool.Result{Text: fmt.Sprintf("已写入 %s（%d 字节）。", DisplayPath(root, abs), len(args.Content))}
+	if len(old) <= diffTextMax && len(args.Content) <= diffTextMax {
+		res.DiffOld, res.DiffNew = string(old), args.Content
+	}
+	return res
 }
 
 // EditFile 替换一段精确文本；除非设置 replace_all，否则要求匹配唯一。
@@ -195,7 +207,11 @@ func EditFile(root string, call *chat.ToolCall) tool.Result {
 	if err := WriteFileAtomic(abs, []byte(updated)); err != nil {
 		return tool.Result{Text: fmt.Sprintf("写入 %s：%v", DisplayPath(root, abs), err), IsError: true}
 	}
-	return tool.Result{Text: fmt.Sprintf("已编辑 %s，替换 %d 处。", DisplayPath(root, abs), count)}
+	res := tool.Result{Text: fmt.Sprintf("已编辑 %s，替换 %d 处。", DisplayPath(root, abs), count)}
+	if len(text) <= diffTextMax && len(updated) <= diffTextMax {
+		res.DiffOld, res.DiffNew = text, updated
+	}
+	return res
 }
 
 // ListDir 列出一个目录。

@@ -44,6 +44,38 @@ func fakeStream(history *[]ChatMessage, parts ...any) StreamFunc {
 	}
 }
 
+// TestChatEmptyStateShowsWorking 验证流式占位消息在第一帧就显示工作状态：
+// 空助手消息不能再被 EnsureParts 补出空正文片段。
+func TestChatEmptyStateShowsWorking(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat = NewConversation()
+	a.Chat.Add(chatUser, "你好", chatDone)
+	a.Chat.Add(chatAssistant, "", chatStreaming)
+
+	tt.Frame()
+	if !tt.HasText("先搓搓手，准备开工") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+}
+
+// TestChatWorkingCarousel 验证工作文案按时间上下轮播，而不是停在第一句。
+func TestChatWorkingCarousel(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat = NewConversation()
+	a.Chat.Add(chatUser, "你好", chatDone)
+	a.Chat.Add(chatAssistant, "", chatStreaming)
+
+	tt.Frame()
+	if !tt.HasText("先搓搓手，准备开工") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	tt.Advance(2500 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("正在看看项目里有什么") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+}
+
 func TestChatSendStreams(t *testing.T) {
 	a, tt := newTester(t)
 	useTestProvider(a)
@@ -121,7 +153,9 @@ func TestChatHistoryIncludesTurns(t *testing.T) {
 	}
 }
 
-func TestChatThinkingCollapses(t *testing.T) {
+// TestChatWorkContainer 验证思考与工具默认收进折叠容器：收起时只显示
+// 状态行，点击后展开详细内容；新回合会折叠旧回合。
+func TestChatWorkContainer(t *testing.T) {
 	a, tt := newTester(t)
 	useTestProvider(a)
 	a.Stream = fakeStream(nil, streamThinking, "第一轮思考", streamText, "第一轮回复")
@@ -130,35 +164,34 @@ func TestChatThinkingCollapses(t *testing.T) {
 	click(t, tt, "发送")
 	tt.Frame()
 	first := a.Chat.Messages[1]
-	if !first.ThinkingOpen {
-		t.Fatal("first thinking is shut")
+	if first.WorkOpen {
+		t.Fatal("work container is open by default")
 	}
-
-	a.Stream = fakeStream(nil, streamThinking, "第二轮思考", streamText, "第二轮回复")
-	tt.Type("第二问")
-	click(t, tt, "发送")
+	if !tt.HasText("已完成") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	if tt.HasText("第一轮思考") {
+		t.Fatal("thinking shows while the work container is shut")
+	}
+	click(t, tt, "已完成")
 	tt.Frame()
-	if len(a.Chat.Messages) < 4 {
-		t.Fatalf("messages %d after second send", len(a.Chat.Messages))
+	if !first.WorkOpen {
+		t.Fatal("clicking the status row did not open the work container")
 	}
-	second := a.Chat.Messages[3]
-	if first.ThinkingOpen {
-		t.Fatal("older thinking stayed open")
-	}
-	if !second.ThinkingOpen {
-		t.Fatal("latest thinking is shut")
-	}
-	tt.Frame()
-	if !tt.HasText("思考过程") {
+	if !tt.HasText("第一轮思考") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 
-	click(t, tt, "思考过程")
-	if !first.ThinkingOpen {
-		t.Fatal("clicking the fold did not open it")
+	a.Stream = fakeStream(nil, streamThinking, "第二轮思考", streamText, "第二轮回复")
+	click(t, tt, "消息输入")
+	tt.Type("第二问")
+	click(t, tt, "发送")
+	tt.Frame()
+	if first.WorkOpen {
+		t.Fatal("older work container stayed open")
 	}
-	if m := a.Chat.Messages[3]; !m.ThinkingOpen {
-		t.Fatal("clicking the first fold changed the latest")
+	if m := a.Chat.Messages[3]; m.WorkOpen {
+		t.Fatal("latest work container is open")
 	}
 }
 

@@ -5,6 +5,7 @@ package kit
 const (
 	RadiusDialog  float32 = 20
 	RadiusCard    float32 = 16
+	RadiusBubble  float32 = 14
 	RadiusControl float32 = 10
 	RadiusChip    float32 = 7
 )

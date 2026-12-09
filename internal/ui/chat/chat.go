@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,10 +20,14 @@ import (
 func ChatRow(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(768).Children(func() {
-			switch m.Role {
-			case app.ChatUser:
+			switch {
+			case m.Role == app.ChatUser && m.Source == "agent":
+				agentReport(a, c, m)
+			case m.Role == app.ChatUser && m.Source == "agent-intervention":
+				localMessage(a, c, m)
+			case m.Role == app.ChatUser:
 				userMessage(a, c, m)
-			case app.ChatLocal:
+			case m.Role == app.ChatLocal:
 				localMessage(a, c, m)
 			default:
 				assistantMessage(a, c, m)
@@ -34,17 +39,19 @@ func ChatRow(a *app.App, c *ui.Context, m *app.ChatMessage) {
 // userMessage 是右侧的气泡，下方带有复制与编辑操作。
 func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	t := c.Theme()
-	tint := float32(0.22)
-	if !t.Dark {
-		tint = 0.20
+	background := ui.Hex("#f2e3ea")
+	border := t.Accent.Alpha(0.12)
+	if t.Dark {
+		background = ui.Hex("#452c38")
+		border = t.Accent.Alpha(0.16)
 	}
 	ui.Row(c).FillWidth().Children(func() {
 		ui.Spacer(c)
 		ui.Column(c).MaxWidth(560).Children(func() {
 			ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
-				Padding(9, 14).Radius(18).
-				Background(t.Surface.Mix(t.Accent, tint).Alpha(0.88)).
-				Border(1, t.Accent.Alpha(0.18)).
+				Padding(9, 14).Radius(kit.RadiusBubble).
+				Background(background.Alpha(0.94)).
+				Border(1, border).
 				Selectable()
 			ui.Row(c).FillWidth().Justify(ui.End).Gap(2).MarginTop(2).Children(func() {
 				copyAction(a, c, m)
@@ -132,16 +139,15 @@ func chatIconAction(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.
 	return kit.PressFeedback(b)
 }
 
-// assistantMessage 是模型的回合：上方是思考过程，然后按顺序渲染各部分，
-// 不画气泡，让页面直接展示回复本身。
+// assistantMessage 是模型的回合：思考、工具与技能收在一个默认折叠的工作
+// 过程容器里，最终回复直接铺在容器下方，不画气泡。
 func assistantMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
-	t := c.Theme()
 	m.EnsureParts()
+	final := finalTextIndex(m)
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		if strings.TrimSpace(m.Thinking) != "" {
-			thinkingBlock(a, c, m)
+		if workVisible(m, final) {
+			workContainer(a, c, m, final)
 		}
-		// 最后一个文本部分仍在流式输出，更早的轮次都已定型。
 		lastText := -1
 		for i := range m.Parts {
 			if m.Parts[i].Kind == app.PartText {
@@ -150,35 +156,494 @@ func assistantMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 		}
 		for i := range m.Parts {
 			part := &m.Parts[i]
-			switch part.Kind {
-			case app.PartThinking, app.PartRaw:
+			if part.Kind != app.PartText || i != final || part.Text == "" {
 				continue
-			case app.PartText:
-				if part.Text == "" {
-					continue
-				}
-				if m.Status == app.ChatStreaming && i == lastText {
-					markdown.Stream(c, part.Text, &a.Md)
-				} else {
-					markdown.View(c, part.Text, &a.Md)
-				}
-			case app.PartTool:
-				if part.Tool != nil {
-					toolCard(a, c, m, part)
-				}
+			}
+			if m.Status == app.ChatStreaming && i == lastText {
+				markdown.Stream(c, part.Text, &a.Md)
+			} else {
+				markdown.View(c, part.Text, &a.Md)
 			}
 		}
 		switch {
 		case m.Status == app.ChatFailed:
 			errorLine(a, c, m.Error)
-		case m.Status == app.ChatStreaming && m.Text == "" && len(m.Parts) == 0:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Size(14, 14).Label("正在生成回复")
-				ui.Text(c, "正在生成回复").FontSize(kit.TextSmall).TextColor(t.TextMuted)
-			})
-		case m.Status == app.ChatStopped && m.Text == "" && len(m.Parts) == 0:
-			ui.Text(c, "已停止").FontSize(kit.TextSmall).TextColor(t.TextMuted)
+		case m.Status == app.ChatStreaming && !m.HasVisibleContent():
+			workingStatus(a, c)
+		case m.Status == app.ChatStopped && !m.HasVisibleContent():
+			ui.Text(c, "已停止").FontSize(kit.TextSmall).TextColor(c.Theme().TextMuted)
 		}
+	})
+}
+
+// finalTextIndex 返回属于最终回复的文本片段：它必须是最后一个非空文本，
+// 且位于最后一次工具调用之后。更早的文本是工作过程的一部分。
+func finalTextIndex(m *app.ChatMessage) int {
+	lastText, lastTool := -1, -1
+	for i := range m.Parts {
+		switch m.Parts[i].Kind {
+		case app.PartText:
+			if strings.TrimSpace(m.Parts[i].Text) != "" {
+				lastText = i
+			}
+		case app.PartTool:
+			if m.Parts[i].Tool != nil {
+				lastTool = i
+			}
+		}
+	}
+	if lastText > lastTool {
+		return lastText
+	}
+	return -1
+}
+
+// workVisible 报告工作过程容器是否有内容可展示：思考、工具，或不属于
+// 最终回复的文本。
+func workVisible(m *app.ChatMessage, final int) bool {
+	for i := range m.Parts {
+		part := &m.Parts[i]
+		switch part.Kind {
+		case app.PartThinking:
+			if strings.TrimSpace(part.Text) != "" {
+				return true
+			}
+		case app.PartTool:
+			if part.Tool != nil {
+				return true
+			}
+		case app.PartText:
+			if i != final && strings.TrimSpace(part.Text) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// workContainer 绘制本条回复的工作过程：收起时只有一行最新状态，展开后
+// 按产生顺序列出思考、工具与中间文本。等待批准的工具会强制展开。
+func workContainer(a *app.App, c *ui.Context, m *app.ChatMessage, final int) {
+	t := c.Theme()
+	awaiting := hasAwaitingTool(m)
+	expanded := m.WorkOpen || awaiting
+	card := ui.Column(c).FillWidth().Gap(4).Padding(6, 10).Radius(kit.RadiusCard).
+		Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.22))
+	card.Children(func() {
+		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		head.Children(func() {
+			icon, tint := workStatusIcon(m, t)
+			kit.AppIcon(c, icon, 13, tint, head.Hovered())
+			label, live := workStatusLabel(m)
+			ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.TextMuted).
+				Grow(1).SingleLine().Ellipsis("…")
+			if live && m.Status == app.ChatStreaming {
+				ui.Spinner(c).Size(11, 11).Label("进行中")
+			}
+			chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
+			if !expanded {
+				chevron.Rotate(-90)
+			}
+		})
+		if head.Clicked() && !awaiting {
+			m.WorkOpen = !m.WorkOpen
+			a.ChatList.HoldPlace()
+		}
+		if !expanded {
+			return
+		}
+		for i := range m.Parts {
+			part := &m.Parts[i]
+			switch part.Kind {
+			case app.PartThinking:
+				if !part.Redacted && strings.TrimSpace(part.Text) != "" {
+					thinkingText(c, part.Text)
+				}
+			case app.PartText:
+				if i == final || strings.TrimSpace(part.Text) == "" {
+					continue
+				}
+				markdown.View(c, part.Text, &a.Md)
+			case app.PartTool:
+				if part.Tool != nil {
+					toolRow(a, c, m, i, part)
+				}
+			}
+		}
+	})
+}
+
+// subagentCard 是 task 工具在对话里的卡片：子代理的名字、任务标题、实时
+// 步骤与状态；运行中可查看过程或停止，等待批准时直接给出三个按钮。
+func subagentCard(a *app.App, c *ui.Context, call *app.ToolCall) {
+	t := c.Theme()
+	sub := a.SubagentByID(call.ChildID)
+	// 重启后状态表为空，卡片回落到持久化的结果，不编造进度。
+	name := agentNameOf(call)
+	title := app.ArgString(call.Arguments, "description")
+	if title == "" {
+		title = "子任务"
+	}
+	pending := sub != nil && sub.Pending != nil
+	running := sub != nil && sub.Active()
+
+	card := ui.Column(c).FillWidth().Gap(5).Padding(7, 10).Radius(kit.RadiusCard)
+	if pending {
+		card.Background(ui.Hex("#f59e0b").Alpha(0.10)).Border(1, ui.Hex("#f59e0b").Alpha(0.35))
+	} else {
+		card.Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.30))
+	}
+	card.Children(func() {
+		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center)
+		head.Children(func() {
+			kit.AppIcon(c, kit.IconSparkles, 13, subagentTint(sub, call, t), head.Hovered())
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Grow(1).Clip().Children(func() {
+				ui.Text(c, name).FontSize(kit.TextMeta).FontWeight(600).TextColor(t.Accent).SingleLine()
+				ui.Text(c, title).FontSize(kit.TextSmall).TextColor(t.Text).SingleLine().Ellipsis("…").Grow(1)
+			})
+			subagentStateView(c, sub, call)
+		})
+		// 实时步骤；没有运行状态时显示持久化结果的第一行。
+		if sub != nil && sub.Step != "" && sub.Active() {
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c).Size(10, 10).Label("子代理运行中")
+				ui.Text(c, sub.Step).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1)
+			})
+		} else if summary := resultSummary(call); summary != "" {
+			ui.Text(c, summary).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		}
+
+		row := ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center)
+		row.Children(func() {
+			if call.ChildID != "" {
+				label := "查看过程"
+				if running {
+					label = "查看过程"
+				}
+				if view := toolChoiceButton(c, label, false, false); view.Clicked() {
+					a.OpenSubagent(call.ChildID)
+				}
+			}
+			if running {
+				if stop := toolChoiceButton(c, "停止", false, true); stop.Clicked() {
+					a.StopSubagent(call.ChildID)
+				}
+			}
+			ui.Spacer(c)
+		})
+
+		if pending {
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				kit.AppIcon(c, kit.IconHand, 12, ui.Hex("#b45309"), false)
+				ui.Text(c, "子代理需要批准："+sub.Pending.Detail).
+					FontSize(kit.TextMeta).TextColor(ui.Hex("#b45309")).Grow(1).SingleLine().Ellipsis("…")
+			})
+			subagentApprovalRow(a, c, sub)
+		}
+	})
+}
+
+// agentNameOf 读卡片上显示的子代理名：优先运行状态，其次工具结果里的说明。
+func agentNameOf(call *app.ToolCall) string {
+	if name := app.ArgString(call.Arguments, "agent"); name != "" {
+		return name
+	}
+	return "general"
+}
+
+// subagentTint 给卡片图标上色。
+func subagentTint(sub *app.Subagent, call *app.ToolCall, t *ui.Theme) ui.Color {
+	if sub != nil {
+		switch sub.Status {
+		case app.SubagentFailed:
+			return ui.Hex("#dc4b41")
+		case app.SubagentDone:
+			return ui.Hex("#2f9e68")
+		case app.SubagentWaiting:
+			return ui.Hex("#b45309")
+		}
+	}
+	if call.IsError {
+		return ui.Hex("#dc4b41")
+	}
+	return t.TextMuted
+}
+
+// subagentStateView 画卡片右侧的状态。
+func subagentStateView(c *ui.Context, sub *app.Subagent, call *app.ToolCall) {
+	t := c.Theme()
+	if sub == nil {
+		if call.Status == app.ToolError {
+			kit.AppIcon(c, kit.IconCircleAlert, 12, ui.Hex("#dc4b41"), false)
+			return
+		}
+		kit.AppIcon(c, kit.IconCheck, 11, ui.Hex("#2f9e68"), false)
+		return
+	}
+	switch sub.Status {
+	case app.SubagentStarting, app.SubagentRunning:
+		ui.Spinner(c).Size(12, 12).Label("子代理运行中")
+	case app.SubagentWaiting:
+		ui.Text(c, "等待批准").FontSize(kit.TextMeta).TextColor(ui.Hex("#b45309")).SingleLine()
+	case app.SubagentDone:
+		kit.AppIcon(c, kit.IconCheck, 11, ui.Hex("#2f9e68"), false)
+	case app.SubagentFailed:
+		kit.AppIcon(c, kit.IconCircleAlert, 12, ui.Hex("#dc4b41"), false)
+	case app.SubagentStopped:
+		ui.Text(c, "已停止").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+	}
+}
+
+// subagentApprovalRow 是子代理待批准时的三个答复，走与主会话相同的入口。
+func subagentApprovalRow(a *app.App, c *ui.Context, sub *app.Subagent) {
+	if sub == nil || sub.Pending == nil {
+		return
+	}
+	p := sub.Pending
+	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		if allow := toolChoiceButton(c, "允许一次", true, false); allow.Clicked() {
+			a.ResolveSubagentApproval(sub.ConvID, p.Round, p.Index, app.ApprovalAllow)
+		}
+		if always := toolChoiceButton(c, "总是允许", false, false); always.Clicked() {
+			a.ResolveSubagentApproval(sub.ConvID, p.Round, p.Index, app.ApprovalAlways)
+		}
+		if deny := toolChoiceButton(c, "拒绝", false, true); deny.Clicked() {
+			a.ResolveSubagentApproval(sub.ConvID, p.Round, p.Index, app.ApprovalDeny)
+		}
+		ui.Spacer(c)
+	})
+}
+
+// resultSummary 取工具结果的第一行，作为卡片收起时的说明。
+func resultSummary(call *app.ToolCall) string {
+	text := strings.TrimSpace(call.Result)
+	if text == "" || call.Name != "task" {
+		return ""
+	}
+	if i := strings.IndexByte(text, '\n'); i > 0 {
+		text = text[:i]
+	}
+	return textutil.TruncateRunes(text, 90)
+}
+
+// agentReport 是子代理结论回到主会话后的卡片。它不是用户的气泡：用淡色
+// 卡片、前缀子代理名，并可直接跳进它的会话。
+func agentReport(a *app.App, c *ui.Context, m *app.ChatMessage) {
+	t := c.Theme()
+	body := stripReportHeader(m.Text)
+	ui.Row(c).FillWidth().Justify(ui.Start).Children(func() {
+		ui.Column(c).MaxWidth(720).FillWidth().Gap(6).Padding(9, 12).Radius(kit.RadiusCard).
+			Border(1, t.Accent.Alpha(0.22)).Background(t.Accent.Alpha(0.06)).Children(func() {
+			head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center)
+			head.Children(func() {
+				kit.AppIcon(c, kit.IconSparkles, 13, t.Accent, head.Hovered())
+				ui.Text(c, "子代理 · "+m.AgentName).FontSize(kit.TextMeta).FontWeight(600).
+					TextColor(t.Accent).SingleLine()
+				ui.Spacer(c)
+				if m.AgentConvID != "" {
+					if open := toolChoiceButton(c, "查看过程", false, false); open.Clicked() {
+						a.OpenSubagent(m.AgentConvID)
+					}
+				}
+			})
+			markdown.View(c, strings.TrimSpace(body), &a.Md)
+		})
+	})
+}
+
+// stripReportHeader 剥掉 deliverReport 写在正文开头的「【子代理 x 汇报】」
+// 行，卡片自己会画出这层信息。
+func stripReportHeader(text string) string {
+	if !strings.HasPrefix(text, "【子代理 ") {
+		return text
+	}
+	if i := strings.Index(text, "\n\n"); i >= 0 {
+		return text[i+2:]
+	}
+	return text
+}
+
+// thinkingText 在工作过程里以低调的小字展示推理，左侧用线条标识。
+func thinkingText(c *ui.Context, text string) {
+	t := c.Theme()
+	ui.Box(c).FillWidth().Padding(0, 0, 0, 10).
+		BorderWidth(0, 0, 0, 2).BorderColor(t.Border.Alpha(0.7)).
+		MarginTop(2).Children(func() {
+		ui.Column(c).FillWidth().Gap(3).Padding(0, 0, 0, 8).Children(func() {
+			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+				kit.AppIcon(c, kit.IconBrain, 11, t.TextMuted, false)
+				ui.Text(c, "思考").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+			})
+			ui.Text(c, text).FontSize(kit.TextSmall).LineHeight(1.5).
+				TextColor(t.TextMuted).Selectable()
+		})
+	})
+}
+
+// workStatusLabel 返回收起态的一行状态：流式中显示最新动作，结束后显示
+// 已查阅、已执行等统计摘要。
+func workStatusLabel(m *app.ChatMessage) (string, bool) {
+	if m.Status != app.ChatStreaming {
+		return workSummary(m), false
+	}
+	for i := len(m.Parts) - 1; i >= 0; i-- {
+		part := &m.Parts[i]
+		switch part.Kind {
+		case app.PartThinking:
+			if strings.TrimSpace(part.Text) != "" {
+				return "正在思考", true
+			}
+		case app.PartTool:
+			if part.Tool == nil {
+				continue
+			}
+			switch part.Tool.Status {
+			case app.ToolAwaiting:
+				return "等待批准：" + toolHeadline(part.Tool), true
+			case app.ToolPending, app.ToolRunning:
+				return "正在" + toolHeadline(part.Tool), true
+			default:
+				return "正在继续", true
+			}
+		}
+	}
+	return "正在继续", true
+}
+
+// workStatusIcon 选择状态行左侧的图标与颜色。
+func workStatusIcon(m *app.ChatMessage, t *ui.Theme) (*ui.SVG, ui.Color) {
+	switch {
+	case hasAwaitingTool(m):
+		return kit.IconHand, ui.Hex("#b45309")
+	case m.Status == app.ChatStreaming && thinkingLive(m):
+		return kit.IconBrain, t.TextMuted
+	case m.Status == app.ChatStreaming:
+		return kit.IconLoader, t.TextMuted
+	default:
+		return kit.IconListCheck, t.TextMuted
+	}
+}
+
+// hasAwaitingTool 报告是否有工具正在等待用户批准。
+func hasAwaitingTool(m *app.ChatMessage) bool {
+	for i := range m.Parts {
+		part := &m.Parts[i]
+		if part.Kind == app.PartTool && part.Tool != nil && part.Tool.Status == app.ToolAwaiting {
+			return true
+		}
+	}
+	return false
+}
+
+// workSummary 返回完成后的统计摘要，例如「已查阅 1 项，已执行 4 个命令」。
+func workSummary(m *app.ChatMessage) string {
+	var read, exec, write, skill, mcp, delegated, other int
+	for i := range m.Parts {
+		part := &m.Parts[i]
+		if part.Kind != app.PartTool || part.Tool == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(part.Tool.Name, app.McpToolPrefix):
+			mcp++
+		case part.Tool.Name == "bash":
+			exec++
+		case part.Tool.Name == "read_file", part.Tool.Name == "list_dir", part.Tool.Name == "glob", part.Tool.Name == "grep":
+			read++
+		case part.Tool.Name == "write_file", part.Tool.Name == "edit_file":
+			write++
+		case part.Tool.Name == "skill":
+			skill++
+		case part.Tool.Name == "task":
+			delegated++
+		default:
+			other++
+		}
+	}
+	var parts []string
+	if read > 0 {
+		parts = append(parts, fmt.Sprintf("已查阅 %d 项", read))
+	}
+	if exec > 0 {
+		parts = append(parts, fmt.Sprintf("已执行 %d 个命令", exec))
+	}
+	if write > 0 {
+		parts = append(parts, fmt.Sprintf("已修改 %d 个文件", write))
+	}
+	if skill > 0 {
+		parts = append(parts, fmt.Sprintf("已加载 %d 个技能", skill))
+	}
+	if mcp > 0 {
+		parts = append(parts, fmt.Sprintf("已调用 %d 个 MCP 工具", mcp))
+	}
+	if delegated > 0 {
+		parts = append(parts, fmt.Sprintf("已委派 %d 个子代理", delegated))
+	}
+	if other > 0 {
+		parts = append(parts, fmt.Sprintf("已执行 %d 个工具", other))
+	}
+	if len(parts) == 0 {
+		return "已完成"
+	}
+	return strings.Join(parts, "，")
+}
+
+// workingPhrases 是发送后、模型第一个片段到达前轮播的工作状态。句子只
+// 影响观感，不携带真实进度，因此按固定顺序轮播而不是随机。
+var workingPhrases = []string{
+	"先搓搓手，准备开工",
+	"正在看看项目里有什么",
+	"给代码量个体温",
+	"先把光标放到该在的位置",
+	"正在读，读完就动手",
+	"思路正在排队过安检",
+	"这段逻辑有点绕，正在解",
+	"工具箱打开，找件顺手的",
+	"把线索拼一拼",
+	"快好了，就差最后一块",
+}
+
+const (
+	workingLineEvery = 2400 * time.Millisecond
+	workingLineSwap  = 320 * time.Millisecond
+)
+
+// workingStatus 绘制发送后、首个片段到达前的工作状态：转圈加一句上下
+// 轮播的文案。上一句向上移出，下一句从下移入；下一句到点时请求重绘。
+func workingStatus(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	now := a.Now
+	fresh := a.WorkLineAt.IsZero()
+	if fresh {
+		a.WorkLineAt = now
+	} else if now.Sub(a.WorkLineAt) >= workingLineEvery {
+		a.WorkLine = (a.WorkLine + 1) % len(workingPhrases)
+		a.WorkLineAt = now
+	}
+	line := workingPhrases[a.WorkLine%len(workingPhrases)]
+	prev := workingPhrases[(a.WorkLine+len(workingPhrases)-1)%len(workingPhrases)]
+
+	box := ui.Box(c.Key("work-status")).Height(20).Clip()
+	swap := float32(1)
+	if !fresh && kit.MotionEnabled {
+		swap = box.Keyframes(a.WorkLine, []ui.Keyframe{
+			{Value: 0},
+			{At: workingLineSwap, Value: 1, Ease: ui.EaseOut},
+		})
+	}
+	if elapsed := now.Sub(a.WorkLineAt); elapsed < workingLineEvery {
+		c.After(workingLineEvery - elapsed)
+	}
+	box.Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Spinner(c).Size(14, 14).Label("正在工作")
+			ui.Box(c).Height(18).Grow(1).Clip().Children(func() {
+				ui.Text(c, prev).FontSize(kit.TextSmall).TextColor(t.TextMuted).SingleLine().
+					Absolute().Left(0).Top(0).Translate(0, -13*swap).Opacity(1 - swap)
+				ui.Text(c, line).FontSize(kit.TextSmall).TextColor(t.TextMuted).SingleLine().
+					Absolute().Left(0).Top(0).Translate(0, 13*(1-swap)).Opacity(swap)
+			})
+		})
 	})
 }
 
@@ -204,40 +669,6 @@ func localMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 		if m.Status == app.ChatFailed && m.Error != "" {
 			errorLine(a, c, m.Error)
 		}
-	})
-}
-
-// thinkingBlock 是回复背后的推理：一个可折叠标题，展开后是比正文更低调
-// 的文本，左侧用线条标识。
-func thinkingBlock(a *app.App, c *ui.Context, m *app.ChatMessage) {
-	t := c.Theme()
-	head := ui.ButtonBase(c).Height(24).Padding(0, 4).Gap(5).Radius(6).
-		AlignItems(ui.Center).AlignSelf(ui.Start).Label("思考过程").Cursor(ui.CursorPointer)
-	if head.Hovered() {
-		head.Background(t.SurfaceHover.Alpha(0.4))
-	}
-	head.Children(func() {
-		chevron := kit.AppIcon(c, kit.IconChevronDown, 11, t.TextMuted, head.Hovered())
-		if !m.ThinkingOpen {
-			chevron.Rotate(-90)
-		}
-		ui.Text(c, "思考过程").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted).SingleLine()
-		if thinkingLive(m) {
-			ui.Spinner(c).Size(11, 11).Label("正在思考")
-		}
-	})
-	if head.Clicked() {
-		m.ThinkingOpen = !m.ThinkingOpen
-		a.ChatList.HoldPlace()
-	}
-	if !m.ThinkingOpen {
-		return
-	}
-	ui.Box(c).FillWidth().Padding(0, 0, 0, 10).
-		BorderWidth(0, 0, 0, 2).BorderColor(t.Border.Alpha(0.7)).
-		MarginTop(2).Children(func() {
-		ui.Text(c, m.Thinking).FontSize(kit.TextSmall).LineHeight(1.5).
-			TextColor(t.TextMuted).Selectable()
 	})
 }
 
@@ -275,26 +706,29 @@ func ChatErrorBanner(a *app.App, c *ui.Context) {
 	})
 }
 
-// toolCard 绘制一次调用。标题行可展开详情；等待批准的调用无需展开就会
-// 显示审批按钮。
-func toolCard(a *app.App, c *ui.Context, m *app.ChatMessage, part *app.ChatPart) {
+// toolRow 是工作过程里的一个工具调用：收起时只有动作名称与状态，展开后
+// 才显示具体命令、差异与结果。等待批准的调用强制展开并给出审批按钮。
+func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app.ChatPart) {
 	call := part.Tool
 	if call == nil {
 		return
 	}
+	if call.Name == "task" {
+		subagentCard(a, c, call)
+		return
+	}
 	t := c.Theme()
 	expanded := call.Expanded || call.Status == app.ToolAwaiting
-	card := ui.Column(c).FillWidth().Gap(6).Padding(8, 10).Radius(kit.RadiusCard).
-		Border(1, t.Border.Alpha(0.55)).Background(t.Surface.Alpha(0.34))
+	row := ui.Column(c).FillWidth().Gap(4)
 	if call.Status == app.ToolAwaiting {
-		card.Border(1, ui.Hex("#f59e0b").Alpha(0.6)).Background(ui.Hex("#f59e0b").Alpha(0.12))
+		row.Padding(4, 6).Radius(kit.RadiusChip + 1).
+			Background(ui.Hex("#f59e0b").Alpha(0.10))
 	}
-	card.Children(func() {
+	row.Children(func() {
 		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 		head.Children(func() {
 			kit.AppIcon(c, toolIcon(call), 13, toolTint(call, t), head.Hovered())
-			ui.Text(c, toolTitle(call)).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine()
-			ui.Text(c, toolSummary(call)).FontSize(kit.TextSmall).TextColor(t.TextMuted).Grow(1).SingleLine().Ellipsis("…")
+			ui.Text(c, toolHeadline(call)).FontSize(kit.TextSmall).TextColor(t.Text).Grow(1).SingleLine()
 			toolStatusView(a, c, call)
 			chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
 			if !expanded {
@@ -315,7 +749,7 @@ func toolCard(a *app.App, c *ui.Context, m *app.ChatMessage, part *app.ChatPart)
 			toolApprovalRow(a, c, m, part)
 		}
 		if expanded {
-			toolDetails(a, c, call)
+			toolDetails(a, c, m, index, part)
 		}
 	})
 }
@@ -382,14 +816,31 @@ func toolStatusView(a *app.App, c *ui.Context, call *app.ToolCall) {
 	}
 }
 
-// toolDetails 显示参数和结果，各自作为代码块，让调用的读法与它运行的代码
-// 一致；错误结果改为红色文本块。
-func toolDetails(a *app.App, c *ui.Context, call *app.ToolCall) {
+// toolDetails 显示展开后的调用：文件类工具先给差异，其他工具给参数；
+// 结果统一放在最后，错误结果改为红色文本块。
+func toolDetails(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app.ChatPart) {
+	call := part.Tool
 	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(3).Children(func() {
-		ui.Text(c, "参数").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
-		markdown.View(c, fencedCode("json", prettyToolJSON(call.Arguments)), &a.MdTool)
-	})
+	if call.DiffOld != "" || call.DiffNew != "" {
+		ui.Column(c).FillWidth().Gap(3).Children(func() {
+			ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+			ui.Scroll(c).FillWidth().MaxHeight(260).Children(func() {
+				editor.DiffView(c, diffState(a, m, index, part)).FillWidth()
+			})
+		})
+	} else if call.Name == "bash" {
+		// 命令本身才是这一步的内容：展开后按 $ 提示符读，和终端一致。
+		if command := strings.TrimSpace(app.ArgString(call.Arguments, "command")); command != "" {
+			ui.Column(c).FillWidth().Gap(3).Children(func() {
+				markdown.View(c, fencedCode("sh", "$ "+command), &a.MdTool)
+			})
+		}
+	} else {
+		ui.Column(c).FillWidth().Gap(3).Children(func() {
+			ui.Text(c, "参数").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+			markdown.View(c, fencedCode("json", prettyToolJSON(call.Arguments)), &a.MdTool)
+		})
+	}
 	if call.Result == "" {
 		return
 	}
@@ -409,6 +860,38 @@ func toolDetails(a *app.App, c *ui.Context, call *app.ToolCall) {
 			markdown.View(c, fencedCode(toolResultLanguage(call), call.Result), &a.MdTool)
 		})
 	})
+}
+
+// diffState 返回一张工具卡缓存的差异视图：首次展开时按写入前后的文本
+// 建立缓冲区，并沿用文件语言高亮。key 用消息、轮次与片段下标，避免流内
+// 索引在重新加载后归零造成串台。
+func diffState(a *app.App, m *app.ChatMessage, index int, part *app.ChatPart) *editor.DiffState {
+	key := [3]int{m.Key, part.Round, index}
+	if st := a.Diffs[key]; st != nil {
+		return st
+	}
+	call := part.Tool
+	before, after := editor.NewBuffer(call.DiffOld), editor.NewBuffer(call.DiffNew)
+	if path := app.ArgString(call.Arguments, "path"); path != "" {
+		if lang := editor.LanguageForText(filepath.Base(path), call.DiffNew); lang != nil {
+			before.SetLanguage(lang)
+			after.SetLanguage(lang)
+		}
+	}
+	st := &editor.DiffState{
+		Old:          before,
+		New:          after,
+		Layout:       editor.DiffUnified,
+		ContextLines: -1,
+		Indicators:   editor.DiffClassic,
+		FitContent:   true,
+		Wrap:         true,
+	}
+	if a.Diffs == nil {
+		a.Diffs = make(map[[3]int]*editor.DiffState)
+	}
+	a.Diffs[key] = st
+	return st
 }
 
 // toolResultLanguage 返回结果最易读的语言：JSON 按 JSON 处理，read_file 的
@@ -494,43 +977,54 @@ func toolTitle(call *app.ToolCall) string {
 		return "运行命令"
 	case call.Name == "fetch":
 		return "抓取网页"
-	case call.Name == "Skill":
+	case call.Name == "skill":
 		return "加载技能"
+	case call.Name == "task":
+		return "委派子代理"
+	case call.Name == "agent":
+		return "子代理"
 	}
 	return call.Name
 }
 
-// toolSummary 返回动作词旁的参数预览。
-func toolSummary(call *app.ToolCall) string {
+// toolHeadline 返回一次调用的标题：动作加对象，收起时足以看懂这一步做了
+// 什么；完整命令、参数与输出仍留在展开后。
+func toolHeadline(call *app.ToolCall) string {
+	action := toolTitle(call)
 	switch call.Name {
-	case "read_file", "write_file", "edit_file":
-		return app.ArgString(call.Arguments, "path")
-	case "list_dir":
+	case "read_file", "write_file", "edit_file", "list_dir":
 		if path := app.ArgString(call.Arguments, "path"); path != "" {
-			return path
+			return action + " " + textutil.TruncateRunes(path, 48)
 		}
-		return "工作区"
-	case "glob":
-		return app.ArgString(call.Arguments, "pattern")
-	case "grep":
-		pattern := app.ArgString(call.Arguments, "pattern")
-		if path := app.ArgString(call.Arguments, "path"); path != "" {
-			return pattern + " · " + path
+		if call.Name == "list_dir" {
+			return action + " 工作区"
 		}
-		return pattern
+	case "glob", "grep":
+		if pattern := app.ArgString(call.Arguments, "pattern"); pattern != "" {
+			return action + " " + textutil.TruncateRunes(pattern, 40)
+		}
 	case "bash":
-		return textutil.TruncateRunes(app.ArgString(call.Arguments, "command"), 90)
+		if title := strings.TrimSpace(app.ArgString(call.Arguments, "description")); title != "" {
+			return textutil.TruncateRunes(title, 40)
+		}
+		if command := strings.TrimSpace(app.ArgString(call.Arguments, "command")); command != "" {
+			return textutil.CommandTitle(command)
+		}
 	case "fetch":
-		return textutil.TruncateRunes(app.ArgString(call.Arguments, "url"), 90)
-	case "Skill":
-		return app.ArgString(call.Arguments, "name")
+		if url := app.ArgString(call.Arguments, "url"); url != "" {
+			return action + " " + textutil.TruncateRunes(url, 48)
+		}
+	case "skill":
+		if name := app.ArgString(call.Arguments, "name"); name != "" {
+			return action + " " + name
+		}
 	}
 	if strings.HasPrefix(call.Name, app.McpToolPrefix) {
 		if server, tool, ok := app.SplitMCPToolName(call.Name); ok {
-			return server + " · " + tool
+			return "MCP " + server + " · " + tool
 		}
 	}
-	return ""
+	return action
 }
 
 // toolIcon 选择表示这类工作的图标。
@@ -540,7 +1034,9 @@ func toolIcon(call *app.ToolCall) *ui.SVG {
 		return kit.IconBlocks
 	case call.Name == "bash":
 		return kit.IconTerminal
-	case call.Name == "Skill":
+	case call.Name == "skill":
+		return kit.IconSparkles
+	case call.Name == "task", call.Name == "agent":
 		return kit.IconSparkles
 	case call.Name == "list_dir":
 		return kit.IconFolder
@@ -563,14 +1059,50 @@ func toolTint(call *app.ToolCall, t *ui.Theme) ui.Color {
 	return t.TextMuted
 }
 
-// chatView 是输入卡上方的轮次列表。回复流式输出时它跟随末尾，直到用户
+// ensureMarkdownTheme 在每次外观切换时构建一次 Markdown 样式。不能每帧
+// 新建主题：视图会比较主题来决定何时重新排版代码块。
+func ensureMarkdownTheme(a *app.App, t *ui.Theme) {
+	if a.MdReady && a.MdDark == t.Dark {
+		return
+	}
+	theme := markdown.DefaultTheme(t)
+	theme.FontSize = kit.TextBody
+	a.Md.Theme = theme
+
+	// 工具卡的代码采用卡片的密度，并且换行：命令或输出沿页面纵向阅读，
+	// 而不是在卡片内横向滚动。
+	tool := markdown.DefaultTheme(t)
+	tool.FontSize = kit.TextSmall
+	a.MdTool.Theme = tool
+	a.MdTool.WrapCode = true
+
+	a.MdReady, a.MdDark = true, t.Dark
+}
+
+// View 是输入卡上方的轮次列表。回复流式输出时它跟随末尾，直到用户
 // 向上滚动。
 func View(a *app.App, c *ui.Context) {
-	a.EnsureMarkdownTheme(c.Theme())
+	ensureMarkdownTheme(a, c.Theme())
 	a.ChatList.Key = func(i int) any { return a.Chat.Messages[i].Key }
 	a.ChatList.FollowEnd = true
 	a.ChatList.FollowAnimation = &ui.Smooth
 	ui.List(c, &a.ChatList, len(a.Chat.Messages), func(i int) {
 		ChatRow(a, c, a.Chat.Messages[i])
+	}).Grow(1).Padding(12, 0).Gap(20).Justify(ui.End)
+}
+
+// ViewOf 渲染另一条会话的轮次列表，供子代理页展示它的完整过程。它不复用
+// 主对话的滚动状态，因此来回切换不会把主对话的滚动位置弄乱。
+func ViewOf(a *app.App, c *ui.Context, conv *app.Conversation) {
+	ensureMarkdownTheme(a, c.Theme())
+	if conv == nil {
+		return
+	}
+	list := &a.SubagentList
+	list.Key = func(i int) any { return conv.Messages[i].Key }
+	list.FollowEnd = true
+	list.FollowAnimation = &ui.Smooth
+	ui.List(c, list, len(conv.Messages), func(i int) {
+		ChatRow(a, c, conv.Messages[i])
 	}).Grow(1).Padding(12, 0).Gap(20).Justify(ui.End)
 }

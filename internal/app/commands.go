@@ -63,10 +63,43 @@ func (a *App) RunCommand(name, arg string) bool {
 		a.addLocalMessage(a.skillsText())
 	case "/reload":
 		a.reloadContext()
+	case "/agent":
+		a.commandAgent(arg)
 	default:
 		return false
 	}
 	return true
+}
+
+// commandAgent 把任务交给子代理：/agent <名字> <任务>。没有参数时列出
+// 可用的子代理。
+func (a *App) commandAgent(arg string) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		var b strings.Builder
+		b.WriteString("## 子代理\n\n")
+		if len(a.Agents) == 0 {
+			b.WriteString("没有找到子代理。把 `<名字>.md` 放进项目的 `.agents/agents` 或 `~/.jagent/agents`。\n")
+		} else {
+			for _, def := range a.Agents {
+				kind := "内置"
+				if !def.Builtin {
+					kind = a.ToolDisplayPath(def.Path)
+				}
+				fmt.Fprintf(&b, "- `%s`（%s）：%s\n", def.Name, kind, def.Description)
+			}
+		}
+		b.WriteString("\n用法：`/agent explore 找出所有调用 X 的位置`，或用 `@explore 任务`。\n")
+		a.addLocalMessage(b.String())
+		return
+	}
+	name, task, _ := strings.Cut(arg, " ")
+	def, ok := a.agentByName(name)
+	if !ok {
+		a.addLocalMessage(fmt.Sprintf("没有子代理「%s」。可用：%s", name, strings.Join(agentNames(a.Agents), "、")))
+		return
+	}
+	a.StartAgentFromComposer(def, strings.TrimSpace(task))
 }
 
 // commandModel 按名称切换模型；没有参数时打开菜单。
@@ -135,15 +168,17 @@ func (a *App) setThinkingLevel(i int) {
 // reloadContext 重新扫描技能、AGENTS.md 与 MCP 工具。
 func (a *App) reloadContext() {
 	a.LoadSkills()
+	a.LoadAgentDefs()
 	a.loadInstructions()
 	servers := 0
 	if a.Mcp != nil {
 		a.Mcp.Reload(a.McpServers)
 		servers = len(a.McpServers)
 	}
-	logx.Noticef("Skill", "reloaded %d skills, %d instruction files, %d mcp servers", len(a.Skills), len(a.Instructions), servers)
-	a.addLocalMessage(fmt.Sprintf("已重新加载：%d 个技能、%d 份 AGENTS.md、%d 个 MCP 服务器。",
-		len(a.Skills), len(a.Instructions), servers))
+	logx.Noticef("Skill", "reloaded %d skills, %d agents, %d instruction files, %d mcp servers",
+		len(a.Skills), len(a.Agents), len(a.Instructions), servers)
+	a.addLocalMessage(fmt.Sprintf("已重新加载：%d 个技能、%d 个子代理、%d 份 AGENTS.md、%d 个 MCP 服务器。",
+		len(a.Skills), len(a.Agents), len(a.Instructions), servers))
 }
 
 // addLocalMessage 把应用自己的提示追加到会话并存储；它永远不会发送给
@@ -201,6 +236,14 @@ func (a *App) skillsText() string {
 	} else {
 		for _, s := range a.Skills {
 			fmt.Fprintf(&b, "- `%s`：%s\n", s.Name, s.Description)
+		}
+	}
+	b.WriteString("\n## 子代理\n\n")
+	if len(a.Agents) == 0 {
+		b.WriteString("没有找到子代理。把 `<名字>.md` 放进项目的 `.agents/agents` 或 `~/.jagent/agents`。\n")
+	} else {
+		for _, def := range a.Agents {
+			fmt.Fprintf(&b, "- `%s`（%s）：%s\n", def.Name, def.Type, def.Description)
 		}
 	}
 	b.WriteString("\n## AGENTS.md\n\n")

@@ -2,9 +2,6 @@ package app
 
 import (
 	"jagent/internal/logx"
-	"jagent/internal/ui/kit"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // 右侧栏视图：选择页（新标签页）、文件树、终端。零值即选择页，展开侧栏
@@ -24,18 +21,6 @@ func (a *App) RightTabLabel() string {
 		return "终端"
 	default:
 		return "新标签页"
-	}
-}
-
-// rightTabIcon 返回当前标签的图标。
-func (a *App) RightTabIcon() *ui.SVG {
-	switch a.RightView {
-	case RightViewFiles:
-		return kit.IconFolder
-	case RightViewTerminal:
-		return kit.IconTerminal
-	default:
-		return kit.IconFile
 	}
 }
 

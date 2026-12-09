@@ -41,6 +41,12 @@ type Spec struct {
 type Result struct {
 	Text    string
 	IsError bool
+	// DiffOld 与 DiffNew 是文件写入前后的文本，只供界面展示差异，不发给
+	// 模型；超过工具上限时两者都为空。
+	DiffOld string
+	DiffNew string
+	// ChildID 是 task 工具启动的子代理会话标识，只供界面跳转，不发给模型。
+	ChildID string
 }
 
 // Risk 是审批决策依据的风险类别。
@@ -164,9 +170,11 @@ func BuiltinSpecs() []Spec {
 			Name:        "bash",
 			Description: "Run a shell command in the workspace and return its exit code and combined output. Prefer file tools when they do the job; commands that change the machine are subject to approval.",
 			InputSchema: ObjectSchema(map[string]any{
-				"command":    StringProperty("The command line to run."),
-				"timeout_ms": IntegerProperty("Timeout in milliseconds. Defaults to 120000, maximum 600000."),
-			}, "command"),
+				"command": StringProperty("The command line to run."),
+				// 参数说明按 ZCode 的写法：说清做什么、不复述命令，这条会直接显示给用户。
+				"description": StringProperty("Say what the command does in plain words, in the user's language, such as \"查找滚动事件相关代码\". Do not echo the command's text, its flags, or file paths - the user reads this description, often without seeing the command."),
+				"timeout_ms":  IntegerProperty("Timeout in milliseconds. Defaults to 120000, maximum 600000."),
+			}, "command", "description"),
 			Mutating: true,
 		},
 		{
@@ -184,6 +192,28 @@ func BuiltinSpecs() []Spec {
 			InputSchema: ObjectSchema(map[string]any{
 				"name": StringProperty("The skill's name, as listed in the system prompt."),
 			}, "name"),
+			ReadOnly: true,
+		},
+		{
+			Name: "task",
+			Description: "Delegate a self-contained task to a subagent and return immediately. The subagent works in its own conversation with its own context; " +
+				"its conclusion is reported back into this conversation automatically and starts a new turn. Use it for research or multi-step work " +
+				"whose intermediate steps would clutter this conversation.",
+			InputSchema: ObjectSchema(map[string]any{
+				"description": StringProperty("A short title for this delegated task, shown to the user in their language. Six words at most."),
+				"prompt":      StringProperty("The complete, self-contained instructions for the subagent. It cannot see this conversation, so include every fact it needs."),
+				"agent":       StringProperty("Subagent name, as listed in the system prompt. Defaults to general."),
+			}, "description", "prompt"),
+		},
+		{
+			Name: "agent",
+			Description: "Inspect or steer a running subagent. action=status returns its recent steps and whether it is waiting for approval; " +
+				"action=send injects a message the subagent reads before its next step.",
+			InputSchema: ObjectSchema(map[string]any{
+				"action":  StringProperty("Either status or send."),
+				"id":      StringProperty("The conversation id returned by task."),
+				"message": StringProperty("For action=send: what the subagent should take into account."),
+			}, "action", "id"),
 			ReadOnly: true,
 		},
 	}

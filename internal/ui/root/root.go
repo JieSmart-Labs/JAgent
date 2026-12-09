@@ -12,6 +12,7 @@ import (
 	uisettings "jagent/internal/ui/settings"
 	uisidebar "jagent/internal/ui/sidebar"
 	uiskills "jagent/internal/ui/skills"
+	uisubagent "jagent/internal/ui/subagent"
 	uiterminal "jagent/internal/ui/terminal"
 
 	"github.com/egoist/mygo"
@@ -59,7 +60,7 @@ func View(a *app.App, c *ui.Context) {
 	// 场景是玻璃透视的背景，在边框处被弯折并磨砂。切换外观时旧场景垫在
 	// 下面，新场景按进度淡入，玻璃后的壁纸平滑换色。
 	pal := kit.ScenePalette(c.Theme())
-	basePal, sceneFade, fading := a.ThemeFadeScene(pal)
+	basePal, sceneFade, fading := themeFadeScene(a, pal)
 	w, h := c.Size()
 	page := ui.Box(c).Fill()
 	target := float32(0)
@@ -162,7 +163,9 @@ func View(a *app.App, c *ui.Context) {
 		ui.Box(c).Absolute().Left(sideW + 24).Right(24 + rightW).Top(kit.TitleBand(bar)).Bottom(app.ContentBottomInset).Children(func() {
 			content := func() {
 				ui.Column(c).FillWidth().FillHeight().Children(func() {
-					if a.Section == 0 {
+					if a.SubagentView != "" {
+						uisubagent.View(a, c)
+					} else if a.Section == 0 {
 						if a.ChatError != "" {
 							uichat.ChatErrorBanner(a, c)
 						}
@@ -174,9 +177,13 @@ func View(a *app.App, c *ui.Context) {
 					} else {
 						ui.Spacer(c).Grow(1)
 					}
-					ui.Row(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
-						card, plus, permission, model, context = uicomposer.View(a, c)
-					})
+					// 子代理页是只读的，没有输入卡：用户不能直接给子代理发消息，
+					// 干预由主模型通过 agent 工具转达。
+					if a.SubagentView == "" {
+						ui.Row(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
+							card, plus, permission, model, context = uicomposer.View(a, c)
+						})
+					}
 				})
 			}
 			if a.TermOpen {
@@ -394,7 +401,7 @@ func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen b
 	term := ui.ButtonBase(c).Key("terminal-toggle").Absolute().
 		Right(termRight).Top(termTop).Size(size, size).Radius(7).Center().
 		Label("终端").Cursor(ui.CursorPointer).Tooltip("终端")
-	a.IconToggleState(term, t, a.TermOpen)
+	iconToggleState(term, t, a.TermOpen)
 	term.Children(func() {
 		color := t.TextMuted
 		if a.TermOpen {
@@ -415,7 +422,7 @@ func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen b
 	explorer := ui.ButtonBase(c).Key("explorer-toggle").Absolute().
 		Right(explorerRight).Top(explorerTop).Size(size, size).Radius(7).Center().
 		Label(a.ExplorerLabel()).Cursor(ui.CursorPointer).Tooltip(a.ExplorerLabel())
-	a.IconToggleState(explorer, t, a.ExplorerOpen)
+	iconToggleState(explorer, t, a.ExplorerOpen)
 	explorer.Children(func() {
 		icon, color := kit.IconPanelRightOpen, t.TextMuted
 		if a.ExplorerOpen {
@@ -429,5 +436,31 @@ func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen b
 			// 展开时先回到视图块选择页，而不是接着上次的视图。
 			a.RightView = app.RightViewChooser
 		}
+	}
+}
+
+// themeFadeScene 返回淡化期间垫在底下的旧配色、新场景的不透明度和是否
+// 仍在淡化。
+func themeFadeScene(a *app.App, current kit.SceneColors) (kit.SceneColors, float32, bool) {
+	if a.ThemeFadeAt.IsZero() {
+		return current, 0, false
+	}
+	p := float32(a.Now.Sub(a.ThemeFadeAt)) / float32(kit.MotionTheme)
+	if p >= 1 {
+		a.ThemeFadeAt = time.Time{}
+		return current, 0, false
+	}
+	if p < 0 {
+		p = 0
+	}
+	return kit.ScenePaletteFor(a.ThemeFadeFrom), kit.EaseOutCubic(p), true
+}
+
+// iconToggleState 给标题栏按钮着色，让已展开的面板一眼可辨。
+func iconToggleState(b ui.Element, t *ui.Theme, open bool) {
+	if open {
+		b.Background(t.Accent.Alpha(0.12))
+	} else {
+		b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
 	}
 }

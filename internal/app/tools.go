@@ -94,7 +94,10 @@ func (a *App) ToolRiskOf(call *ToolCall, spec ToolSpec) ToolRisk {
 			return RiskWrite
 		}
 		return RiskWriteOutside
-	case spec.Name == "Skill":
+	case spec.Name == "skill":
+		return RiskRead
+	case spec.Name == "task" || spec.Name == "agent":
+		// 这两个工具本身不触碰机器；子代理内部的调用会各自重新判定风险。
 		return RiskRead
 	default:
 		if a.toolPathInside(ArgString(call.Arguments, "path")) {
@@ -165,10 +168,69 @@ func (a *App) runBuiltinTool(ctx context.Context, call *ToolCall, spec ToolSpec,
 		return a.BashTool(ctx, call)
 	case "fetch":
 		return a.FetchTool(ctx, call)
-	case "Skill":
+	case "skill":
 		return a.SkillTool(call, skills)
+	case "task":
+		return a.TaskTool(call)
+	case "agent":
+		return a.AgentTool(call)
 	}
 	return ToolResult{Text: "这个工具还没有实现：" + spec.Name, IsError: true}
+}
+
+// TaskTool 启动一个子代理并立即返回，把会话标识写进工具卡以便界面跳转。
+func (a *App) TaskTool(call *ToolCall) ToolResult {
+	var args struct {
+		Description string `json:"description"`
+		Prompt      string `json:"prompt"`
+		Agent       string `json:"agent"`
+	}
+	if err := decodeToolArgs(call.Arguments, &args); err != nil {
+		return ToolResult{Text: err.Error(), IsError: true}
+	}
+	def := a.defaultAgent()
+	if name := strings.TrimSpace(args.Agent); name != "" {
+		found, ok := a.agentByName(name)
+		if !ok {
+			return ToolResult{Text: fmt.Sprintf("没有子代理 %q。可用：%s", name, strings.Join(agentNames(a.Agents), "、")), IsError: true}
+		}
+		def = found
+	}
+	convID, _, note, err := a.SpawnSubagent(def, args.Description, args.Prompt)
+	if err != nil {
+		return ToolResult{Text: err.Error(), IsError: true}
+	}
+	return ToolResult{Text: note, ChildID: convID}
+}
+
+// AgentTool 查询或干预一个在跑的子代理。
+func (a *App) AgentTool(call *ToolCall) ToolResult {
+	var args struct {
+		Action  string `json:"action"`
+		ID      string `json:"id"`
+		Message string `json:"message"`
+	}
+	if err := decodeToolArgs(call.Arguments, &args); err != nil {
+		return ToolResult{Text: err.Error(), IsError: true}
+	}
+	switch strings.ToLower(strings.TrimSpace(args.Action)) {
+	case "status":
+		return a.AgentStatusTool(args.ID)
+	case "send":
+		return a.AgentSendTool(args.ID, args.Message)
+	case "":
+		return ToolResult{Text: "agent 需要 action：status 或 send。", IsError: true}
+	}
+	return ToolResult{Text: fmt.Sprintf("未知 action %q；可用 status 或 send。", args.Action), IsError: true}
+}
+
+// agentNames 返回子代理名字，供错误信息使用。
+func agentNames(list []Agent) []string {
+	out := make([]string, 0, len(list))
+	for _, def := range list {
+		out = append(out, def.Name)
+	}
+	return out
 }
 
 // decodeToolArgs 是 internal/tool 参数解码的薄封装。
@@ -196,3 +258,6 @@ func (a *App) toolPathInside(path string) bool {
 	_, inside := a.ResolveToolPath(path)
 	return inside
 }
+
+// ToolSpecs 返回给定模式下下发给模型的工具集，供测试与命令查看复用。
+func (a *App) ToolSpecs(planMode bool) []ToolSpec { return a.toolSpecs(planMode) }

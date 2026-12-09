@@ -20,7 +20,7 @@ func rightTabBar(a *app.App, c *ui.Context) {
 			PaddingY(0).PaddingLeft(9).PaddingRight(5).
 			Background(t.SurfaceHover.Alpha(0.55)).
 			Border(1, t.Border.Alpha(0.4)).Children(func() {
-			kit.AppIcon(c, a.RightTabIcon(), 14, t.TextMuted, false)
+			kit.AppIcon(c, rightTabIcon(a), 14, t.TextMuted, false)
 			ui.Text(c, a.RightTabLabel()).FontSize(kit.TextSmall).FontWeight(500).
 				TextColor(t.Text).SingleLine().Ellipsis("…")
 
@@ -137,7 +137,7 @@ func railTerminalView(a *app.App, c *ui.Context) {
 	})
 }
 
-// rightRail 绘制右侧栏：顶部标签栏与当前视图。文件复用 explorer，终端
+// View 绘制右侧栏：顶部标签栏与当前视图。文件复用 explorer，终端
 // 使用独立的 shell 会话，与底部终端互不影响。width 是栏的完整宽度，用于
 // 在窄窗口里给视图选择页做紧凑排版。
 func View(a *app.App, c *ui.Context, width float32) {
@@ -149,5 +149,17 @@ func View(a *app.App, c *ui.Context, width float32) {
 		railTerminalView(a, c)
 	default:
 		rightViewChooserView(a, c, width)
+	}
+}
+
+// rightTabIcon 返回当前右栏标签的图标。
+func rightTabIcon(a *app.App) *ui.SVG {
+	switch a.RightView {
+	case app.RightViewFiles:
+		return kit.IconFolder
+	case app.RightViewTerminal:
+		return kit.IconTerminal
+	default:
+		return kit.IconFile
 	}
 }
