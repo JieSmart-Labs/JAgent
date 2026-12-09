@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"sync"
 	"time"
 
 	"jagent/internal/appearance"
@@ -42,6 +43,13 @@ const (
 	RailTreeMinWidth     = 140
 	RailTreeMaxWidth     = 420
 	RailContentMinWidth  = 200
+	// RailTopInset 让右栏顶部内容与右上角的开关按钮齐平：按钮在文件洞上边
+	// （HoleEdge）再加 8、高 26，中心落在 HoleEdge+21；标签栏同样高 26、从
+	// 这个内边距开始，中心也在同一高度。
+	RailTopInset = HoleEdge + 8
+	// RailTabRightInset 是标签栏右侧给开关按钮让出的宽度：按钮占窗边内
+	// 8–34，栏自身有 12 的内边距，再留 32 让「＋」停在按钮左边。
+	RailTabRightInset = 32
 	// ResizeBand 是视图之间玻璃带的拖动厚度：整条带都能按下去拖动，
 	// 两侧各探入一两个像素。
 	ResizeBand = float32(7)
@@ -269,6 +277,10 @@ type App struct {
 	MdRailDark   bool
 	CodeRail     *editor.Theme
 	CodeRailDark bool
+	// RailOpenCache 按扩展名缓存系统的打开方式；railOpenMu 保护它，后台
+	// 查询完成后写回并请求重绘。
+	railOpenMu    sync.Mutex
+	RailOpenCache map[string]*RailOpeners
 
 	// 终端在会话所在目录中运行：首次显示时启动，面板关闭后继续运行，
 	// 目录变化时重启。底部面板持有一个会话，右栏每个终端标签各自一个。
@@ -352,6 +364,7 @@ func NewApp() *App {
 		ExplorerW:        DefaultExplorerWidth,
 		RailTree:         DefaultRailTreeWidth,
 		TermHeight:       DefaultTerminalHeight,
+		RailOpenCache:    map[string]*RailOpeners{},
 		Term:             TerminalSession{name: "bottom"},
 	}
 	if wd, err := os.Getwd(); err == nil {

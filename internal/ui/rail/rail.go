@@ -19,7 +19,8 @@ import (
 // rightTabBar 是右栏顶部的多标签栏：标签放不下时整行横向滚动，末尾的新建
 // 按钮固定在栏内，任何时候都能点到。活动标签用强调色染底。
 func rightTabBar(a *app.App, c *ui.Context) {
-	ui.Row(c).FillWidth().Height(30).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(26).Gap(4).AlignItems(ui.Center).
+		PaddingRight(app.RailTabRightInset).Children(func() {
 		ui.ScrollHorizontal(c).Grow(1).Children(func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 				for i := range a.RailTabs {
@@ -36,7 +37,7 @@ func railTabChip(a *app.App, c *ui.Context, i int) {
 	t := c.Theme()
 	tab := a.RailTabs[i]
 	active := i == a.RailActive
-	chip := ui.ButtonBase(c).Key(tab.Key).Height(28).Radius(8).Gap(5).
+	chip := ui.ButtonBase(c).Key(tab.Key).Height(26).Radius(8).Gap(5).
 		AlignItems(ui.Center).PaddingLeft(9).PaddingRight(4).
 		Label(tab.Label()).Tooltip(tab.Label()).Cursor(ui.CursorPointer)
 	base := ui.Color{}
@@ -74,7 +75,7 @@ func railTabChip(a *app.App, c *ui.Context, i int) {
 // railPlusButton 是标签栏末尾的新建按钮：追加一个选择页标签。
 func railPlusButton(a *app.App, c *ui.Context) {
 	t := c.Theme()
-	plus := ui.ButtonBase(c).Size(26, 26).Radius(7).Center().
+	plus := ui.ButtonBase(c).Size(24, 24).Radius(7).Center().
 		Label("新建标签页").Tooltip("新建标签页").Cursor(ui.CursorPointer)
 	plus.Background(kit.HoverTint(plus, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
 	plus.Children(func() {
@@ -250,8 +251,7 @@ func railFileView(a *app.App, c *ui.Context, tab *app.RailTab) {
 	}
 }
 
-// railFileName 是内容区顶部的一行：文件名，Markdown 的预览/源码开关，以及
-// 从对话打开的差异页上说明这是哪次改动的标签。
+// railFileName 是内容区顶部的一行：文件名与 Markdown 的预览/源码开关。
 func railFileName(c *ui.Context, file *app.RailFile) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -358,8 +358,9 @@ func isMarkdownName(name string) bool {
 	return false
 }
 
-// View 绘制右侧栏：顶部标签栏与当前标签的内容。width 是栏的完整宽度，用于
-// 在窄窗口里给选择页做紧凑排版、并决定左树的宽度。
+// View 绘制右侧栏：顶部标签栏、文件标签的路径行与打开方式，然后是当前标签
+// 的内容。width 是栏的完整宽度，用于在窄窗口里给选择页做紧凑排版、并决定
+// 左树的宽度。
 func View(a *app.App, c *ui.Context, width float32) {
 	rightTabBar(a, c)
 	tab := a.ActiveRailTab()
@@ -368,12 +369,97 @@ func View(a *app.App, c *ui.Context, width float32) {
 	}
 	switch tab.Kind {
 	case app.RailTabFiles:
+		railPathBar(a, c, tab, width)
 		filesView(a, c, tab, width)
 	case app.RailTabTerminal:
 		railTerminalView(a, c, tab)
 	default:
 		railChooserView(a, c, width)
 	}
+}
+
+// railPathBar 是文件标签在标签栏下面的一行：左边是从工作区到打开文件的面包
+// 屑，最后一段是文件名并高亮；右边是当前文件的打开方式，第一项是系统默认
+// 程序，后面是系统注册的其它应用。没有打开文件时整行不画。
+func railPathBar(a *app.App, c *ui.Context, tab *app.RailTab, width float32) {
+	file := tab.File
+	if file == nil {
+		return
+	}
+	ui.Row(c).FillWidth().Height(26).Gap(6).AlignItems(ui.Center).Children(func() {
+		railBreadcrumb(c, a.RailBreadcrumb(file.Path), width)
+		railOpenerButton(a, c, file.Path)
+	})
+}
+
+// railBreadcrumb 画路径段，用 > 分隔；最后一段是文件名，用正文色与加粗，
+// 其余段弱化。放不下时从前面截断，文件名始终可见。
+func railBreadcrumb(c *ui.Context, parts []string, width float32) {
+	t := c.Theme()
+	ui.Row(c).Grow(1).Gap(4).AlignItems(ui.Center).Clip().Children(func() {
+		// 窄栏只留最后两段，否则文件名会被挤掉。
+		show := parts
+		if width < 300 && len(parts) > 2 {
+			show = parts[len(parts)-2:]
+		} else if len(parts) > 4 {
+			show = parts[len(parts)-4:]
+		}
+		for i, part := range show {
+			if i > 0 {
+				ui.Text(c, ">").FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.55))
+			}
+			last := i == len(show)-1
+			color := t.TextMuted.Alpha(0.8)
+			weight := 400
+			if last {
+				color = t.Text
+				weight = 500
+			}
+			ui.Text(c, part).FontSize(kit.TextMeta).FontWeight(weight).TextColor(color).
+				SingleLine().Ellipsis("…").Tooltip(part)
+		}
+	})
+}
+
+// railOpenerButton 是打开方式按钮：系统默认程序在最前，其余注册的应用在
+// 后面；系统还没有结果时显示「打开…」。菜单在窗口内自绘，与右栏其它弹层
+// 用同一套材质，和右键菜单看起来是一套。
+func railOpenerButton(a *app.App, c *ui.Context, path string) {
+	t := c.Theme()
+	openers := a.RailOpenersFor(path)
+	label := "打开"
+	switch {
+	case openers.Loading:
+		label = "打开…"
+	case len(openers.Items) > 0:
+		label = "打开方式"
+	}
+	b := ui.ButtonBase(c).Height(22).Padding(0, 8).Gap(4).Radius(6).
+		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)
+	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.5)))
+	b.Children(func() {
+		kit.AppIcon(c, kit.IconFileLines, 12, t.TextMuted, b.Hovered())
+		ui.Text(c, label).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+	})
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		if m.Item("默认程序").Chosen() {
+			a.OpenRailFileWith(path, "")
+		}
+		if len(openers.Items) == 0 {
+			return
+		}
+		m.Separator()
+		for _, opener := range openers.Items {
+			opener := opener
+			item := m.Item(opener.Name)
+			if opener.Default {
+				item = item.Checked(true)
+			}
+			if item.Chosen() {
+				a.OpenRailFileWith(path, opener.Path)
+			}
+		}
+	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 }
 
 // railTabIcon 返回标签种类对应的图标。

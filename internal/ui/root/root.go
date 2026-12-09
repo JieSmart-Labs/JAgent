@@ -148,7 +148,7 @@ func View(a *app.App, c *ui.Context) {
 		if rightShown > 0 {
 			ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(rightW).Clip().Opacity(rightShown).Children(func() {
 				rail := ui.Column(c).Absolute().Right(0).Top(0).Bottom(0).Width(panelW).
-					Padding(kit.TitleBand(bar)+10, 12, 12, 12).Gap(2).DragWindow()
+					Padding(app.RailTopInset, 12, 12, 12).Gap(2).DragWindow()
 				rail.Children(func() {
 					uirail.View(a, c, panelW)
 				})
