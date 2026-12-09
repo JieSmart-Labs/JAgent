@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -400,11 +402,42 @@ func (a *App) closeChat() {
 }
 
 // attachmentMessage 在没有文本可发送时，列出本次发送携带的文件名。文件
-// 本身尚未读取。
+// 本身尚未读取；但从代码视图挑出来的片段不用等这句，appendAttachedSnippets
+// 已经把正文带上了。
 func attachmentMessage(attachments []Attachment) string {
-	names := make([]string, len(attachments))
-	for i, att := range attachments {
-		names[i] = att.Name
+	names := make([]string, 0, len(attachments))
+	for _, att := range attachments {
+		if att.Snippet != "" {
+			continue
+		}
+		names = append(names, att.Name)
+	}
+	if len(names) == 0 {
+		return ""
 	}
 	return "（附件：" + strings.Join(names, "、") + "）"
+}
+
+// appendAttachedSnippets 把附件里带正文的代码片段拼到消息后面，每段带文件
+// 名与行号范围，围在围栏代码块里。没有片段时原样返回 text。
+func appendAttachedSnippets(text string, attachments []Attachment) string {
+	var b strings.Builder
+	b.WriteString(text)
+	for _, att := range attachments {
+		if att.Snippet == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		fmt.Fprintf(&b, "`%s` 第 %d–%d 行：\n\n", att.Name, att.LineFrom, att.LineTo)
+		lang := strings.TrimPrefix(strings.ToLower(filepath.Ext(att.Name)), ".")
+		b.WriteString("```" + lang + "\n")
+		b.WriteString(att.Snippet)
+		if !strings.HasSuffix(att.Snippet, "\n") {
+			b.WriteString("\n")
+		}
+		b.WriteString("```")
+	}
+	return b.String()
 }

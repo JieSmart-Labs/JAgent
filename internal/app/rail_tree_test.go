@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"jagent/internal/app"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -122,7 +124,8 @@ func TestRailTabBarAlignedWithToggle(t *testing.T) {
 }
 
 // TestRailPathBar 验证标签下面那行：面包屑从工作区名到文件名，右侧是打开
-// 方式按钮。
+// 按钮。面包屑是 MyGo 的 Breadcrumbs（导航区里放链接，末段是当前页），打开
+// 按钮是 SplitButton（组里一个按钮加一个菜单按钮），都不再手拼。
 func TestRailPathBar(t *testing.T) {
 	a, tt := railFilesTester(t)
 	click(t, tt, "main.go")
@@ -141,9 +144,39 @@ func TestRailPathBar(t *testing.T) {
 			t.Fatalf("breadcrumb missing segment %q in %q", part, tt.Texts())
 		}
 	}
-	if !tt.HasText("打开方式") {
-		t.Fatalf("opener button missing: %q", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleNavigation, "路径"); !ok {
+		t.Fatalf("breadcrumb is not a navigation landmark: %q", tt.Texts())
 	}
+	// 打开控件是 SplitButton：组里一个按钮（左段，默认应用名）和一个菜单
+	// 按钮（右段，选择打开方式）。组本身没有可访问名，按两段认。
+	if _, ok := tt.AccessByRole(ui.RoleGroup, ""); !ok {
+		t.Fatalf("opener is not a split button group: %q", tt.Texts())
+	}
+	if _, ok := tt.Access(railOpenerName(a, tt, file.Path)); !ok {
+		t.Fatalf("opener action segment missing: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "选择打开方式"); !ok {
+		t.Fatalf("opener arrow is not a menu button: %q", tt.Texts())
+	}
+}
+
+// railOpenerName 是打开按钮当前的可访问名：查到默认应用时是它的名字，还在
+// 查或没有清单时是「打开…」/「打开」。测试等查询结束后再取。
+func railOpenerName(a *App, tt *ui.Tester, path string) string {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if openers := a.RailOpenersFor(path); !openers.Loading {
+			for _, opener := range openers.Items {
+				if opener.Default {
+					return opener.Name
+				}
+			}
+			return "打开"
+		}
+		time.Sleep(20 * time.Millisecond)
+		tt.Frame()
+	}
+	return "打开"
 }
 
 // TestRailBreadcrumbOutsideWorkspace 验证工作区外的文件从路径开头拆，仍然
@@ -160,8 +193,9 @@ func TestRailBreadcrumbOutsideWorkspace(t *testing.T) {
 	}
 }
 
-// TestRailOpenerMenu 验证「打开方式」按钮与它的菜单：默认程序总在，查到
-// 系统应用时逐个列出，第一项是系统默认。查询在后台进行，这里等它完成。
+// TestRailOpenerMenu 验证打开按钮的菜单：每个能打开文件的应用各占一项、
+// 带自己的图标，末尾是「其他方式打开」；不再有「默认程序」那一项 —— 默认
+// 应用已经在按钮上，菜单里重复一次没有意义。
 func TestRailOpenerMenu(t *testing.T) {
 	a, tt := railFilesTester(t)
 	click(t, tt, "main.go")
@@ -181,16 +215,67 @@ func TestRailOpenerMenu(t *testing.T) {
 		t.Fatalf("opener lookup did not finish: %+v", openers)
 	}
 
-	if err := tt.Click("打开方式"); err != nil && !tt.HasText("打开") {
-		t.Fatalf("opener button click: %v (%q)", err, tt.Texts())
+	// 左段是默认应用（按钮名是它的名字），右段才是菜单。
+	if err := tt.Click("选择打开方式"); err != nil {
+		t.Fatalf("opener menu click: %v (%q)", err, tt.Texts())
 	}
 	tt.Frame()
-	if !tt.HasText("默认程序") {
-		t.Fatalf("menu missing the default opener: %q", tt.Texts())
+
+	if tt.HasText("默认程序") {
+		t.Fatalf("menu still lists a default opener: %q", tt.Texts())
+	}
+	if !tt.HasText("其他方式打开") {
+		t.Fatalf("menu missing the open-with action: %q", tt.Texts())
 	}
 	for _, opener := range openers.Items {
 		if !tt.HasText(opener.Name) {
 			t.Fatalf("menu missing opener %q: %q", opener.Name, tt.Texts())
+		}
+	}
+}
+
+// TestRailOpenerIcons 验证第二拍真的把图标取回来了：每个应用都有 PNG，
+// 解码出位图与菜单图标，且按应用路径缓存 —— 再取一次是同一个对象。
+func TestRailOpenerIcons(t *testing.T) {
+	a, tt := railFilesTester(t)
+	click(t, tt, "main.go")
+	tt.Frame()
+
+	file := a.ActiveRailTab().File
+	deadline := time.Now().Add(20 * time.Second)
+	var openers *app.RailOpeners
+	for time.Now().Before(deadline) {
+		openers = a.RailOpenersFor(file.Path)
+		if !openers.Loading && len(openers.Items) > 0 {
+			ready := true
+			for _, opener := range openers.Items {
+				if len(opener.Icon) == 0 {
+					ready = false
+				}
+			}
+			if ready {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		tt.Frame()
+	}
+	if len(openers.Items) == 0 {
+		t.Skip("system lists no application for .go files here")
+	}
+	for _, opener := range openers.Items {
+		if len(opener.Icon) == 0 {
+			t.Fatalf("no icon for %q (second pass did not fill it)", opener.Name)
+		}
+		img := a.RailOpenerIcon(opener.Path, opener.Icon)
+		if img.Err != nil {
+			t.Fatalf("decode icon for %q: %v", opener.Name, img.Err)
+		}
+		if img.Picture == nil || img.Menu == nil {
+			t.Fatalf("icon for %q: picture=%v menu=%v", opener.Name, img.Picture, img.Menu)
+		}
+		if again := a.RailOpenerIcon(opener.Path, opener.Icon); again.Picture != img.Picture {
+			t.Fatalf("icon for %q is not cached", opener.Name)
 		}
 	}
 }

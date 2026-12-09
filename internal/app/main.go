@@ -38,9 +38,10 @@ const (
 	TerminalFirstMin = 220
 	PaneGap          = 12
 	// 文件标签里左树列的宽度：默认、可拖动的范围。内容区至少留这么多，
-	// 代码行才不会窄到只能读半句。
-	DefaultRailTreeWidth = 240
-	RailTreeMinWidth     = 140
+	// 代码行才不会窄到只能读半句。默认值按「只看目录名就够」定，用户拖宽
+	// 之后由 App.RailTree 接管。
+	DefaultRailTreeWidth = 190
+	RailTreeMinWidth     = 120
 	RailTreeMaxWidth     = 420
 	RailContentMinWidth  = 200
 	// RailTopInset 让右栏顶部内容与右上角的开关按钮齐平：按钮在文件洞上边
@@ -266,7 +267,10 @@ type App struct {
 	RailActive   int
 	RailNextKey  int
 	// RailTree 是文件标签左树列的宽度，拖动分隔带后由它接管。
-	RailTree            float32
+	RailTree float32
+	// RailCrumbPick 是路径栏面包屑本帧选中的段下标，由 Breadcrumbs 写回：
+	// 视图每帧先置 -1，用户点了中间某段就展开到那一层。
+	RailCrumbPick       int
 	ExplorerExpanded    map[string]bool
 	ExplorerDirs        map[string]ExplorerListing
 	ExplorerWatchCancel context.CancelFunc
@@ -277,10 +281,15 @@ type App struct {
 	MdRailDark   bool
 	CodeRail     *editor.Theme
 	CodeRailDark bool
-	// RailOpenCache 按扩展名缓存系统的打开方式；railOpenMu 保护它，后台
-	// 查询完成后写回并请求重绘。
+	// railOpenMu 保护下面三个缓存：RailOpenCache 按扩展名存打开方式清单，
+	// RailIconPNG 按应用路径存图标 PNG（同一个应用能开多种扩展名，图标只取
+	// 一次），RailIconCache 存解码后的按钮位图与菜单图标。前两个后台写，
+	// 最后一个只在视图线程读写。图标启动时按常见开发工具预热，点开文件时
+	// 不必再等一次系统查询。
 	railOpenMu    sync.Mutex
 	RailOpenCache map[string]*RailOpeners
+	RailIconPNG   map[string][]byte
+	RailIconCache map[string]RailOpenerIconImage
 
 	// 终端在会话所在目录中运行：首次显示时启动，面板关闭后继续运行，
 	// 目录变化时重启。底部面板持有一个会话，右栏每个终端标签各自一个。
@@ -365,6 +374,8 @@ func NewApp() *App {
 		RailTree:         DefaultRailTreeWidth,
 		TermHeight:       DefaultTerminalHeight,
 		RailOpenCache:    map[string]*RailOpeners{},
+		RailIconCache:    map[string]RailOpenerIconImage{},
+		RailIconPNG:      map[string][]byte{},
 		Term:             TerminalSession{name: "bottom"},
 	}
 	if wd, err := os.Getwd(); err == nil {

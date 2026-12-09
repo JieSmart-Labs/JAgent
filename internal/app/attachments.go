@@ -23,13 +23,20 @@ const (
 	AttachImage
 )
 
-// Attachment 是下一条消息携带的一个文件。
+// Attachment 是下一条消息携带的一个文件。Snippet 不为空时是文件里的一段
+// 代码（带行号范围）：附件卡片显示位置，发送时把这段正文一起带上，模型
+// 不必再读整个文件。Snippet 为空时按整份文件处理。
 type Attachment struct {
 	ID    int
 	Name  string
 	Path  string
 	Kind  AttachmentKind
 	Thumb ui.ImageSource
+	// LineFrom、LineTo 是从 1 开始的行号范围；Snippet 是那段原文。三者都
+	// 只在从代码视图里挑一段加进对话时有值。
+	LineFrom int
+	LineTo   int
+	Snippet  string
 }
 
 // imageExts 和 textExts 决定附件获得哪种卡片。
@@ -86,6 +93,58 @@ func (a *App) hasAttachmentPath(path string) bool {
 		}
 	}
 	return false
+}
+
+// AddRailSnippetToChat 把文件里的一段代码加进下一条消息的附件。fromLine 与
+// toLine 是从 1 开始的行号（含两端），选定行超出文件范围时会夹回来。同一
+// 个文件里的同一段重复加时不重复插入。
+func (a *App) AddRailSnippetToChat(path string, fromLine, toLine int) {
+	lines, err := readRailLines(path, fromLine, toLine)
+	if err != nil {
+		logx.Warnf("rail", "add snippet %s:%d-%d: %v", logx.SafePath(path), fromLine, toLine, err)
+		return
+	}
+	if len(a.Attachments) >= attachmentLimit {
+		logx.Verbosef("attachments", "limit reached count=%d", attachmentLimit)
+		return
+	}
+	name := filepath.Base(path)
+	for _, att := range a.Attachments {
+		if att.Path == path && att.LineFrom == fromLine && att.LineTo == toLine {
+			return
+		}
+	}
+	a.Attachments = append(a.Attachments, Attachment{
+		ID:       a.NextAttachID,
+		Name:     name,
+		Path:     path,
+		Kind:     AttachText,
+		LineFrom: fromLine,
+		LineTo:   toLine,
+		Snippet:  strings.Join(lines, "\n"),
+	})
+	a.NextAttachID++
+	logx.Noticef("rail", "add snippet %s:%d-%d", logx.SafePath(path), fromLine, toLine)
+}
+
+// readRailLines 读文件里第 fromLine 到 toLine 行（从 1 开始，含两端），
+// 夹到文件的实际行数内。
+func readRailLines(path string, fromLine, toLine int) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(data), "\n")
+	if fromLine < 1 {
+		fromLine = 1
+	}
+	if toLine > len(lines) {
+		toLine = len(lines)
+	}
+	if fromLine > toLine {
+		return nil, os.ErrInvalid
+	}
+	return lines[fromLine-1 : toLine], nil
 }
 
 func kindForAttachment(path string) AttachmentKind {

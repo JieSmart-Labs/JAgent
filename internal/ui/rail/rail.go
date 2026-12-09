@@ -1,6 +1,7 @@
 package rail
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -16,34 +17,62 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// rightTabBar 是右栏顶部的多标签栏：标签放不下时整行横向滚动，末尾的新建
-// 按钮固定在栏内，任何时候都能点到。活动标签用强调色染底。
-func rightTabBar(a *app.App, c *ui.Context) {
-	ui.Row(c).FillWidth().Height(26).Gap(4).AlignItems(ui.Center).
+// railBandHeight 是标签胶囊与路径栏那行的高度。两处用同一个值，路径栏看
+// 上去才是标签栏下面的一条，而不是另一种尺寸。
+const railBandHeight = float32(26)
+
+// rightTabBar 是右栏顶部的多标签栏：标签与末尾的新建 ＋ 排在同一行，不滚动。
+// 可用宽度按标签数等分（上限 railTabMaxWidth），所以标签宽度彼此一致，栏窄
+// 时一起收窄、标题一起走省略号，＋ 始终在最后。
+func rightTabBar(a *app.App, c *ui.Context, width float32) {
+	ui.Row(c).FillWidth().Height(railBandHeight).Gap(4).AlignItems(ui.Center).
 		PaddingRight(app.RailTabRightInset).Children(func() {
-		ui.ScrollHorizontal(c).Grow(1).Children(func() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				for i := range a.RailTabs {
-					railTabChip(a, c, i)
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).
+			Clip().Children(func() {
+			// 每帧量一次可用宽度再等分：标签数变化时下帧就跟上。
+			per := railTabMaxWidth
+			if n := len(a.RailTabs); n > 0 {
+				if room := (width - float32(app.RailTabRightInset) - railPlusSize -
+					float32(n-1)*tabGap) / float32(n); room < per {
+					per = max(room, railTabMinWidth)
 				}
-			})
+			}
+			for i := range a.RailTabs {
+				railTabChip(a, c, i, per)
+			}
 		})
 		railPlusButton(a, c)
 	})
 }
 
-// railTabChip 画一个标签：图标、标题与关闭。整块可点，点中切换标签。
-func railTabChip(a *app.App, c *ui.Context, i int) {
+// railTabMaxWidth 是单个标签的宽度上限；没有它时标签会按标题撑得过宽。
+const railTabMaxWidth = float32(140)
+
+// railTabMinWidth 是标签的宽度下限：再窄连图标和关闭钮都放不下。
+const railTabMinWidth = float32(46)
+
+// tabGap 是标签之间的间隔。
+const tabGap = float32(4)
+
+// railPlusSize 是新建 ＋ 按钮的边长，算可用宽度时要从栏里扣掉。
+const railPlusSize = float32(24)
+
+// railTabChip 画一个标签：图标、标题与关闭。整块可点，点中切换标签。width
+// 由栏按标签数等分给出，标题按它省略。
+func railTabChip(a *app.App, c *ui.Context, i int, width float32) {
 	t := c.Theme()
 	tab := a.RailTabs[i]
 	active := i == a.RailActive
-	chip := ui.ButtonBase(c).Key(tab.Key).Height(26).Radius(8).Gap(5).
-		AlignItems(ui.Center).PaddingLeft(9).PaddingRight(4).
+	chip := ui.ButtonBase(c).Key(tab.Key).Height(railBandHeight).Width(width).
+		Radius(8).Gap(5).AlignItems(ui.Center).PaddingLeft(9).PaddingRight(4).
 		Label(tab.Label()).Tooltip(tab.Label()).Cursor(ui.CursorPointer)
 	base := ui.Color{}
 	if active {
 		base = t.Accent.Alpha(0.16)
 	}
+	// 右栏内容区是玻璃洞，洞里是清晰壁纸；胶囊自己得是磨砂面才看得出玻璃感，
+	// 单铺一层半透明色只会像色斑。
+	chip = kit.FrostSurface(chip, t, 20)
 	chip.Background(kit.HoverTint(chip, base, t.SurfaceHover.Alpha(0.55)))
 	icon := t.TextMuted
 	if active {
@@ -52,10 +81,12 @@ func railTabChip(a *app.App, c *ui.Context, i int) {
 	closed := false
 	chip.Children(func() {
 		kit.AppIcon(c, railTabIcon(tab.Kind), 14, icon, chip.Hovered())
+		// 标题吃掉图标与关闭钮之外的全部宽度，标签变窄时先省略它。
 		ui.Text(c, tab.Label()).FontSize(kit.TextSmall).FontWeight(500).
-			TextColor(t.Text).SingleLine().Ellipsis("…").MaxWidth(140)
+			TextColor(t.Text).SingleLine().Ellipsis("…").Shrink(1)
 
-		close := ui.ButtonBase(c).Size(18, 18).Radius(5).Center().
+		// 关闭钮不收缩，否则压到点不中。
+		close := ui.ButtonBase(c).Size(18, 18).Radius(5).Center().Shrink(0).
 			Label("关闭标签页").Tooltip("关闭标签页").Cursor(ui.CursorPointer)
 		close.Background(kit.HoverTint(close, ui.Color{}, t.SurfaceHover.Alpha(0.8)))
 		close.Children(func() {
@@ -75,8 +106,9 @@ func railTabChip(a *app.App, c *ui.Context, i int) {
 // railPlusButton 是标签栏末尾的新建按钮：追加一个选择页标签。
 func railPlusButton(a *app.App, c *ui.Context) {
 	t := c.Theme()
-	plus := ui.ButtonBase(c).Size(24, 24).Radius(7).Center().
+	plus := ui.ButtonBase(c).Size(railPlusSize, railPlusSize).Radius(7).Center().
 		Label("新建标签页").Tooltip("新建标签页").Cursor(ui.CursorPointer)
+	plus = kit.FrostSurface(plus, t, 20)
 	plus.Background(kit.HoverTint(plus, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
 	plus.Children(func() {
 		kit.AppIcon(c, kit.IconPlus, 14, t.TextMuted, plus.Hovered())
@@ -109,6 +141,7 @@ func railViewCard(a *app.App, c *ui.Context, icon *ui.SVG, title, subtitle strin
 	card := ui.ButtonBase(c).FillWidth().Padding(10, 10).Gap(10).Radius(12).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.5)).
 		Label("打开" + title).Tooltip("打开" + title).Cursor(ui.CursorPointer)
+	card = kit.FrostSurface(card, t, 20)
 	card.Background(kit.HoverTint(card, t.Surface.Alpha(0.30), t.SurfaceHover.Alpha(0.55)))
 	card = kit.PressFeedback(card)
 	card.Children(func() {
@@ -141,7 +174,8 @@ func railViewCard(a *app.App, c *ui.Context, icon *ui.SVG, title, subtitle strin
 }
 
 // filesView 是文件标签：左边目录树，右边文件内容。两列各自滚动，中间一条
-// 可拖动的分隔带调整左树宽度；双击分隔带复位。
+// 可拖动的分隔带调整左树宽度；双击分隔带复位。两列紧贴分隔带，不再各留
+// 内边距 —— 树本身的行首缩进已经给了呼吸，代码视图的 gutter 也有。
 func filesView(a *app.App, c *ui.Context, tab *app.RailTab, width float32) {
 	tree := railTreeWidth(a, width)
 	const band = app.ResizeBand
@@ -150,7 +184,7 @@ func filesView(a *app.App, c *ui.Context, tab *app.RailTab, width float32) {
 			uiexplorer.Tree(a, c, &tab.Tree)
 		})
 		railSplitBand(a, c, width, band)
-		ui.Box(c).Grow(1).FillHeight().PaddingLeft(10).Children(func() {
+		ui.Box(c).Grow(1).FillHeight().Children(func() {
 			railFileView(a, c, tab)
 		})
 	})
@@ -238,7 +272,13 @@ func railFileView(a *app.App, c *ui.Context, tab *app.RailTab) {
 		})
 	case file.Editor != nil && file.Mode == app.RailFileSource:
 		file.Editor.Theme = railCodeTheme(a, c)
-		editor.View(c, file.Editor).FillWidth().Grow(1).PaddingTop(4)
+		// 左移 4 DIP 吃掉编辑器给自己留的 gutter 外边距，行号贴着分隔带。
+		// 悬停加号与选区气泡叠在同一个定位盒里，坐标才好按编辑器的行算。
+		box := ui.Box(c).FillWidth().Grow(1)
+		box.Children(func() {
+			editor.View(c, file.Editor).FillWidth().FillHeight().PaddingTop(4).MarginStart(-4)
+			railLineActions(a, c, file, box)
+		})
 	case file.Editor != nil && file.Mode == app.RailFilePreview:
 		ensureRailMarkdown(a, c)
 		if file.Preview.Theme == nil {
@@ -251,6 +291,84 @@ func railFileView(a *app.App, c *ui.Context, tab *app.RailTab) {
 	}
 }
 
+// railLineActions 在代码视图上叠两层交互：鼠标停在行号槽时，那一行的行号
+// 位置换成「＋」，点一下把这一行加进下一条消息；选中一段正文时，选区上方
+// 浮出「添加到对话」气泡，点了把这几个行加进去。两层都用绝对定位叠在编辑
+// 器之上，位置由 editor.State 的 TextX 与 Rect 算出来 —— 坐标是编辑器框内
+// 的，所以直接叠在同一个父盒里。
+//
+// 悬停行用行高反推：逐行调 Rect 太贵，而软换行关闭时行高是固定的。
+func railLineActions(a *app.App, c *ui.Context, file *app.RailFile, box ui.Element) {
+	ed := file.Editor
+	if ed == nil {
+		return
+	}
+	// MarginStart(-4) 让编辑器整体左移了 4 DIP，行号槽右沿随之左移。
+	gutterX := ed.TextX() - 4
+	if x, y, inside := box.PointerPosition(); inside && x < gutterX {
+		if r, ok := ed.Rect(0); ok && r.H > 0 {
+			// 4 是编辑器自己的 PaddingTop。
+			line := int((y - 4) / r.H)
+			if line >= 0 && line < ed.Buffer.LineCount() {
+				railAddLineButton(a, c, ed, file, line, gutterX)
+			}
+		}
+	}
+	if sel := ed.Selection(); sel.Anchor != sel.Head {
+		from, to := sel.Anchor, sel.Head
+		if from > to {
+			from, to = to, from
+		}
+		railAddSelectionBubble(a, c, ed, file, from, to)
+	}
+}
+
+// railAddLineButton 把第 line 行（从 0 开始）的行号换成一个可点的 ＋。
+func railAddLineButton(a *app.App, c *ui.Context, ed *editor.State, file *app.RailFile, line int, gutterX float32) {
+	t := c.Theme()
+	r, ok := ed.Rect(ed.Buffer.Offset(editor.Pos{Line: line}))
+	if !ok {
+		return
+	}
+	el := ui.ButtonBase(c).Key(fmt.Sprintf("rail-add-line-%d", line)).
+		Absolute().Left(0).Top(r.Y).Width(gutterX).Height(r.H).Radius(4).Center().
+		Label(fmt.Sprintf("把第 %d 行添加到对话", line+1)).
+		Tooltip("添加到对话").Cursor(ui.CursorPointer)
+	// 底色随悬停加深：指针本来就在这一行上，常态也该看得出这是可点的加号。
+	el.Background(kit.HoverTint(el, t.Accent.Alpha(0.22), t.Accent.Alpha(0.42)))
+	el.Children(func() {
+		kit.AppIcon(c, kit.IconPlus, 13, t.AccentText, el.Hovered())
+	})
+	if el.Clicked() {
+		a.AddRailSnippetToChat(file.Path, line+1, line+1)
+	}
+}
+
+// railAddSelectionBubble 在选区上方浮一个「添加到对话」气泡。
+func railAddSelectionBubble(a *app.App, c *ui.Context, ed *editor.State, file *app.RailFile, from, to int) {
+	t := c.Theme()
+	r, ok := ed.Rect(from)
+	if !ok {
+		return
+	}
+	fromLine := ed.Buffer.Pos(from).Line + 1
+	toLine := ed.Buffer.Pos(to).Line + 1
+	el := ui.ButtonBase(c).Key("rail-add-selection").
+		Absolute().Right(8).Top(max(0, r.Y-30)).Height(24).Padding(0, 10).Gap(5).
+		Radius(12).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Label(fmt.Sprintf("把第 %d–%d 行添加到对话", fromLine, toLine)).
+		Tooltip("添加到对话")
+	el = kit.FrostSurface(el, t, 20)
+	el.Background(kit.HoverTint(el, t.Accent.Alpha(0.10), t.Accent.Alpha(0.22)))
+	el.Children(func() {
+		kit.AppIcon(c, kit.IconMessage, 12, t.Accent, el.Hovered())
+		ui.Text(c, "添加到对话").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Text)
+	})
+	if el.Clicked() {
+		a.AddRailSnippetToChat(file.Path, fromLine, toLine)
+	}
+}
+
 // railFileName 是内容区顶部的一行：文件名与 Markdown 的预览/源码开关。
 func railFileName(c *ui.Context, file *app.RailFile) {
 	t := c.Theme()
@@ -258,9 +376,12 @@ func railFileName(c *ui.Context, file *app.RailFile) {
 		ui.Text(c, file.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
 			SingleLine().Ellipsis("…").Grow(1).Tooltip(file.Path)
 		if file.Mode == app.RailFileDiff && file.Diff != nil {
-			ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).
-				TextColor(t.TextMuted).Padding(2, 6).Radius(kit.RadiusChip).
-				Background(t.SurfaceHover.Alpha(0.6))
+			chip := ui.Box(c).Padding(2, 6).Radius(kit.RadiusChip)
+			chip = kit.FrostSurface(chip, t, 20)
+			chip.Background(t.SurfaceHover.Alpha(0.6))
+			chip.Children(func() {
+				ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+			})
 			return
 		}
 		if file.Editor == nil || !isMarkdownName(file.Name) {
@@ -324,7 +445,7 @@ func railTerminalView(a *app.App, c *ui.Context, tab *app.RailTab) {
 	sess := &tab.Term
 	sess.Ensure(a.WorkspaceRoot)
 	sess.CheckExit()
-	ui.Row(c).FillWidth().Height(26).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(railBandHeight).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, a.WorkspaceRoot).FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.85)).
 			SingleLine().Ellipsis("…").Grow(1).Tooltip(a.WorkspaceRoot)
 		if sess.Exited {
@@ -362,7 +483,7 @@ func isMarkdownName(name string) bool {
 // 的内容。width 是栏的完整宽度，用于在窄窗口里给选择页做紧凑排版、并决定
 // 左树的宽度。
 func View(a *app.App, c *ui.Context, width float32) {
-	rightTabBar(a, c)
+	rightTabBar(a, c, width)
 	tab := a.ActiveRailTab()
 	if tab == nil {
 		return
@@ -386,80 +507,122 @@ func railPathBar(a *app.App, c *ui.Context, tab *app.RailTab, width float32) {
 	if file == nil {
 		return
 	}
-	ui.Row(c).FillWidth().Height(26).Gap(6).AlignItems(ui.Center).Children(func() {
-		railBreadcrumb(c, a.RailBreadcrumb(file.Path), width)
+	// 行高与标签胶囊一致（26），打开按钮填满这一行。
+	ui.Row(c).FillWidth().Height(railBandHeight).Gap(6).AlignItems(ui.Center).Children(func() {
+		railBreadcrumb(a, c, file, width)
 		railOpenerButton(a, c, file.Path)
 	})
 }
 
-// railBreadcrumb 画路径段，用 > 分隔；最后一段是文件名，用正文色与加粗，
-// 其余段弱化。放不下时从前面截断，文件名始终可见。
-func railBreadcrumb(c *ui.Context, parts []string, width float32) {
-	t := c.Theme()
-	ui.Row(c).Grow(1).Gap(4).AlignItems(ui.Center).Clip().Children(func() {
-		// 窄栏只留最后两段，否则文件名会被挤掉。
-		show := parts
-		if width < 300 && len(parts) > 2 {
-			show = parts[len(parts)-2:]
-		} else if len(parts) > 4 {
-			show = parts[len(parts)-4:]
-		}
-		for i, part := range show {
-			if i > 0 {
-				ui.Text(c, ">").FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.55))
-			}
-			last := i == len(show)-1
-			color := t.TextMuted.Alpha(0.8)
-			weight := 400
-			if last {
-				color = t.Text
-				weight = 500
-			}
-			ui.Text(c, part).FontSize(kit.TextMeta).FontWeight(weight).TextColor(color).
-				SingleLine().Ellipsis("…").Tooltip(part)
-		}
-	})
+// railBreadcrumb 画路径：用 MyGo 的 ui.Breadcrumbs，chevron 分隔、末段是当前
+// 文件（正文色、加粗、不可点），其余段弱化，点它在文件树里展开到那一层。
+// 放不下时由 Breadcrumbs 自己省略，文件名始终可见。
+func railBreadcrumb(a *app.App, c *ui.Context, file *app.RailFile, width float32) {
+	parts := a.RailBreadcrumb(file.Path)
+	// 选中下标每帧从「末段」起算：用户点了中间某段，就在树里展开到那里，
+	// 然后把 -1 写回，免得下一次重绘还带着旧的选中。
+	a.RailCrumbPick = -1
+	crumb := ui.Breadcrumbs(c, parts, &a.RailCrumbPick).Grow(1).Clip().Label("路径")
+	if crumb.Changed() && a.RailCrumbPick >= 0 && a.RailCrumbPick < len(parts)-1 {
+		a.RevealRailCrumb(parts[:a.RailCrumbPick+1])
+	}
 }
 
-// railOpenerButton 是打开方式按钮：系统默认程序在最前，其余注册的应用在
-// 后面；系统还没有结果时显示「打开…」。菜单在窗口内自绘，与右栏其它弹层
-// 用同一套材质，和右键菜单看起来是一套。
+// railOpenerButton 是路径栏右端的打开控件，用 MyGo 的 ui.SplitButton：左段
+// 画系统默认应用的图标，点一下就用它打开；右段是箭头，点开能用这个文件的
+// 应用清单 —— 每项带自己的图标，末尾「其他方式打开」弹系统的应用选择框。
+// 分隔线、圆角、两段各自的悬停态都由 SplitButton 负责。图标慢一拍到：清单
+// 先出，图标取回后逐个补上。
 func railOpenerButton(a *app.App, c *ui.Context, path string) {
-	t := c.Theme()
 	openers := a.RailOpenersFor(path)
-	label := "打开"
-	switch {
-	case openers.Loading:
-		label = "打开…"
-	case len(openers.Items) > 0:
-		label = "打开方式"
-	}
-	b := ui.ButtonBase(c).Height(22).Padding(0, 8).Gap(4).Radius(6).
-		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)
-	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.5)))
-	b.Children(func() {
-		kit.AppIcon(c, kit.IconFileLines, 12, t.TextMuted, b.Hovered())
-		ui.Text(c, label).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+	def := railDefaultOpener(openers)
+	// 行高与标签胶囊一致（26），打开按钮整组撑满这一行。右栏内容区是玻璃洞，
+	// 洞里没有玻璃打底，按钮自己得是磨砂面才看得出玻璃感。
+	split := ui.SplitButton(c, "")
+	split.Group.Height(railBandHeight)
+	split.Group = kit.FrostSurface(split.Group, c.Theme(), 20)
+	split.Button.Key("rail-opener-open").Height(railBandHeight).Padding(0, 8).Radius(8).
+		Label(railOpenerLabel(def, openers)).Tooltip(railOpenerTooltip(def, openers))
+	split.Arrow.Key("rail-opener-menu").Height(railBandHeight).Radius(8).
+		Label("选择打开方式").Tooltip("选择打开方式")
+	split.Button.Children(func() {
+		railOpenerIcon(a, c, def, 18)
 	})
-	b.PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item("默认程序").Chosen() {
-			a.OpenRailFileWith(path, "")
+	if split.Button.Clicked() {
+		if def != nil {
+			a.OpenRailFileWith(path, def.Path)
+		} else {
+			a.OpenRailFileWithOther(path)
 		}
-		if len(openers.Items) == 0 {
-			return
-		}
-		m.Separator()
+	}
+	split.Arrow.PopoverMenuButton(func(m *ui.Menu) {
 		for _, opener := range openers.Items {
 			opener := opener
-			item := m.Item(opener.Name)
-			if opener.Default {
-				item = item.Checked(true)
+			item := m.Item(opener.Name).ID(opener.Path)
+			if img := a.RailOpenerIcon(opener.Path, opener.Icon); img.Menu != nil {
+				item.Icon(img.Menu)
 			}
 			if item.Chosen() {
 				a.OpenRailFileWith(path, opener.Path)
 			}
 		}
+		if len(openers.Items) > 0 {
+			m.Separator()
+		}
+		if m.Item("其他方式打开").Chosen() {
+			a.OpenRailFileWithOther(path)
+		}
 	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+}
+
+// railDefaultOpener 返回清单里的默认应用；清单还没到时是 nil。
+func railDefaultOpener(openers *app.RailOpeners) *app.RailOpener {
+	for i := range openers.Items {
+		if openers.Items[i].Default {
+			return &openers.Items[i]
+		}
+	}
+	return nil
+}
+
+// railOpenerIcon 画一个应用图标：拿到位图就画，没拿到画一个与图标同尺寸的
+// 淡色方块占位，免得按钮宽度在图标到达时跳动。
+func railOpenerIcon(a *app.App, c *ui.Context, opener *app.RailOpener, size float32) {
+	t := c.Theme()
+	if opener == nil {
+		kit.AppIcon(c, kit.IconFile, size, t.TextMuted, false)
+		return
+	}
+	src := a.RailOpenerIcon(opener.Path, opener.Icon).Picture
+	if src == nil {
+		ui.Box(c).Size(size, size).Radius(3).Background(t.TextMuted.Alpha(0.18))
+		return
+	}
+	ui.Image(c, src).Size(size, size).Fit(ui.Contain)
+}
+
+// railOpenerLabel 是左段的可访问名：查到默认应用时是它的名字，还在查或
+// 没有清单时是「打开…」/「打开」。
+func railOpenerLabel(def *app.RailOpener, openers *app.RailOpeners) string {
+	if def != nil {
+		return def.Name
+	}
+	if openers.Loading {
+		return "打开…"
+	}
+	return "打开"
+}
+
+// railOpenerTooltip 说明点左段会发生什么：有默认应用就说用哪个程序打开，
+// 没有时说明会弹系统的选择框。
+func railOpenerTooltip(def *app.RailOpener, openers *app.RailOpeners) string {
+	switch {
+	case openers.Loading:
+		return "正在查找能打开这个文件的应用"
+	case def != nil:
+		return "用 " + def.Name + " 打开"
+	}
+	return "用其他方式打开"
 }
 
 // railTabIcon 返回标签种类对应的图标。

@@ -93,6 +93,39 @@ func (a *App) OpenRailFileAt(path, diffOld, diffNew string) {
 		logx.SafePath(path), file.Diff != nil, file.Err)
 }
 
+// RevealRailCrumb 在文件树里展开到面包屑点中的那一层。parts 是从工作区名
+// 开始的路径段（RailBreadcrumb 的返回值），最后一段是目录名；工作区外的
+// 路径不参与树，只记日志。
+func (a *App) RevealRailCrumb(parts []string) {
+	root := a.WorkspaceRoot
+	if root == "" || len(parts) == 0 {
+		return
+	}
+	// 第一段是工作区的目录名，从它下面开始拼。
+	if a.ExplorerExpanded == nil {
+		a.ExplorerExpanded = map[string]bool{}
+	}
+	cur := root
+	for _, seg := range parts[1:] {
+		cur = filepath.Join(cur, seg)
+		a.ExplorerExpanded[cur] = true
+	}
+	logx.Verbosef("rail", "crumb reveal dir=%s", logx.SafePath(cur))
+}
+
+// gutterDigitsFor 返回行号槽该预留的位数：按文件行数的十进制位数，至少 1
+// 位。MyGo 的默认值是 3 位，十几行的文件会因此空掉两个字符的宽度。
+func gutterDigitsFor(lines int) int {
+	if lines < 10 {
+		return 1
+	}
+	digits := 0
+	for ; lines > 0; lines /= 10 {
+		digits++
+	}
+	return digits
+}
+
 // expandTreeTo 把文件树展开到目标文件的父目录。工作区外的路径不参与树，
 // 只记日志，因为树上根本没有它。
 func (a *App) expandTreeTo(abs string) {
@@ -183,8 +216,14 @@ func readRailFile(root, path string) *RailFile {
 		Buffer:      buf,
 		ReadOnly:    true,
 		LineNumbers: editor.LineNumbersOn,
-		Label:       file.Name,
-		SoftWrap:    isRailMarkdown(abs),
+		// 行号槽的位数按这个文件实际的行数给，不按 MyGo 默认的 3 位预留：
+		// 十几行的文件左边会空出两三个字符的宽度。行数变多时编辑器自己会扩。
+		GutterDigits: gutterDigitsFor(buf.LineCount()),
+		// 只读预览不需要折叠：行号右侧那个倒三角既占宽度又没有实际用处，
+		// 关掉之后行号能贴着文本。
+		NoFolding: true,
+		Label:     file.Name,
+		SoftWrap:  isRailMarkdown(abs),
 	}
 	if isRailMarkdown(abs) {
 		file.Mode = RailFilePreview

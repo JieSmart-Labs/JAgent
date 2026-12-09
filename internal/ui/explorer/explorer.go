@@ -17,7 +17,7 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 	indent := float32(6 + depth*13)
 	if listing.Err != "" {
 		ui.Text(c, "无法读取："+listing.Err).FontSize(kit.TextMeta).TextColor(t.Danger).
-			PaddingY(4).PaddingLeft(indent).PaddingRight(6)
+			PaddingY(4).PaddingLeft(indent).PaddingRight(2)
 		return
 	}
 	active := activeFile(a)
@@ -29,7 +29,7 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 			row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
 				AlignItems(ui.Center).Justify(ui.Start).Gap(5).
 				Label(entry.Name).Cursor(ui.CursorPointer).
-				PaddingY(0).PaddingLeft(indent).PaddingRight(6)
+				PaddingY(0).PaddingLeft(indent).PaddingRight(2)
 			row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
 			row.Children(func() {
 				chev := kit.AppIcon(c, kit.IconChevronDown, 9, t.TextMuted, row.Hovered())
@@ -52,7 +52,7 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 	}
 	if listing.More > 0 {
 		ui.Textf(c, "还有 %d 项未显示", listing.More).FontSize(kit.TextMeta).TextColor(t.TextMuted).
-			PaddingY(4).PaddingLeft(indent + 14).PaddingRight(6)
+			PaddingY(4).PaddingLeft(indent + 14).PaddingRight(2)
 	}
 }
 
@@ -65,7 +65,7 @@ func explorerFileRow(a *app.App, c *ui.Context, entry app.ExplorerEntry, indent 
 	row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
 		AlignItems(ui.Center).Justify(ui.Start).Gap(5).
 		Label(entry.Name).Tooltip(entry.Name).
-		Cursor(ui.CursorPointer).PaddingY(0).PaddingLeft(indent).PaddingRight(6)
+		Cursor(ui.CursorPointer).PaddingY(0).PaddingLeft(indent).PaddingRight(2)
 	color := t.TextMuted
 	base := ui.Color{}
 	if selected {

@@ -48,6 +48,9 @@ func (a *App) Send() bool {
 	}
 	text := strings.TrimSpace(a.Doc.Text().PlainText())
 	named := a.NamedSkillsFromDoc()
+	// 从代码视图挑的片段总要带上正文：用户挑它就是为了让模型看到这段代码，
+	// 而不是给个文件名让它自己去读。整份文件附件仍只列文件名。
+	text = appendAttachedSnippets(text, a.Attachments)
 	if text == "" && len(a.Attachments) > 0 {
 		text = attachmentMessage(a.Attachments)
 	}

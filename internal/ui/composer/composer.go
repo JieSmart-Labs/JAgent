@@ -536,9 +536,16 @@ func usageTokens(n int) string {
 	return app.FormatTokens(n)
 }
 
-// attachmentKindLabel 返回卡片第二行的文字。
-func attachmentKindLabel(kind app.AttachmentKind) string {
-	switch kind {
+// attachmentKindLabel 是附件卡片第二行：带行号的代码片段显示范围，其余
+// 按种类给一句话。
+func attachmentKindLabel(att app.Attachment) string {
+	if att.Snippet != "" {
+		if att.LineFrom == att.LineTo {
+			return fmt.Sprintf("第 %d 行", att.LineFrom)
+		}
+		return fmt.Sprintf("第 %d–%d 行", att.LineFrom, att.LineTo)
+	}
+	switch att.Kind {
 	case app.AttachText:
 		return "文本"
 	case app.AttachImage:
@@ -606,7 +613,7 @@ func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 		})
 		ui.Column(c).Gap(1).Shrink(1).Children(func() {
 			ui.Text(c, att.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine().Ellipsis("…")
-			ui.Text(c, attachmentKindLabel(att.Kind)).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+			ui.Text(c, attachmentKindLabel(att)).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
 		})
 		remove := ui.ButtonBase(c).Size(24, 24).Radius(12).Center().
 			Label("移除附件：" + att.Name).Tooltip("移除").

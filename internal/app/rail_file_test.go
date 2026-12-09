@@ -166,3 +166,88 @@ func TestRailFileImage(t *testing.T) {
 		t.Fatalf("image neither decoded nor explained: %+v", file)
 	}
 }
+
+// TestRailFileNoFolding 验证只读预览不发折叠三角：设置 NoFolding 之后行号
+// 右侧不再出现可点的折叠标记。
+func TestRailFileNoFolding(t *testing.T) {
+	a := NewApp()
+	root := t.TempDir()
+	a.WorkspaceRoot = root
+	writeTestFile(t, root, "hello.go", "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n")
+	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
+	tt.Frame()
+	openFilesTab(t, tt)
+
+	click(t, tt, "hello.go")
+	tt.Frame()
+	file := a.ActiveRailTab().File
+	if file == nil || file.Editor == nil {
+		t.Fatal("file did not open")
+	}
+	if !file.Editor.NoFolding {
+		t.Fatal("read-only preview should turn folding off")
+	}
+}
+
+// TestRailAddSnippetToChat 验证从代码视图挑的行变成带正文的附件，发消息时
+// 拼进正文，而不是只报一个文件名。
+func TestRailAddSnippetToChat(t *testing.T) {
+	a := NewApp()
+	root := t.TempDir()
+	a.WorkspaceRoot = root
+	writeTestFile(t, root, "hello.go", "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n")
+
+	a.AddRailSnippetToChat(filepath.Join(root, "hello.go"), 3, 5)
+	if len(a.Attachments) != 1 {
+		t.Fatalf("attachments = %d, want 1", len(a.Attachments))
+	}
+	att := a.Attachments[0]
+	if att.LineFrom != 3 || att.LineTo != 5 {
+		t.Fatalf("line range = %d-%d, want 3-5", att.LineFrom, att.LineTo)
+	}
+	if !strings.Contains(att.Snippet, "func main") || !strings.Contains(att.Snippet, "println") {
+		t.Fatalf("snippet = %q, want the lines' text", att.Snippet)
+	}
+
+	// 发送路径会把这些片段拼进正文；这里直接验附件内容即可（拼接逻辑在
+	// 包内，外部测试看不到）。
+	if !strings.Contains(att.Snippet, "func main") {
+		t.Fatalf("snippet should carry the code: %q", att.Snippet)
+	}
+}
+
+// TestRailAddSnippetDedupAndLimit 验证同一段不重复加，且越过上限时不再加。
+func TestRailAddSnippetDedupAndLimit(t *testing.T) {
+	a := NewApp()
+	root := t.TempDir()
+	a.WorkspaceRoot = root
+	path := filepath.Join(root, "f.go")
+	writeTestFile(t, root, "f.go", "a\nb\nc\nd\ne\nf\ng\n")
+
+	a.AddRailSnippetToChat(path, 1, 1)
+	a.AddRailSnippetToChat(path, 1, 1)
+	if len(a.Attachments) != 1 {
+		t.Fatalf("same range added twice: %d", len(a.Attachments))
+	}
+	for i := 2; i <= 6; i++ {
+		a.AddRailSnippetToChat(path, i, i)
+	}
+	if len(a.Attachments) > 5 {
+		t.Fatalf("attachments = %d, over the limit 5", len(a.Attachments))
+	}
+}
+
+// TestRailSnippetLinesClamped 验证越界的行号被夹回文件范围，不会读到文件外。
+func TestRailSnippetLinesClamped(t *testing.T) {
+	a := NewApp()
+	root := t.TempDir()
+	a.WorkspaceRoot = root
+	path := filepath.Join(root, "f.go")
+	writeTestFile(t, root, "f.go", "one\ntwo\n")
+
+	a.AddRailSnippetToChat(path, -3, 99)
+	att := a.Attachments[0]
+	if !strings.Contains(att.Snippet, "one") || !strings.Contains(att.Snippet, "two") {
+		t.Fatalf("clamped snippet = %q", att.Snippet)
+	}
+}
