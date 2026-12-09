@@ -19,8 +19,19 @@ import (
 // 框改用阴影和描边突出自己，其材质与应用其他部分一样读取场景。
 func View(a *app.App, c *ui.Context) {
 	t := c.Theme()
-	ui.DialogBase(c, &a.SettingsOpen, func(_, panel ui.Element) {
-		kit.FrostDialog(panel, t, 30).Width(740).Height(540).Padding(0).Gap(0).Radius(kit.RadiusDialog).
+	// 模型分区的双栏需要更宽的卡片；窗口不够宽时退回 740 的单栏布局。
+	w, _ := c.Size()
+	wide := a.SettingsTab == app.SettingsModels && settingsWide(w)
+	width, height := float32(740), float32(540)
+	if wide {
+		width, height = 880, 560
+	}
+	// DialogBase 在按 Escape 或点击外部时把 open 置为 false。这里传副本，
+	// 发现它被关掉时再走同一个关闭守卫：有未保存的模型输入就留着设置，
+	// 改为弹出保存询问；否则才真正关闭。
+	open := a.SettingsOpen
+	ui.DialogBase(c, &open, func(_, panel ui.Element) {
+		kit.FrostDialog(panel, t, 30).Width(width).Height(height).Padding(0).Gap(0).Radius(kit.RadiusDialog).
 			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.4)).
 			Key("settings-panel").
 			Transition(ui.ElementTransition{
@@ -47,7 +58,7 @@ func View(a *app.App, c *ui.Context) {
 						case app.SettingsWorkspace:
 							workspaceSettings(a, c)
 						case app.SettingsModels:
-							providerSettings(a, c)
+							providerSettings(a, c, wide)
 						case app.SettingsMCP:
 							mcpSettings(a, c)
 						case app.SettingsArchived:
@@ -60,6 +71,14 @@ func View(a *app.App, c *ui.Context) {
 			})
 		})
 	})
+	if a.SettingsOpen && !open {
+		a.RequestCloseSettings()
+	}
+}
+
+// settingsWide 报告窗口是否宽到能放下模型分区的 880 双栏卡片。
+func settingsWide(width float32) bool {
+	return width >= 960
 }
 
 // settingsSectionTint 是让分区列与内容区分开的淡淡色调：只上一层淡色而
@@ -81,7 +100,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 			ui.Text(c, "设置").FontSize(kit.TextHeading).FontWeight(600).TextColor(t.Text).Grow(1)
 			close := kit.IconButton(c, kit.IconX, 24, 12, "关闭设置")
 			if close.Clicked() {
-				a.SettingsOpen = false
+				a.RequestCloseSettings()
 			}
 		})
 
@@ -99,9 +118,6 @@ func settingsSections(a *app.App, c *ui.Context) {
 			selected := a.SettingsTab == i
 			row := kit.NavRowHover(c, section.Icon, section.Label, selected, 0.6)
 			if row.Clicked() {
-				if a.SettingsTab != i {
-					a.ArchiveConfirmID = ""
-				}
 				a.SettingsTab = i
 			}
 		}
@@ -210,7 +226,7 @@ func archivedSettings(a *app.App, c *ui.Context) {
 }
 
 // archivedConversationRow 是一条归档会话：标题、文件夹与归档时间，右侧
-// 是恢复与删除；删除先变成行内二次确认。
+// 是恢复与删除；删除会先弹出全局确认框。
 func archivedConversationRow(a *app.App, c *ui.Context, conv app.ConversationSummary) {
 	t := c.Theme()
 	title := strings.TrimSpace(conv.Title)
@@ -234,97 +250,260 @@ func archivedConversationRow(a *app.App, c *ui.Context, conv app.ConversationSum
 			ui.Text(c, meta).FontSize(kit.TextMeta).TextColor(t.TextMuted).
 				SingleLine().Ellipsis("…").Tooltip(conv.Workspace)
 		})
-		if a.ArchiveConfirmID == conv.ID {
-			if kit.ConfigButton(c, "取消", kit.ConfigNeutral, false).Clicked() {
-				a.ArchiveConfirmID = ""
-			}
-			if kit.ConfigButton(c, "确认删除", kit.ConfigDanger, false).Clicked() {
-				a.ArchiveConfirmID = ""
-				a.DeleteConversation(conv.ID)
-			}
-			return
-		}
 		if kit.ConfigButton(c, "恢复", kit.ConfigPrimary, false).Clicked() {
 			a.RestoreConversation(conv.ID)
 		}
 		if kit.ConfigButton(c, "删除", kit.ConfigDanger, false).Clicked() {
-			a.ArchiveConfirmID = conv.ID
+			a.BeginDeleteArchivedConversation(conv)
 		}
 	})
 }
 
-// providerSettings 是设置对话框的模型分区：提供商列表，或用户打开的
-// 提供商、模型列表或模型。
-func providerSettings(a *app.App, c *ui.Context) {
-	if a.ConfigProvider >= len(a.Providers) {
-		a.CloseConfigViews()
+// providerSettings 是设置对话框的模型分区。窗口够宽时用双栏（方案 B）：
+// 提供商列表常驻左侧，右侧是所选提供商的连接、模型与保存栏；窗口偏窄时
+// 退回逐层进入的单栏（方案 A），避免内容被挤成一条。
+func providerSettings(a *app.App, c *ui.Context, wide bool) {
+	if wide && a.ConfigPage == app.ConfigPageList && len(a.Providers) > 0 {
+		a.OpenProvider(0)
 	}
-	if a.ConfigProvider >= 0 && a.ConfigModel >= len(a.Providers[a.ConfigProvider].Models) {
-		a.ConfigModel = -1
-	}
-	switch {
-	case a.ConfigProvider >= 0 && a.ConfigFetched == a.ConfigProvider:
-		catalogView(a, c, a.ConfigProvider)
-	case a.ConfigProvider >= 0 && a.ConfigModel >= 0:
-		modelEditor(a, c, a.ConfigProvider, a.ConfigModel)
-	case a.ConfigProvider >= 0:
-		providerEditor(a, c, a.ConfigProvider)
+	switch a.ConfigPage {
+	case app.ConfigPageProvider, app.ConfigPageModel, app.ConfigPageCatalog:
+		if wide {
+			providerSplit(a, c)
+			return
+		}
+		switch a.ConfigPage {
+		case app.ConfigPageModel:
+			modelEditor(a, c, false)
+		case app.ConfigPageCatalog:
+			catalogView(a, c, false)
+		default:
+			providerEditor(a, c, false)
+		}
 	default:
-		providerList(a, c)
+		if wide {
+			providerSplit(a, c)
+			return
+		}
+		providerList(a, c, false)
 	}
 }
 
-// providerList 是提供商列表，带有添加按钮。
-func providerList(a *app.App, c *ui.Context) {
+// providerSplit 是方案 B 的双栏：左列提供商，右列当前页。
+func providerSplit(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().FillHeight().Gap(14).Children(func() {
+		providerSide(a, c)
+		ui.Box(c).Width(1).FillHeight().Background(t.Border.Alpha(0.35))
+		ui.Column(c).Grow(1).FillHeight().Children(func() {
+			switch a.ConfigPage {
+			case app.ConfigPageProvider:
+				providerEditor(a, c, true)
+			case app.ConfigPageModel:
+				modelEditor(a, c, true)
+			case app.ConfigPageCatalog:
+				catalogView(a, c, true)
+			default:
+				providerList(a, c, true)
+			}
+		})
+	})
+}
+
+// providerSide 是双栏布局的左列：提供商行、添加按钮与子代理模型选择。
+func providerSide(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c).Width(176).FillHeight().Children(func() {
+		ui.Row(c).FillWidth().Height(26).Padding(0, 2, 0, 6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "提供商").FontSize(kit.TextMeta).TextColor(t.TextMuted).Grow(1)
+			add := kit.IconButtonKeyed(c, "config-side-add", kit.IconPlus, 22, 7, "添加提供商")
+			if add.Clicked() {
+				a.RequestNewProvider()
+			}
+		})
+
+		ui.Scroll(c.Key("config-side-scroll")).FillWidth().Grow(1).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Padding(0, 0, 2, 0).Children(func() {
+				if len(a.Providers) == 0 {
+					ui.Text(c, "还没有提供商").FontSize(kit.TextMeta).TextColor(t.TextMuted).Padding(8, 8)
+				}
+				for i, p := range a.Providers {
+					providerSideRow(a, c, i, p)
+				}
+			})
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4)).MarginTop(10)
+		ui.Text(c, "子代理模型").FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(10)
+		subagentModelSelect(a, c, 152, true)
+	})
+}
+
+// providerSideRow 是双栏左列的一行提供商：状态点、名称与模型数。选中时
+// 铺一层强调色染过的磨砂，未选中悬停提亮。
+func providerSideRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
+	t := c.Theme()
+	selected := i == a.ConfigProvider && !a.ConfigNewProvider && a.ConfigPage != app.ConfigPageList
+	row := ui.ButtonBase(c.Key(fmt.Sprintf("config-side-%d", i))).
+		FillWidth().Height(50).Padding(0, 9).Gap(8).Radius(kit.RadiusControl).
+		AlignItems(ui.Center).Label(app.DisplayProviderName(p)).Cursor(ui.CursorPointer)
+	if selected {
+		kit.SelectedPane(row, t)
+	} else {
+		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	}
+	row.Children(func() {
+		dot := t.Success
+		if strings.TrimSpace(p.APIKey) == "" {
+			dot = t.Danger
+		}
+		ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(dot)
+		ui.Column(c).Grow(1).Gap(2).Children(func() {
+			color := t.TextMuted
+			if selected {
+				color = t.Text
+			}
+			ui.Text(c, app.DisplayProviderName(p)).FontSize(kit.TextSmall).FontWeight(500).
+				TextColor(color).SingleLine().Ellipsis("…")
+			ui.Textf(c, "%d 个模型", len(p.Models)).FontSize(kit.TextMeta).TextColor(t.TextMuted).
+				SingleLine()
+		})
+	})
+	if row.Clicked() {
+		a.RequestSwitchProvider(i)
+	}
+}
+
+// providerList 是单栏布局的提供商列表：标题、子代理模型与提供商卡片。
+func providerList(a *app.App, c *ui.Context, wide bool) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, "模型提供商").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
+			ui.Text(c, "模型").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
 			ui.Text(c, "配置模型来源，新对话从这些模型中选择。").
 				FontSize(kit.TextSmall).TextColor(t.TextMuted)
 		})
-		add := kit.ConfigButton(c, "添加提供商", kit.ConfigPrimary, false)
-		if add.Clicked() {
-			a.AddProvider()
+		// 双栏时提供商左列已有添加按钮，标题行不再重复。
+		if !wide {
+			add := kit.ConfigButton(c, "添加提供商", kit.ConfigPrimary, false)
+			if add.Clicked() {
+				a.AddProvider()
+			}
 		}
 	})
 
-	if a.ConfigError != "" {
-		ui.Text(c, a.ConfigError).FontSize(kit.TextMeta).TextColor(t.Danger).
-			MarginTop(8).SingleLine().Ellipsis("…").Tooltip(a.ConfigError)
+	// 双栏的子代理选择固定在左列底部，右侧空态不再重复一行。
+	if !wide {
+		subagentRow(a, c)
 	}
 
-	subagentModelRow(a, c)
-
-	ui.Scroll(c).FillWidth().Grow(1).MarginTop(14).Children(func() {
+	ui.Scroll(c.Key("config-provider-list")).FillWidth().Grow(1).MarginTop(14).Children(func() {
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			if len(a.Providers) == 0 {
-				ui.Column(c).FillWidth().Padding(16).Gap(4).Radius(kit.RadiusCard).
-					Background(t.Surface.Alpha(0.3)).Border(1, t.Border.Alpha(0.5)).
-					Children(func() {
-						ui.Text(c, "还没有配置提供商").FontSize(kit.TextSmall).FontWeight(500).
-							TextColor(t.Text)
-						ui.Text(c, "支持 OpenAI Chat、OpenAI Responses 与 Claude Messages。").
-							FontSize(kit.TextMeta).TextColor(t.TextMuted)
-					})
+				providerEmptyState(a, c)
+				return
 			}
-			for i, p := range a.Providers {
-				providerRow(a, c, i, p)
-			}
-			if len(a.Providers) == 0 {
-				ui.Text(c, "未配置提供商时，输入框使用内置示例模型。").
-					FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(4)
-			}
-			ui.Text(c, "配置以明文 JSON 保存在 ~/.jagent/config.json。").
-				FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(4)
+			providerGroup(a, c)
 		})
+	})
+
+	ui.Text(c, "配置以明文 JSON 保存在 ~/.jagent/config.json；API Key 不会写进日志。").
+		FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(8).SingleLine().Ellipsis("…")
+}
+
+// providerEmptyState 是还没有提供商时的整块提示。
+func providerEmptyState(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Grow(1).Center().Padding(28, 20).Gap(6).Children(func() {
+		ui.Box(c).Size(52, 52).Radius(26).Center().MarginBottom(4).
+			Background(t.Accent.Alpha(0.12)).Children(func() {
+			kit.AppIcon(c, kit.IconBulb, 22, t.Accent, false)
+		})
+		ui.Text(c, "还没有配置提供商").FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text)
+		ui.Text(c, "支持 OpenAI Chat、OpenAI Responses 与 Claude Messages。").
+			FontSize(kit.TextMeta).TextColor(t.TextMuted).MaxWidth(320).LineHeight(1.5)
+		if kit.ConfigButton(c, "添加提供商", kit.ConfigPrimary, false).MarginTop(8).Clicked() {
+			a.AddProvider()
+		}
 	})
 }
 
-// subagentModelRow 让用户为子代理单独挑一个模型。默认跟随当前模型；挑了
-// 之后按 provider/model 的稳定 ID 保存，配置变动不会指错模型。
-func subagentModelRow(a *app.App, c *ui.Context) {
+// providerGroup 是列表里的提供商卡片：行之间用淡分隔线，整组只有一层底。
+func providerGroup(a *app.App, c *ui.Context) {
 	t := c.Theme()
+	ui.Column(c).FillWidth().Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.2)).Children(func() {
+		for i, p := range a.Providers {
+			providerRow(a, c, i, p)
+			if i < len(a.Providers)-1 {
+				ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.35)).
+					MarginLeft(54)
+			}
+		}
+	})
+}
+
+// providerRow 是列表中的一行提供商：图标、名称与协议、模型数、密钥状态。
+func providerRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
+	t := c.Theme()
+	name := app.DisplayProviderName(p)
+	row := ui.ButtonBase(c.Key(fmt.Sprintf("config-provider-%d", i))).
+		FillWidth().Height(60).Padding(10, 12, 10, 14).Gap(11).
+		AlignItems(ui.Center).Label(name).Cursor(ui.CursorPointer)
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
+	row.Children(func() {
+		ui.Box(c).Size(30, 30).Radius(8).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
+			kit.AppIcon(c, kit.IconBrain, 15, t.Accent, row.Hovered())
+		})
+		ui.Column(c).Grow(1).Gap(2).Children(func() {
+			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
+					SingleLine().Ellipsis("…")
+				ui.Text(c, app.ProtocolLabel(p.Protocol)).FontSize(kit.TextMeta).TextColor(t.TextMuted).
+					Padding(2, 6).Radius(5).Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
+			})
+			meta, color := providerRowMeta(p, t)
+			ui.Text(c, meta).FontSize(kit.TextMeta).TextColor(color).SingleLine().Ellipsis("…")
+		})
+		kit.AppIcon(c, kit.IconChevronDown, 11, t.TextMuted, row.Hovered()).Rotate(-90)
+	})
+	if row.Clicked() {
+		a.OpenProvider(i)
+	}
+}
+
+// providerRowMeta 是提供商行的单行说明：模型数与密钥状态；缺密钥时用危险色。
+func providerRowMeta(p app.ProviderConfig, t *ui.Theme) (string, ui.Color) {
+	meta := fmt.Sprintf("%d 个模型 · API Key 已配置", len(p.Models))
+	if strings.TrimSpace(p.APIKey) == "" {
+		return fmt.Sprintf("%d 个模型 · 缺少 API Key", len(p.Models)), t.Danger
+	}
+	if len(p.Models) == 0 {
+		return "还没有模型", t.TextMuted
+	}
+	return meta, t.TextMuted
+}
+
+// subagentRow 是单栏布局里的子代理模型选择行。
+func subagentRow(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().MinHeight(64).Padding(11, 14).Gap(11).MarginTop(14).
+		Radius(kit.RadiusCard).Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.2)).
+		AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Size(30, 30).Radius(8).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
+			kit.AppIcon(c, kit.IconSparkles, 15, t.Accent, false)
+		})
+		ui.Column(c).Grow(1).Gap(2).Children(func() {
+			ui.Text(c, "子代理模型").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text)
+			ui.Text(c, "默认跟随当前模型；也可以在子代理定义里用 model 指定。").
+				FontSize(kit.TextMeta).TextColor(t.TextMuted).LineHeight(1.4)
+		})
+		subagentModelSelect(a, c, 168, false)
+	})
+}
+
+// subagentModelSelect 是子代理模型的下拉框；标签换成稳定 ID 落盘。
+func subagentModelSelect(a *app.App, c *ui.Context, width float32, compact bool) {
 	models := a.Models()
 	labels := make([]string, 0, len(models)+1)
 	labels = append(labels, "跟随当前模型")
@@ -346,155 +525,144 @@ func subagentModelRow(a *app.App, c *ui.Context) {
 			index = i
 		}
 	}
-	ui.Row(c).FillWidth().Gap(10).MarginTop(14).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(1).Children(func() {
-			ui.Text(c, "子代理模型").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text)
-			ui.Text(c, "子代理默认跟随当前模型；也可以在子代理定义里用 model 指定。").
-				FontSize(kit.TextMeta).TextColor(t.TextMuted)
-		})
-		ui.Box(c).Width(240).Children(func() {
-			// Select 把选中项存在 App 字段里，跨帧保留；变化时再按标签还原
-			// 稳定 ID 落盘。
-			if a.SubagentModelLabel == "" {
-				a.SubagentModelLabel = labels[index]
-			}
-			sel := ui.Select(c, &a.SubagentModelLabel, labels).FillWidth().Height(32).Label("子代理模型")
-			if !sel.Changed() {
-				return
-			}
-			for i, l := range labels {
-				if l != a.SubagentModelLabel || i >= len(keys) {
-					continue
-				}
-				if keys[i] == "" {
-					a.SetSubagentModel("", "")
-				} else if pid, mid, cut := strings.Cut(keys[i], "/"); cut {
-					a.SetSubagentModel(pid, mid)
-				}
-				return
-			}
-		})
-	})
-}
-
-// providerRow 是提供商列表中的一行。
-func providerRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
-	t := c.Theme()
-	name := app.DisplayProviderName(p)
-	row := ui.ButtonBase(c).FillWidth().Height(56).Padding(10, 12).Gap(10).Radius(10).
-		AlignItems(ui.Center).Label(name).Cursor(ui.CursorPointer)
-	if row.Hovered() {
-		row.Background(t.SurfaceHover.Alpha(0.5))
-	} else {
-		row.Background(t.Surface.Alpha(0.2))
+	if a.SubagentModelLabel == "" {
+		a.SubagentModelLabel = labels[index]
 	}
-	row.Children(func() {
-		ui.Box(c).Size(28, 28).Radius(8).Center().
-			Background(t.Accent.Alpha(0.12)).Children(func() {
-			kit.AppIcon(c, kit.IconBrain, 15, t.Accent, row.Hovered())
-		})
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
-				SingleLine().Ellipsis("…")
-			ui.Text(c, app.ProviderMeta(p)).FontSize(kit.TextMeta).TextColor(t.TextMuted).
-				SingleLine().Ellipsis("…")
-		})
-		kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, row.Hovered())
-	})
-	if row.Clicked() {
-		a.OpenProvider(i)
+	sel := ui.Select(c, &a.SubagentModelLabel, labels).Width(width).Height(30).Label("子代理模型")
+	if compact {
+		sel.MarginTop(6)
 	}
-}
-
-// providerEditor 是一个提供商的字段和模型。
-func providerEditor(a *app.App, c *ui.Context, pi int) {
-	t := c.Theme()
-	p := &a.Providers[pi]
-	if a.ConfigProtocol == "" {
-		a.ConfigProtocol = app.ProtocolLabel(p.Protocol)
+	if !sel.Changed() {
+		return
 	}
-
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		back := kit.ConfigButton(c, "返回", kit.ConfigNeutral, false)
-		if back.Clicked() {
-			a.CloseProvider()
+	for i, l := range labels {
+		if l != a.SubagentModelLabel || i >= len(keys) {
+			continue
 		}
-		ui.Text(c, app.DisplayProviderName(*p)).FontSize(kit.TextSection).FontWeight(600).
-			TextColor(t.Text).Grow(1).SingleLine().Ellipsis("…")
-	})
+		if keys[i] == "" {
+			a.SetSubagentModel("", "")
+		} else if pid, mid, cut := strings.Cut(keys[i], "/"); cut {
+			a.SetSubagentModel(pid, mid)
+		}
+		return
+	}
+}
 
-	ui.Row(c).FillWidth().Gap(10).MarginTop(14).Children(func() {
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "名称")
-			name := kit.ConfigInput(c, fmt.Sprintf("provider-%d-name", pi), "名称", "例如 OpenAI", &p.Name)
-			if name.Changed() {
-				a.SaveConfig()
+// providerEditor 是提供商详情：连接信息、模型列表与保存栏。wide 为真时
+// 在双栏右侧绘制，不显示返回按钮。
+func providerEditor(a *app.App, c *ui.Context, wide bool) {
+	t := c.Theme()
+	dirty := a.ConfigIsDirty()
+	ui.Column(c).FillWidth().FillHeight().Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(func() {
+			if !wide {
+				configBackButton(a, c, "返回提供商列表")
+			}
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, app.DisplayProviderName(a.ConfigDraft)).FontSize(kit.TextHeading).
+						FontWeight(600).TextColor(t.Text).SingleLine().Ellipsis("…")
+					ui.Text(c, app.ProtocolLabel(a.ConfigDraft.Protocol)).FontSize(kit.TextMeta).
+						TextColor(t.TextMuted).Padding(2, 6).Radius(5).
+						Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
+				})
+				meta, _ := providerRowMeta(a.ConfigDraft, t)
+				ui.Text(c, meta).FontSize(kit.TextMeta).
+					TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			})
+			if dirty {
+				dirtyChip(c, t)
 			}
 		})
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "ID")
-			id := kit.ConfigInput(c, fmt.Sprintf("provider-%d-id", pi), "ID", "例如 openai", &p.ID)
-			if id.Changed() {
-				a.SaveConfig()
-			}
-		})
-	})
 
-	ui.Row(c).FillWidth().Gap(10).MarginTop(10).Children(func() {
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "协议")
-			sel := ui.Select(c, &a.ConfigProtocol, app.ProtocolLabels()).
-				FillWidth().Height(32).Label("协议")
-			if sel.Changed() {
-				p.Protocol = app.ProtocolValue(a.ConfigProtocol)
-				a.SaveConfig()
-			}
+		ui.Scroll(c.Key("config-provider-scroll")).FillWidth().Grow(1).MarginTop(14).Children(func() {
+			providerFields(a, c)
 		})
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "Base URL")
-			base := kit.ConfigInput(c, fmt.Sprintf("provider-%d-base", pi), "Base URL", app.ProviderDefaultBaseURL(*p), &p.BaseURL)
-			if base.Changed() {
-				a.SaveConfig()
-			}
-		})
-	})
 
-	ui.Column(c).FillWidth().Gap(4).MarginTop(10).Children(func() {
-		kit.ConfigLabel(c, "API Key")
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			key := kit.ConfigInput(c, fmt.Sprintf("provider-%d-key", pi), "API Key", "sk-…", &p.APIKey).Grow(1)
-			if !a.ConfigReveal {
-				key.Password()
-			}
-			if key.Changed() {
-				a.SaveConfig()
-			}
-			reveal := "显示"
-			if a.ConfigReveal {
-				reveal = "隐藏"
-			}
-			if kit.ConfigButton(c, reveal, kit.ConfigNeutral, false).Clicked() {
-				a.ConfigReveal = !a.ConfigReveal
-			}
+		configSaveBar(a, c, "删除提供商", func() { a.BeginDeleteProvider() })
+	})
+}
+
+// configBackButton 是编辑页左上角的返回按钮：一个旋转成左箭头的下手形。
+func configBackButton(a *app.App, c *ui.Context, label string) {
+	t := c.Theme()
+	back := kit.IconButtonKeyed(c, "config-back", kit.IconChevronDown, 26, 13, label)
+	back.MarginTop(1)
+	back.Children(func() {
+		kit.AppIcon(c, kit.IconChevronDown, 13, t.TextMuted, back.Hovered()).Rotate(90)
+	})
+	if back.Clicked() {
+		a.BackConfigPage()
+	}
+}
+
+// providerFields 是连接卡片与模型列表，双栏与单栏共用。
+func providerFields(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	p := &a.ConfigDraft
+	ui.Text(c, "连接").FontSize(kit.TextMeta).TextColor(t.TextMuted)
+	ui.Column(c).FillWidth().Padding(13, 14).Gap(11).MarginTop(6).
+		Radius(kit.RadiusCard).Border(1, t.Border.Alpha(0.45)).
+		Background(t.Surface.Alpha(0.18)).Children(func() {
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Grow(1).Gap(4).Children(func() {
+				kit.ConfigLabel(c, "名称")
+				kit.ConfigInput(c, "provider-name", "名称", "例如 OpenAI", &p.Name)
+			})
+			ui.Column(c).Grow(1).Gap(4).Children(func() {
+				kit.ConfigLabel(c, "ID")
+				kit.ConfigInput(c, "provider-id", "ID", "例如 openai", &p.ID)
+			})
+		})
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Grow(1).Gap(4).Children(func() {
+				kit.ConfigLabel(c, "协议")
+				if ui.Select(c, &a.ConfigProtocol, app.ProtocolLabels()).
+					FillWidth().Height(32).Label("协议").Changed() {
+					p.Protocol = app.ProtocolValue(a.ConfigProtocol)
+				}
+			})
+			ui.Column(c).Grow(1).Gap(4).Children(func() {
+				kit.ConfigLabel(c, "Base URL")
+				kit.ConfigInput(c, "provider-base", "Base URL", app.ProviderDefaultBaseURL(*p), &p.BaseURL)
+			})
+		})
+		ui.Column(c).FillWidth().Gap(4).Children(func() {
+			kit.ConfigLabel(c, "API Key")
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				key := kit.ConfigInput(c, "provider-key", "API Key", "sk-…", &p.APIKey).Grow(1)
+				if !a.ConfigReveal {
+					key.Password()
+				}
+				label := "显示"
+				if a.ConfigReveal {
+					label = "隐藏"
+				}
+				if kit.ConfigButton(c, label, kit.ConfigNeutral, false).Clicked() {
+					a.ConfigReveal = !a.ConfigReveal
+				}
+			})
+			ui.Text(c, "明文保存在 ~/.jagent/config.json。").FontSize(kit.TextMeta).
+				TextColor(t.TextMuted).MarginTop(2)
 		})
 	})
 
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(14).Children(func() {
 		ui.Textf(c, "模型 %d", len(p.Models)).FontSize(kit.TextSmall).FontWeight(600).
 			TextColor(t.Text).Grow(1)
-		running := a.ConfigRunning[app.FetchKey(pi)]
+		running := a.ConfigRunning[app.FetchKey(a.ConfigProvider)]
 		fetchLabel := "获取模型列表"
 		if running {
 			fetchLabel = "获取中…"
 		}
 		if kit.ConfigButton(c, fetchLabel, kit.ConfigNeutral, running).Clicked() {
-			a.FetchModels(pi)
+			a.FetchModels()
 		}
 		if kit.ConfigButton(c, "添加模型", kit.ConfigPrimary, false).Clicked() {
-			a.AddModel(pi)
+			a.AddModel()
 		}
 	})
-	if note, ok := a.ConfigNotes[app.FetchKey(pi)]; ok {
+	if note, ok := a.ConfigNotes[app.FetchKey(a.ConfigProvider)]; ok {
 		color := t.TextMuted
 		if note.Bad {
 			color = t.Danger
@@ -503,45 +671,32 @@ func providerEditor(a *app.App, c *ui.Context, pi int) {
 			MarginTop(4).SingleLine().Ellipsis("…").Tooltip(note.Text)
 	}
 
-	ui.Scroll(c).FillWidth().Grow(1).MarginTop(6).Children(func() {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			if len(p.Models) == 0 {
-				ui.Text(c, "还没有模型。点「获取模型列表」从提供商拉取，或手动添加。").
-					FontSize(kit.TextMeta).TextColor(t.TextMuted).Padding(4, 2)
-			}
-			for mi := range p.Models {
-				modelRow(a, c, pi, mi)
-			}
-		})
-	})
-
-	ui.Row(c).FillWidth().MarginTop(8).Children(func() {
-		label := "删除提供商"
-		if a.ConfigConfirm {
-			label = "确认删除提供商"
-		}
-		if kit.ConfigButton(c, label, kit.ConfigDanger, false).Clicked() {
-			if a.ConfigConfirm {
-				a.RemoveProvider(pi)
-			} else {
-				a.ConfigConfirm = true
+	if len(p.Models) == 0 {
+		ui.Text(c, "还没有模型。点「获取模型列表」从提供商拉取，或手动添加。").
+			FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(10).Padding(0, 2)
+		return
+	}
+	ui.Column(c).FillWidth().MarginTop(8).Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.18)).Children(func() {
+		for mi := range p.Models {
+			modelRow(a, c, mi)
+			if mi < len(p.Models)-1 {
+				ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.3)).MarginLeft(14)
 			}
 		}
 	})
 }
 
-// modelRow 是提供商模型列表中的一行，带有测试按钮和上次测试结果。
-func modelRow(a *app.App, c *ui.Context, pi, mi int) {
+// modelRow 是提供商里的一个模型：名称、元信息与测试按钮；点行进入模型页。
+func modelRow(a *app.App, c *ui.Context, mi int) {
 	t := c.Theme()
-	m := &a.Providers[pi].Models[mi]
-	note, hasNote := a.ConfigNotes[app.TestKey(pi, mi)]
-	running := a.ConfigRunning[app.TestKey(pi, mi)]
+	m := &a.ConfigDraft.Models[mi]
+	note, hasNote := a.ConfigNotes[app.TestKey(a.ConfigProvider, mi)]
+	running := a.ConfigRunning[app.TestKey(a.ConfigProvider, mi)]
 
-	row := ui.Row(c).FillWidth().Padding(8, 10).Gap(8).Radius(10).
+	row := ui.Row(c).FillWidth().MinHeight(56).Padding(8, 12).Gap(8).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if row.Hovered() {
-		row.Background(t.SurfaceHover.Alpha(0.5))
-	}
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	row.Children(func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			ui.Text(c, app.DisplayModelName(*m)).FontSize(kit.TextSmall).FontWeight(500).
@@ -566,181 +721,269 @@ func modelRow(a *app.App, c *ui.Context, pi, mi int) {
 			label = "测试中…"
 		}
 		if kit.ConfigButton(c, label, kit.ConfigNeutral, running).Clicked() {
-			a.TestModel(pi, mi)
+			a.TestModel(mi)
 		}
+		kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, row.Hovered()).Rotate(-90)
 	})
 	if row.Clicked() {
-		a.OpenModel(pi, mi)
+		a.OpenModel(mi)
 	}
 }
 
-// modelEditor 是一个模型的字段。
-func modelEditor(a *app.App, c *ui.Context, pi, mi int) {
+// modelEditor 是一个模型的字段：名称、ID、上下文、输出与思考强度。
+func modelEditor(a *app.App, c *ui.Context, wide bool) {
 	t := c.Theme()
-	p := &a.Providers[pi]
-	m := &p.Models[mi]
-
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		back := kit.ConfigButton(c, "返回", kit.ConfigNeutral, false)
-		if back.Clicked() {
-			a.CloseModel()
-		}
-		ui.Text(c, app.DisplayModelName(*m)).FontSize(kit.TextSection).FontWeight(600).
-			TextColor(t.Text).Grow(1).SingleLine().Ellipsis("…")
-	})
-
-	ui.Row(c).FillWidth().Gap(10).MarginTop(14).Children(func() {
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "名称")
-			name := kit.ConfigInput(c, fmt.Sprintf("model-%d-%d-name", pi, mi), "名称", "例如 GPT-5.2", &m.Name)
-			if name.Changed() {
-				a.SaveConfig()
+	m := &a.ConfigDraftModel
+	dirty := a.ConfigIsDirty()
+	ui.Column(c).FillWidth().FillHeight().Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(func() {
+			configBackButton(a, c, "返回提供商")
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, app.DisplayModelName(*m)).FontSize(kit.TextHeading).FontWeight(600).
+						TextColor(t.Text).SingleLine().Ellipsis("…")
+					ui.Text(c, app.DisplayProviderName(a.ConfigDraft)).FontSize(kit.TextMeta).
+						TextColor(t.TextMuted).Padding(2, 6).Radius(5).
+						Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
+				})
+				ui.Text(c, m.ID).FontSize(kit.TextMeta).TextColor(t.TextMuted).
+					SingleLine().Ellipsis("…")
+			})
+			if dirty {
+				dirtyChip(c, t)
 			}
 		})
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "模型 ID")
-			id := kit.ConfigInput(c, fmt.Sprintf("model-%d-%d-id", pi, mi), "模型 ID", "例如 gpt-5.2", &m.ID)
-			if id.Changed() {
-				a.SaveConfig()
-			}
-		})
-	})
 
-	ui.Row(c).FillWidth().Gap(10).MarginTop(10).Children(func() {
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "上下文窗口")
-			in := kit.ConfigInput(c, fmt.Sprintf("model-%d-%d-context", pi, mi), "上下文窗口", "例如 200000 或 200k", &a.ConfigContext)
-			if in.Changed() {
-				if v, ok := app.ParseTokenCount(a.ConfigContext); ok {
-					m.Context = v
+		ui.Scroll(c.Key("config-model-scroll")).FillWidth().Grow(1).MarginTop(14).Children(func() {
+			ui.Text(c, "模型").FontSize(kit.TextMeta).TextColor(t.TextMuted)
+			ui.Column(c).FillWidth().Padding(13, 14).Gap(11).MarginTop(6).
+				Radius(kit.RadiusCard).Border(1, t.Border.Alpha(0.45)).
+				Background(t.Surface.Alpha(0.18)).Children(func() {
+				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.End).Children(func() {
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						kit.ConfigLabel(c, "名称")
+						kit.ConfigInput(c, "model-name", "名称", "例如 GPT-5.2", &m.Name)
+					})
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						kit.ConfigLabel(c, "模型 ID")
+						kit.ConfigInput(c, "model-id", "模型 ID", "例如 gpt-5.2", &m.ID)
+					})
+				})
+				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.End).Children(func() {
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						kit.ConfigLabel(c, "上下文窗口")
+						if in := kit.ConfigInput(c, "model-context", "上下文窗口", "例如 200000 或 200k", &a.ConfigContext); in.Changed() {
+							if v, ok := app.ParseTokenCount(a.ConfigContext); ok {
+								m.Context = v
+							}
+						}
+					})
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						kit.ConfigLabel(c, "最大输出")
+						if in := kit.ConfigInput(c, "model-output", "最大输出", "例如 128000 或 128k", &a.ConfigOutput); in.Changed() {
+							if v, ok := app.ParseTokenCount(a.ConfigOutput); ok {
+								m.Output = v
+							}
+						}
+					})
+				})
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					kit.ConfigLabel(c, "思考强度")
+					if in := kit.ConfigInput(c, "model-efforts", "思考强度", "低, 中, 高", &a.ConfigEfforts); in.Changed() {
+						m.Efforts = app.ParseEfforts(a.ConfigEfforts)
+					}
+					ui.Text(c, "用逗号分隔；输入框的强度滑杆按这里的顺序显示。").
+						FontSize(kit.TextMeta).TextColor(t.TextMuted)
+				})
+			})
+			if note, ok := a.ConfigNotes[app.TestKey(a.ConfigProvider, a.ConfigModel)]; ok {
+				color := t.TextMuted
+				if note.Bad {
+					color = t.Danger
 				}
-				a.SaveConfig()
+				ui.Text(c, note.Text).FontSize(kit.TextMeta).TextColor(color).
+					MarginTop(8).LineHeight(1.45)
 			}
 		})
-		ui.Column(c).Grow(1).Gap(4).Children(func() {
-			kit.ConfigLabel(c, "最大输出")
-			in := kit.ConfigInput(c, fmt.Sprintf("model-%d-%d-output", pi, mi), "最大输出", "例如 128000 或 128k", &a.ConfigOutput)
-			if in.Changed() {
-				if v, ok := app.ParseTokenCount(a.ConfigOutput); ok {
-					m.Output = v
-				}
-				a.SaveConfig()
+
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(8).Children(func() {
+			configDirtyStatus(a, c)
+			ui.Spacer(c)
+			running := a.ConfigRunning[app.TestKey(a.ConfigProvider, a.ConfigModel)]
+			label := "测试模型"
+			if running {
+				label = "测试中…"
+			}
+			if kit.ConfigButton(c, label, kit.ConfigNeutral, running).Clicked() {
+				a.TestModel(a.ConfigModel)
+			}
+			if configDangerLink(c, kit.IconTrash, "删除模型").Clicked() {
+				a.BeginDeleteModel()
+			}
+			save := kit.ConfigButton(c, "保存", kit.ConfigPrimary, !a.ConfigIsDirty())
+			if save.Clicked() {
+				a.SaveConfigPage()
 			}
 		})
 	})
+}
 
-	ui.Column(c).FillWidth().Gap(4).MarginTop(10).Children(func() {
-		kit.ConfigLabel(c, "思考强度")
-		in := kit.ConfigInput(c, fmt.Sprintf("model-%d-%d-efforts", pi, mi), "思考强度", "低, 中, 高", &a.ConfigEfforts)
-		if in.Changed() {
-			m.Efforts = app.ParseEfforts(a.ConfigEfforts)
-			a.SaveConfig()
-		}
-		ui.Text(c, "用逗号分隔，输入框的强度滑杆按这里的顺序显示。").
-			FontSize(kit.TextMeta).TextColor(t.TextMuted)
+// dirtyChip 是标题旁的未保存标记。
+func dirtyChip(c *ui.Context, t *ui.Theme) {
+	ui.Row(c).Height(20).Padding(0, 7).Radius(6).Gap(5).AlignItems(ui.Center).
+		Background(t.Warning.Alpha(0.13)).Children(func() {
+		ui.Box(c).Size(6, 6).Radius(3).Background(t.Warning)
+		ui.Text(c, "未保存").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Warning).SingleLine()
 	})
+}
 
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(14).Children(func() {
-		running := a.ConfigRunning[app.TestKey(pi, mi)]
-		label := "测试模型"
-		if running {
-			label = "测试中…"
-		}
-		if kit.ConfigButton(c, label, kit.ConfigPrimary, running).Clicked() {
-			a.TestModel(pi, mi)
-		}
+// configDirtyStatus 是保存栏左侧的未保存提示。
+func configDirtyStatus(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	if !a.ConfigIsDirty() {
+		return
+	}
+	ui.Box(c).Size(6, 6).Radius(3).Background(t.Warning)
+	ui.Text(c, "未保存的修改").FontSize(kit.TextMeta).TextColor(t.Warning).SingleLine()
+}
+
+// configDangerLink 是保存栏里的删除入口：危险色的文字加图标，单独点击
+// 之后由确认弹框接住。
+func configDangerLink(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(13).Gap(5).
+		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)
+	b.Background(kit.HoverTint(b, ui.Color{}, t.Danger.Alpha(0.10)))
+	b.Children(func() {
+		kit.AppIcon(c, icon, 12, t.Danger, false)
+		ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Danger).SingleLine()
+	})
+	return kit.PressFeedback(b)
+}
+
+// configSaveBar 是提供商页底部的保存栏：左侧状态，右侧删除与保存。
+func configSaveBar(a *app.App, c *ui.Context, deleteLabel string, delete func()) {
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).MarginTop(8).Children(func() {
+		configDirtyStatus(a, c)
 		ui.Spacer(c)
-		delLabel := "删除模型"
-		if a.ConfigConfirm {
-			delLabel = "确认删除模型"
+		if configDangerLink(c, kit.IconTrash, deleteLabel).Clicked() {
+			delete()
 		}
-		if kit.ConfigButton(c, delLabel, kit.ConfigDanger, false).Clicked() {
-			if a.ConfigConfirm {
-				a.RemoveModel(pi, mi)
-			} else {
-				a.ConfigConfirm = true
-			}
+		save := kit.ConfigButton(c, "保存", kit.ConfigPrimary, !a.ConfigIsDirty())
+		if save.Clicked() {
+			a.SaveConfigPage()
 		}
 	})
-	if note, ok := a.ConfigNotes[app.TestKey(pi, mi)]; ok {
-		color := t.TextMuted
-		if note.Bad {
-			color = t.Danger
-		}
-		ui.Text(c, note.Text).FontSize(kit.TextMeta).TextColor(color).
-			MarginTop(6).SingleLine().Ellipsis("…").Tooltip(note.Text)
-	}
 }
 
-// catalogView 是获取到的模型列表，用户在这里选择要添加的模型。
-func catalogView(a *app.App, c *ui.Context, pi int) {
+// catalogView 是拉取到的模型清单：搜索、全选、逐项勾选与添加所选。
+func catalogView(a *app.App, c *ui.Context, wide bool) {
 	t := c.Theme()
-	p := &a.Providers[pi]
+	query := strings.ToLower(strings.TrimSpace(a.ConfigCatalogQuery))
+	matched := 0
 	selected := 0
 	for _, entry := range a.ConfigCatalog {
 		if entry.Picked && !entry.Added {
 			selected++
 		}
+		if catalogMatch(entry.Model, query) {
+			matched++
+		}
 	}
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		back := kit.ConfigButton(c, "返回", kit.ConfigNeutral, false)
-		if back.Clicked() {
-			a.CloseCatalog()
-		}
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, "可获取的模型").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
-			ui.Textf(c, "来自 %s · 共 %d 个", app.DisplayProviderName(*p), len(a.ConfigCatalog)).
-				FontSize(kit.TextMeta).TextColor(t.TextMuted)
+	ui.Column(c).FillWidth().FillHeight().Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(func() {
+			configBackButton(a, c, "返回提供商")
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, "可获取的模型").FontSize(kit.TextHeading).FontWeight(600).TextColor(t.Text)
+				ui.Textf(c, "来自 %s · 共 %d 个", app.DisplayProviderName(a.ConfigDraft), len(a.ConfigCatalog)).
+					FontSize(kit.TextMeta).TextColor(t.TextMuted)
+			})
 		})
-	})
 
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(10).Children(func() {
-		if kit.ConfigButton(c, "全选", kit.ConfigNeutral, false).Clicked() {
-			for i := range a.ConfigCatalog {
-				if !a.ConfigCatalog[i].Added {
-					a.ConfigCatalog[i].Picked = true
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(10).Children(func() {
+			ui.SearchField(c, &a.ConfigCatalogQuery).FillWidth().Height(30).Grow(1).
+				Label("搜索模型").Placeholder("搜索名称或 ID")
+			if kit.ConfigButton(c, "全选", kit.ConfigNeutral, false).Clicked() {
+				for i := range a.ConfigCatalog {
+					if !a.ConfigCatalog[i].Added && catalogMatch(a.ConfigCatalog[i].Model, query) {
+						a.ConfigCatalog[i].Picked = true
+					}
 				}
 			}
-		}
-		if kit.ConfigButton(c, "清除选择", kit.ConfigNeutral, false).Clicked() {
-			for i := range a.ConfigCatalog {
-				a.ConfigCatalog[i].Picked = false
+			if kit.ConfigButton(c, "清除", kit.ConfigNeutral, false).Clicked() {
+				for i := range a.ConfigCatalog {
+					a.ConfigCatalog[i].Picked = false
+				}
 			}
-		}
-		ui.Spacer(c)
-		addLabel := "添加所选"
-		if selected > 0 {
-			addLabel = fmt.Sprintf("添加所选 (%d)", selected)
-		}
-		if kit.ConfigButton(c, addLabel, kit.ConfigPrimary, selected == 0).Clicked() && selected > 0 {
-			a.AddPickedModels(pi)
-		}
-	})
+		})
 
-	ui.Scroll(c).FillWidth().Grow(1).MarginTop(8).Children(func() {
-		ui.Column(c).FillWidth().Gap(2).Children(func() {
-			if len(a.ConfigCatalog) == 0 {
-				ui.Text(c, "提供商没有返回模型").FontSize(kit.TextMeta).TextColor(t.TextMuted).Padding(4, 2)
+		ui.Scroll(c.Key("config-catalog-scroll")).FillWidth().Grow(1).MarginTop(10).Children(func() {
+			if matched == 0 {
+				ui.Text(c, "没有匹配的模型").FontSize(kit.TextMeta).TextColor(t.TextMuted).Padding(4, 2)
+				return
 			}
-			for i := range a.ConfigCatalog {
-				catalogRow(a, c, pi, i)
+			ui.Column(c).FillWidth().Radius(kit.RadiusCard).Clip().
+				Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.18)).Children(func() {
+				first := true
+				for i := range a.ConfigCatalog {
+					entry := &a.ConfigCatalog[i]
+					if !catalogMatch(entry.Model, query) {
+						continue
+					}
+					if !first {
+						ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.3)).MarginLeft(14)
+					}
+					first = false
+					catalogRow(a, c, i)
+				}
+			})
+		})
+
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).MarginTop(8).Children(func() {
+			text := "选择要添加的模型"
+			if selected > 0 {
+				text = fmt.Sprintf("已选 %d 个", selected)
+			}
+			ui.Text(c, text).FontSize(kit.TextMeta).TextColor(t.TextMuted).Grow(1)
+			if kit.ConfigButton(c, "取消", kit.ConfigNeutral, false).Clicked() {
+				a.BackConfigPage()
+			}
+			label := "添加所选"
+			if selected > 0 {
+				label = fmt.Sprintf("添加所选 (%d)", selected)
+			}
+			if kit.ConfigButton(c, label, kit.ConfigPrimary, selected == 0).Clicked() && selected > 0 {
+				a.AddPickedModels()
 			}
 		})
 	})
 }
 
+// catalogMatch 报告一个模型是否匹配搜索词；空词匹配全部。
+func catalogMatch(m app.ModelConfig, query string) bool {
+	if query == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(m.Name), query) ||
+		strings.Contains(strings.ToLower(m.ID), query)
+}
+
 // catalogRow 是一款获取到的模型：复选框，或一条说明它已在提供商模型中的
 // 提示。
-func catalogRow(a *app.App, c *ui.Context, pi, i int) {
+func catalogRow(a *app.App, c *ui.Context, i int) {
 	t := c.Theme()
 	entry := &a.ConfigCatalog[i]
 	name := app.DisplayModelName(entry.Model)
+	key := entry.Model.ID
+	if key == "" {
+		key = fmt.Sprintf("#%d", i)
+	}
 	if entry.Added {
-		row := ui.Row(c).FillWidth().Height(34).Padding(0, 8).Gap(8).
+		row := ui.Row(c).FillWidth().Height(38).Padding(0, 14).Gap(9).
 			AlignItems(ui.Center)
 		row.Children(func() {
-			kit.AppIcon(c, kit.IconCheck, 13, t.Accent, false)
+			kit.AppIcon(c, kit.IconCheck, 12, t.Accent, false)
 			ui.Text(c, name).FontSize(kit.TextSmall).TextColor(t.TextMuted).
 				Grow(1).SingleLine().Ellipsis("…")
 			ui.Text(c, "已添加").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
@@ -748,11 +991,9 @@ func catalogRow(a *app.App, c *ui.Context, pi, i int) {
 		return
 	}
 
-	cb := ui.CheckboxBase(c.Key(fmt.Sprintf("catalog-%d-%d", pi, i)), &entry.Picked).
-		FillWidth().Height(34).Padding(0, 8).Gap(8).Radius(8).Label(name)
-	if cb.Hovered() {
-		cb.Background(t.SurfaceHover.Alpha(0.5))
-	}
+	cb := ui.CheckboxBase(c.Key("catalog-"+key), &entry.Picked).
+		FillWidth().Height(38).Padding(0, 14).Gap(9).Label(name)
+	cb.Background(kit.HoverTint(cb, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	cb.Children(func() {
 		box := ui.Box(c).Size(16, 16).Radius(5).Border(1, t.Border)
 		if entry.Picked {
@@ -766,8 +1007,9 @@ func catalogRow(a *app.App, c *ui.Context, pi, i int) {
 		ui.Text(c, name).FontSize(kit.TextSmall).TextColor(t.Text).
 			Grow(1).SingleLine().Ellipsis("…")
 		if entry.Model.ID != "" {
-			ui.Text(c, entry.Model.ID).FontSize(kit.TextMeta).TextColor(t.TextMuted).
-				MaxWidth(160).SingleLine().Ellipsis("…")
+			ui.Text(c, entry.Model.ID).Font("SF Mono, Menlo, monospace").
+				FontSize(kit.TextMeta).TextColor(t.TextMuted).
+				MaxWidth(170).SingleLine().Ellipsis("…")
 		}
 	})
 }
@@ -1285,30 +1527,15 @@ func mcpEditorFooter(a *app.App, c *ui.Context, i int) {
 	}
 	srv := &a.McpServers[i]
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(10).Children(func() {
-		label := "删除服务器"
-		if a.McpConfirm {
-			label = "确认删除"
-		}
 		del := ui.ButtonBase(c.Key("mcp-delete")).Height(26).Padding(0, 9).
-			Radius(13).Label(label).Cursor(ui.CursorPointer)
-		if a.McpConfirm {
-			del.Background(t.Danger)
-		} else {
-			del.Background(kit.HoverTint(del, ui.Color{}, t.Danger.Alpha(0.10)))
-		}
+			Radius(13).Label("删除服务器").Cursor(ui.CursorPointer)
+		del.Background(kit.HoverTint(del, ui.Color{}, t.Danger.Alpha(0.10)))
 		del.Children(func() {
-			color := t.Danger
-			if a.McpConfirm {
-				color = t.AccentText
-			}
-			ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(color).SingleLine()
+			ui.Text(c, "删除服务器").FontSize(kit.TextSmall).FontWeight(500).
+				TextColor(t.Danger).SingleLine()
 		})
 		if del.Clicked() {
-			if a.McpConfirm {
-				a.RemoveMCPServer(i)
-			} else {
-				a.McpConfirm = true
-			}
+			a.BeginDeleteMCPServer(i)
 		}
 		ui.Spacer(c)
 		if kit.ConfigButton(c, "重新连接", kit.ConfigPrimary, false).Clicked() {

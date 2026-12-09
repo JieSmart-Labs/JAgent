@@ -29,15 +29,15 @@ func TestSettingsDialog(t *testing.T) {
 	}
 
 	click(t, tt, "模型")
-	if !tt.HasText("模型提供商") {
+	if !tt.HasText("配置模型来源") {
 		t.Fatalf("model section texts %q", tt.Texts())
 	}
 	if !tt.HasText("还没有配置提供商") {
 		t.Fatalf("model section texts %q", tt.Texts())
 	}
 	click(t, tt, "添加提供商")
-	if len(a.Providers) != 1 {
-		t.Fatalf("providers %d, want 1", len(a.Providers))
+	if !a.ConfigNewProvider {
+		t.Fatal("provider draft was not opened")
 	}
 	if !tt.HasText("协议") || !tt.HasText("获取模型列表") {
 		t.Fatalf("provider editor texts %q", tt.Texts())
@@ -45,12 +45,19 @@ func TestSettingsDialog(t *testing.T) {
 	if !a.SettingsOpen {
 		t.Fatal("settings closed on a provider")
 	}
-	click(t, tt, "返回")
-	if a.ConfigProvider != -1 {
-		t.Fatalf("provider view %d after back", a.ConfigProvider)
+	info, ok := tt.AccessByRole(ui.RoleTextField, "名称")
+	if !ok {
+		t.Fatalf("no name field: texts %q", tt.Texts())
 	}
-	if !tt.HasText("未命名提供商") {
-		t.Fatalf("provider list texts %q", tt.Texts())
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Type("我的提供商")
+	tt.Frame()
+	click(t, tt, "保存")
+	if len(a.Providers) != 1 {
+		t.Fatalf("providers %d after save, want 1", len(a.Providers))
+	}
+	if !tt.HasText("我的提供商") {
+		t.Fatalf("provider editor texts %q", tt.Texts())
 	}
 
 	tt.Key(0, ui.KeyEscape)

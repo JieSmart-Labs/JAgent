@@ -146,6 +146,7 @@ func (a *App) BeginDeleteConversation(conv ConversationSummary) {
 	a.ConfirmKind = ConfirmConversation
 	a.ConfirmID = conv.ID
 	a.ConfirmName = title
+	a.ConfirmIndex = -1
 	a.ConfirmOpen = true
 }
 
@@ -158,6 +159,7 @@ func (a *App) BeginDeleteProject(group ProjectGroup) {
 	a.ConfirmKind = ConfirmProject
 	a.ConfirmID = group.ID
 	a.ConfirmName = name
+	a.ConfirmIndex = -1
 	a.ConfirmOpen = true
 }
 

@@ -207,7 +207,6 @@ func (a *App) OpenSettings() {
 func (a *App) OpenSettingsTab(tab int) {
 	a.SettingsTab = tab
 	a.SettingsOpen = true
-	a.ArchiveConfirmID = ""
 	a.PlusOpen, a.PermissionOpen, a.ModelOpen, a.ContextOpen = false, false, false, false
 	a.CloseCompletionForMenu()
 	a.CloseConfigViews()

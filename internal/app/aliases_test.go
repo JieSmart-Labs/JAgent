@@ -105,6 +105,16 @@ type (
 const (
 	WindowWidth           = app.WindowWidth
 	WindowHeight          = app.WindowHeight
+	ConfigPageList        = app.ConfigPageList
+	ConfigPageProvider    = app.ConfigPageProvider
+	ConfigPageModel       = app.ConfigPageModel
+	ConfigPageCatalog     = app.ConfigPageCatalog
+	ConfigPromptCancel    = app.ConfigPromptCancel
+	ConfigPromptDiscard   = app.ConfigPromptDiscard
+	ConfigPromptSave      = app.ConfigPromptSave
+	ConfigPendingList     = app.ConfigPendingList
+	ConfigPendingClose    = app.ConfigPendingClose
+	ConfirmModel          = app.ConfirmModel
 	MinWindowWidth        = app.MinWindowWidth
 	MinWindowHeight       = app.MinWindowHeight
 	DefaultSidebarWidth   = app.DefaultSidebarWidth

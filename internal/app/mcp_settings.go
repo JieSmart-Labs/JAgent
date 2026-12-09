@@ -75,7 +75,6 @@ func (a *App) OpenMCPServer(i int) {
 		return
 	}
 	a.McpEditor = i
-	a.McpConfirm = false
 	a.McpView = 0
 	a.FillMCPDrafts(a.McpServers[i], true)
 }
@@ -99,7 +98,6 @@ func (a *App) FillMCPDrafts(srv McpServerConfig, withJSON bool) {
 
 func (a *App) CloseMCPServer() {
 	a.McpEditor = -1
-	a.McpConfirm = false
 	a.McpView = 0
 	a.McpJSONNote = ""
 	a.McpJSONBad = false

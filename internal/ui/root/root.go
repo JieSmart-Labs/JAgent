@@ -432,7 +432,8 @@ func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context,
 	}
 	uisettings.View(a, c)
 	uisidebar.RenameDialog(a, c)
-	uisidebar.ConfirmDialog(a, c)
+	confirmDialog(a, c)
+	savePromptDialog(a, c)
 }
 
 // topRightIcons 把终端开关放在对话洞的右上角；右侧栏展开时，右侧栏开关

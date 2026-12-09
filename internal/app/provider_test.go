@@ -244,7 +244,7 @@ func TestProviderSettingsNavigation(t *testing.T) {
 	if !tt.HasText("思考强度") {
 		t.Fatalf("model editor texts %q", tt.Texts())
 	}
-	click(t, tt, "返回")
+	click(t, tt, "返回提供商")
 	if a.ConfigModel != -1 {
 		t.Fatalf("model view %d after back", a.ConfigModel)
 	}
@@ -270,7 +270,8 @@ func TestCatalogPicksModels(t *testing.T) {
 			{Name: "Already", ID: "a"},
 		},
 	}}}
-	a.OpenCatalog(0, []ModelConfig{
+	a.OpenProvider(0)
+	a.OpenCatalog([]ModelConfig{
 		{Name: "Already", ID: "a", Efforts: defaultEfforts()},
 		{Name: "New", ID: "b", Efforts: defaultEfforts()},
 	})
@@ -278,15 +279,19 @@ func TestCatalogPicksModels(t *testing.T) {
 		t.Fatalf("catalog %+v", a.ConfigCatalog)
 	}
 	a.ConfigCatalog[1].Picked = true
-	a.AddPickedModels(0)
+	a.AddPickedModels()
+	if len(a.ConfigDraft.Models) != 2 {
+		t.Fatalf("draft models %d, want 2", len(a.ConfigDraft.Models))
+	}
+	a.SaveConfigPage()
 	if len(a.Providers[0].Models) != 2 {
 		t.Fatalf("models %d, want 2", len(a.Providers[0].Models))
 	}
 	if got := a.Providers[0].Models[1].ID; got != "b" {
 		t.Fatalf("added %q", got)
 	}
-	if a.ConfigFetched != -1 {
-		t.Fatalf("catalog stayed open at %d", a.ConfigFetched)
+	if a.ConfigPage != ConfigPageProvider || len(a.ConfigCatalog) != 0 {
+		t.Fatalf("catalog stayed open page=%d entries=%d", a.ConfigPage, len(a.ConfigCatalog))
 	}
 }
 
@@ -402,6 +407,8 @@ func TestProviderFieldEditing(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("OpenAI 2")
 	tt.Frame()
+	click(t, tt, "保存")
+	tt.Frame()
 	if got := a.Providers[0].Name; got != "OpenAI 2" {
 		t.Fatalf("name %q", got)
 	}
@@ -423,6 +430,8 @@ func TestProviderFieldEditing(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("200k")
 	tt.Frame()
+	click(t, tt, "保存")
+	tt.Frame()
 	if got := a.Providers[0].Models[0].Context; got != 200000 {
 		t.Fatalf("context %d", got)
 	}
@@ -434,6 +443,8 @@ func TestProviderFieldEditing(t *testing.T) {
 	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("低, 高")
+	tt.Frame()
+	click(t, tt, "保存")
 	tt.Frame()
 	if got := a.Providers[0].Models[0].Efforts; !reflect.DeepEqual(got, []string{"低", "高"}) {
 		t.Fatalf("efforts %v", got)
@@ -448,11 +459,17 @@ func TestProviderProtocolSelect(t *testing.T) {
 	click(t, tt, "设置")
 	click(t, tt, "模型")
 	click(t, tt, "P")
-	click(t, tt, "OpenAI Chat")
+	info, ok := tt.AccessByRole(ui.RolePopUpButton, "协议")
+	if !ok {
+		t.Fatalf("no protocol select: texts %q", tt.Texts())
+	}
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Frame()
 	if !tt.HasText("Claude Messages") {
 		t.Fatalf("select popup texts %q", tt.Texts())
 	}
 	click(t, tt, "Claude Messages")
+	click(t, tt, "保存")
 	if got := a.Providers[0].Protocol; got != protocolAnthropicMessages {
 		t.Fatalf("protocol %q", got)
 	}
@@ -468,7 +485,7 @@ func TestCatalogPicker(t *testing.T) {
 	click(t, tt, "设置")
 	click(t, tt, "模型")
 	click(t, tt, "P")
-	a.OpenCatalog(0, []ModelConfig{
+	a.OpenCatalog([]ModelConfig{
 		{Name: "Existing", ID: "a", Efforts: defaultEfforts()},
 		{Name: "New Model", ID: "b", Efforts: defaultEfforts()},
 	})
@@ -482,13 +499,15 @@ func TestCatalogPicker(t *testing.T) {
 		t.Fatal("model was not picked")
 	}
 	click(t, tt, "添加所选 (1)")
+	tt.Frame()
+	click(t, tt, "保存")
 	if len(a.Providers[0].Models) != 2 {
 		t.Fatalf("models %d", len(a.Providers[0].Models))
 	}
 	if got := a.Providers[0].Models[1].ID; got != "b" {
 		t.Fatalf("added %q", got)
 	}
-	if a.ConfigFetched != -1 {
-		t.Fatalf("catalog stayed open at %d", a.ConfigFetched)
+	if a.ConfigPage != ConfigPageProvider || len(a.ConfigCatalog) != 0 {
+		t.Fatalf("catalog stayed open page=%d entries=%d", a.ConfigPage, len(a.ConfigCatalog))
 	}
 }

@@ -155,9 +155,8 @@ type App struct {
 	McpServers []McpServerConfig
 
 	// MCP 设置页：当前打开的服务器、格式化/JSON 两个视图、传输方式、
-	// 参数草稿、环境变量与 Headers 的键值行、删除确认与 JSON 提示。
+	// 参数草稿、环境变量与 Headers 的键值行与 JSON 提示。
 	McpEditor     int
-	McpConfirm    bool
 	McpView       int
 	McpTransport  int
 	McpArgs       []string
@@ -225,18 +224,36 @@ type App struct {
 	// ~/.jagent/config.json 中的提供商配置：已加载的内容、保存位置，以及
 	// 设置对话框模型区当前所处的位置（列表、某个提供商、它拉取的模型清单或
 	// 其中某个模型）。
-	ConfigFile     string
-	ConfigError    string
-	Providers      []ProviderConfig
-	ConfigProvider int
-	ConfigModel    int
-	ConfigFetched  int
-	ConfigCatalog  []CatalogModel
-	ConfigProtocol string
-	ConfigReveal   bool
-	ConfigConfirm  bool
+	ConfigFile         string
+	ConfigError        string
+	Providers          []ProviderConfig
+	ConfigPage         int
+	ConfigProvider     int
+	ConfigModel        int
+	ConfigCatalog      []CatalogModel
+	ConfigCatalogQuery string
+	ConfigProtocol     string
+	ConfigReveal       bool
 
-	// 模型编辑器的草稿，其中的文本可能还无法解析。
+	// 模型编辑器的草稿：提供商与模型各一份，只有点「保存」才写回
+	// Providers 并落盘。ConfigNewProvider 与 ConfigModelNew 标记尚未存在
+	// 于配置里的新条目；ConfigCatalogBase 是打开拉取清单时的模型快照，
+	// 放弃选择时按它恢复。
+	ConfigDraft       ProviderConfig
+	ConfigDraftModel  ModelConfig
+	ConfigNewProvider bool
+	ConfigModelNew    bool
+	ConfigCatalogBase []ModelConfig
+
+	// ConfigPromptOpen 在返回或关闭设置遇到未保存修改时显示保存询问；
+	// ConfigPromptPending 记录答复之后要去的页面，ConfigPromptTarget 是
+	// 切换提供商时的目标下标。
+	ConfigPromptOpen    bool
+	ConfigPromptPending int
+	ConfigPromptTarget  int
+
+	// 模型编辑器里的文本草稿；其中停着无法解析成数值的输入，应用只在
+	// 解析成功时写回 ConfigDraftModel。
 	ConfigContext string
 	ConfigOutput  string
 	ConfigEfforts string
@@ -305,11 +322,9 @@ type App struct {
 	ProjectsExpanded  bool
 	ChatConversations []ConversationSummary
 
-	// 设置「归档」分区：已归档会话、是否需要重读，以及正在二次确认删除
-	// 的会话 ID。
+	// 设置「归档」分区：已归档会话与是否需要重读。
 	ArchivedConversations []ConversationSummary
 	ArchivedDirty         bool
-	ArchiveConfirmID      string
 
 	// 重命名会话与删除确认对话框的状态。renameFocus 让输入框在对话框
 	// 出现后的下一帧获得焦点。
@@ -318,10 +333,13 @@ type App struct {
 	RenameText  string
 	RenameFocus bool
 
-	ConfirmOpen bool
-	ConfirmKind int
-	ConfirmID   string
-	ConfirmName string
+	// 删除确认对话框的状态：目标类型、会话或项目 ID、MCP 服务器下标，
+	// 以及显示用的名称。所有删除入口共用这一个弹框。
+	ConfirmOpen  bool
+	ConfirmKind  int
+	ConfirmID    string
+	ConfirmName  string
+	ConfirmIndex int
 
 	Completion Completion
 
@@ -365,7 +383,6 @@ func NewApp() *App {
 		LastAppearance:   appearance.Dark,
 		ConfigProvider:   -1,
 		ConfigModel:      -1,
-		ConfigFetched:    -1,
 		ConfigNotes:      map[string]ProviderNote{},
 		ConfigRunning:    map[string]bool{},
 		Chat:             NewConversation(),

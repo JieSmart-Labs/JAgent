@@ -348,41 +348,6 @@ func RenameDialog(a *app.App, c *ui.Context) {
 	})
 }
 
-// ConfirmDialog 是删除会话或项目的确认框；删除不可撤销，因此先问一次。
-func ConfirmDialog(a *app.App, c *ui.Context) {
-	if !a.ConfirmOpen {
-		return
-	}
-	t := c.Theme()
-	title, message := "删除会话？", "「"+a.ConfirmName+"」及其消息将被永久删除，此操作不可撤销。"
-	if a.ConfirmKind == app.ConfirmProject {
-		title = "删除项目？"
-		message = "「" + a.ConfirmName + "」及其全部会话会被永久删除；磁盘上的文件夹不会被删除。"
-	}
-	ui.DialogBase(c, &a.ConfirmOpen, func(_, panel ui.Element) {
-		kit.FrostDialog(panel, t, 30).Width(400).Padding(20).Gap(10).Radius(18).
-			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.4))
-		panel.Children(func() {
-			ui.Text(c, title).FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
-			ui.Text(c, message).FontSize(kit.TextSmall).TextColor(t.TextMuted)
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).MarginTop(4).Children(func() {
-				if kit.ConfigButton(c, "取消", kit.ConfigNeutral, false).Clicked() {
-					a.ConfirmOpen = false
-				}
-				if kit.ConfigButton(c, "删除", kit.ConfigDanger, false).Clicked() {
-					a.ConfirmOpen = false
-					switch a.ConfirmKind {
-					case app.ConfirmProject:
-						a.DeleteProject(a.ConfirmID)
-					default:
-						a.DeleteConversation(a.ConfirmID)
-					}
-				}
-			})
-		})
-	})
-}
-
 // ProjectsView 是侧栏的「项目」页：逐个列出显式项目及其会话。
 func ProjectsView(a *app.App, c *ui.Context) {
 	t := c.Theme()

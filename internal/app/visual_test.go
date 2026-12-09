@@ -252,10 +252,10 @@ func TestVisualSettings(t *testing.T) {
 }
 
 // TestVisualProviderSettings shows the model section with providers
-// configured: the list, a provider, a model, and the fetched catalog.
+// configured: the wide two-column layout, a model, the fetched catalog,
+// the save prompt and the delete dialog, plus the narrow single column.
 func TestVisualProviderSettings(t *testing.T) {
-	a := NewApp()
-	a.Providers = []ProviderConfig{
+	providers := []ProviderConfig{
 		{
 			Name:     "OpenAI",
 			ID:       "openai",
@@ -277,23 +277,20 @@ func TestVisualProviderSettings(t *testing.T) {
 			},
 		},
 	}
+	a := NewApp()
+	a.Providers = providers
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.SetDark(true)
 	click(t, tt, "设置")
 	click(t, tt, "模型")
 	tt.Frame()
-	saveShot(t, tt, "/tmp/jagent-providers-list.png")
-
-	click(t, tt, "OpenAI")
-	tt.Frame()
-	saveShot(t, tt, "/tmp/jagent-provider-editor.png")
+	saveShot(t, tt, "/tmp/jagent-providers-wide.png")
 
 	click(t, tt, "GPT-5.2")
 	tt.Frame()
-	saveShot(t, tt, "/tmp/jagent-provider-model.png")
+	saveShot(t, tt, "/tmp/jagent-provider-model-wide.png")
 
-	a.OpenProvider(0)
-	a.OpenCatalog(0, []ModelConfig{
+	a.OpenCatalog([]ModelConfig{
 		{Name: "GPT-5.2", ID: "gpt-5.2", Context: 400000, Output: 128000, Efforts: defaultEfforts()},
 		{Name: "GPT-5.2 mini", ID: "gpt-5.2-mini", Context: 200000, Output: 64000, Efforts: defaultEfforts()},
 		{Name: "GPT-5.2 nano", ID: "gpt-5.2-nano", Context: 128000, Output: 32000, Efforts: defaultEfforts()},
@@ -301,13 +298,47 @@ func TestVisualProviderSettings(t *testing.T) {
 	})
 	a.ConfigCatalog[2].Picked = true
 	tt.Frame()
-	saveShot(t, tt, "/tmp/jagent-provider-catalog.png")
+	saveShot(t, tt, "/tmp/jagent-provider-catalog-wide.png")
 
-	tt.Key(0, ui.KeyEscape)
+	a.OpenProvider(0)
+	a.ConfigDraft.Name = "OpenAI 2"
+	a.BackConfigPage()
 	tt.Frame()
-	click(t, tt, "选择模型")
+	saveShot(t, tt, "/tmp/jagent-provider-save-prompt.png")
+	a.ResolveConfigPrompt(ConfigPromptCancel)
+
+	a.BeginDeleteProvider()
 	tt.Frame()
-	saveShot(t, tt, "/tmp/jagent-provider-model-menu.png")
+	saveShot(t, tt, "/tmp/jagent-provider-delete-dialog.png")
+	a.ConfirmOpen = false
+
+	tt.SetDark(false)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-providers-light.png")
+	tt.SetDark(true)
+
+	// 窄窗回退到单栏：列表 → 提供商。
+	narrow := NewApp()
+	narrow.Providers = providers
+	ttN := ui.NewTester(func(c *ui.Context) { view(narrow, c) }, 900, 700)
+	ttN.SetDark(true)
+	click(t, ttN, "设置")
+	click(t, ttN, "模型")
+	ttN.Frame()
+	saveShot(t, ttN, "/tmp/jagent-providers-narrow.png")
+	click(t, ttN, "OpenAI")
+	ttN.Frame()
+	saveShot(t, ttN, "/tmp/jagent-provider-editor-narrow.png")
+
+	// 最小窗口下双栏仍然放得下。
+	minimal := NewApp()
+	minimal.Providers = providers
+	ttM := ui.NewTester(func(c *ui.Context) { view(minimal, c) }, MinWindowWidth, MinWindowHeight)
+	ttM.SetDark(true)
+	click(t, ttM, "设置")
+	click(t, ttM, "模型")
+	ttM.Frame()
+	saveShot(t, ttM, "/tmp/jagent-providers-min.png")
 }
 
 func TestVisualToolCards(t *testing.T) {
