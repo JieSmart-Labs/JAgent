@@ -62,10 +62,11 @@ func TestAgentToolLoop(t *testing.T) {
 	}
 	click(t, tt, "已查阅 1 项")
 	tt.Frame()
-	if !tt.HasText("读取 hello.txt") {
+	// 文件类工具的路径是一个独立的可点按钮，动作词与它分开。
+	if !tt.HasText("读取") || !tt.HasText("hello.txt") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	click(t, tt, "读取 hello.txt")
+	click(t, tt, "hello.txt")
 	tt.Frame()
 	if !tt.HasText("hello.txt") {
 		t.Fatalf("texts %q", tt.Texts())
@@ -260,7 +261,8 @@ func TestToolDiffView(t *testing.T) {
 
 	click(t, tt, "已修改 1 个文件")
 	tt.Frame()
-	click(t, tt, "写入 a.txt")
+	// 点动作词展开这一行；点路径是去右栏打开，不是展开。
+	click(t, tt, "写入")
 	tt.Frame()
 	if !tt.HasText("差异") {
 		t.Fatalf("texts %q", tt.Texts())
@@ -312,7 +314,7 @@ func TestToolCardResult(t *testing.T) {
 	}
 	click(t, tt, "已查阅 1 项")
 	tt.Frame()
-	for _, want := range []string{"读取 README.md", "参数", "结果", "文件内容"} {
+	for _, want := range []string{"读取", "README.md", "参数", "结果", "文件内容"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
 		}

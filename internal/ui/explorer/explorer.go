@@ -20,11 +20,15 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 			PaddingY(4).PaddingLeft(indent).PaddingRight(6)
 		return
 	}
+	active := activeFile(a)
 	for _, entry := range listing.Entries {
 		if entry.Dir {
 			open := a.ExplorerExpanded[entry.Path]
+			// ButtonBase 默认把子元素居中，树行必须显式靠左，否则窄栏里
+			// 图标与名字会飘到中间。
 			row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
-				AlignItems(ui.Center).Gap(5).Label(entry.Name).Cursor(ui.CursorPointer).
+				AlignItems(ui.Center).Justify(ui.Start).Gap(5).
+				Label(entry.Name).Cursor(ui.CursorPointer).
 				PaddingY(0).PaddingLeft(indent).PaddingRight(6)
 			row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
 			row.Children(func() {
@@ -44,18 +48,69 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 			}
 			continue
 		}
-		ui.Row(c).FillWidth().Height(26).Gap(5).AlignItems(ui.Center).
-			PaddingY(0).PaddingLeft(indent).PaddingRight(6).Children(func() {
-			ui.Box(c).Width(9)
-			kit.AppIcon(c, fileIcon(entry.Name), 14, t.TextMuted, false)
-			ui.Text(c, entry.Name).FontSize(kit.TextSmall).TextColor(t.TextMuted).
-				SingleLine().Ellipsis("…")
-		})
+		explorerFileRow(a, c, entry, indent, active)
 	}
 	if listing.More > 0 {
 		ui.Textf(c, "还有 %d 项未显示", listing.More).FontSize(kit.TextMeta).TextColor(t.TextMuted).
 			PaddingY(4).PaddingLeft(indent + 14).PaddingRight(6)
 	}
+}
+
+// explorerFileRow 绘制一个文件行：靠左排列，点击把文件读进文件标签，正在
+// 看的文件用强调色染一层。右键菜单提供加入对话、在文件管理器中定位与复制
+// 两种路径。
+func explorerFileRow(a *app.App, c *ui.Context, entry app.ExplorerEntry, indent float32, active string) {
+	t := c.Theme()
+	selected := active != "" && entry.Path == active
+	row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
+		AlignItems(ui.Center).Justify(ui.Start).Gap(5).
+		Label(entry.Name).Tooltip(entry.Name).
+		Cursor(ui.CursorPointer).PaddingY(0).PaddingLeft(indent).PaddingRight(6)
+	color := t.TextMuted
+	base := ui.Color{}
+	if selected {
+		color = t.Text
+		base = t.Accent.Alpha(0.14)
+	}
+	row.Background(kit.HoverTint(row, base, t.SurfaceHover.Alpha(0.35)))
+	row.Children(func() {
+		ui.Box(c).Width(9)
+		kit.AppIcon(c, fileIcon(entry.Name), 14, color, row.Hovered() && !selected)
+		ui.Text(c, entry.Name).FontSize(kit.TextSmall).TextColor(color).
+			SingleLine().Ellipsis("…")
+	})
+	if row.Clicked() {
+		a.OpenRailFile(entry.Path)
+	}
+	// 从对话点开文件后树刚展开到目标目录，那一行可能在视口外：把它滚到
+	// 中间，让用户一眼看到选中了哪个文件。
+	if selected {
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter, Animation: &ui.Smooth})
+	}
+	row.PopoverMenu(func(m *ui.Menu) {
+		if m.Item("添加到对话").Chosen() {
+			a.AddRailFileToChat(entry.Path)
+		}
+		if m.Item("在文件管理器中打开").Chosen() {
+			a.RevealRailFile(entry.Path)
+		}
+		m.Separator()
+		if m.Item("复制相对路径").Chosen() {
+			a.CopyRailFilePath(entry.Path, false)
+		}
+		if m.Item("复制绝对路径").Chosen() {
+			a.CopyRailFilePath(entry.Path, true)
+		}
+	})
+}
+
+// activeFile 返回文件标签正在看的文件路径，供树高亮那一行。
+func activeFile(a *app.App) string {
+	tab := a.ActiveRailTab()
+	if tab == nil || tab.Kind != app.RailTabFiles || tab.File == nil {
+		return ""
+	}
+	return tab.File.Path
 }
 
 // fileIcon 根据文件扩展名选择图标。
@@ -73,8 +128,8 @@ func fileIcon(name string) *ui.SVG {
 	}
 }
 
-// explorer 绘制右侧栏：当前会话的文件夹，无需离开对话即可浏览。
-func View(a *app.App, c *ui.Context) {
+// header 是树列顶部的文件夹名。
+func header(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	root := a.WorkspaceRoot
 	name := filepath.Base(root)
@@ -86,10 +141,16 @@ func View(a *app.App, c *ui.Context) {
 		ui.Text(c, name).FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text).
 			SingleLine().Ellipsis("…").Tooltip(root)
 	})
-	ui.Scroll(c).FillWidth().Grow(1).TrackScroll(&a.ExplorerScroll).Children(func() {
-		if root == "" {
+}
+
+// Tree 绘制文件树的目录列：顶部文件夹名，下面是可滚动、可展开的树。它
+// 由右栏的文件标签嵌入，与文件内容并排；scroll 是该标签的滚动位置。
+func Tree(a *app.App, c *ui.Context, scroll *ui.ScrollState) {
+	header(a, c)
+	ui.Scroll(c).FillWidth().Grow(1).TrackScroll(scroll).Children(func() {
+		if a.WorkspaceRoot == "" {
 			return
 		}
-		explorerDir(a, c, root, 0)
+		explorerDir(a, c, a.WorkspaceRoot, 0)
 	})
 }

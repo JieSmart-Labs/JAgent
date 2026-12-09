@@ -49,9 +49,8 @@ func View(a *app.App, c *ui.Context) {
 		a.Term.Handle.Focus(c)
 		a.Term.Focus = false
 	}
-	if a.RailTerm.Focus && a.ExplorerOpen && a.RightView == app.RightViewTerminal {
-		a.RailTerm.Handle.Focus(c)
-		a.RailTerm.Focus = false
+	if sess := a.TakeRailFocus(); sess != nil {
+		sess.Handle.Focus(c)
 	}
 	if a.ProjectsDirty {
 		a.LoadProjects()
@@ -159,7 +158,7 @@ func View(a *app.App, c *ui.Context) {
 		// 会话与输入卡共用一列：列表在卡片上方增长，卡片仍在列表之后
 		// 构建，好让它的玻璃采样后面的内容。终端打开时是输入卡下方的
 		// 底部面板。
-		var card, plus, permission, model, context ui.Element
+		var card, plus, permission, model, context, activityPill ui.Element
 		ui.Box(c).Absolute().Left(sideW + 24).Right(24 + rightW).Top(kit.TitleBand(bar)).Bottom(app.ContentBottomInset).Children(func() {
 			content := func() {
 				ui.Column(c).FillWidth().FillHeight().Children(func() {
@@ -180,8 +179,16 @@ func View(a *app.App, c *ui.Context) {
 					// 子代理页是只读的，没有输入卡：用户不能直接给子代理发消息，
 					// 干预由主模型通过 agent 工具转达。
 					if a.SubagentView == "" {
-						ui.Row(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
-							card, plus, permission, model, context = uicomposer.View(a, c)
+						ui.Column(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
+							// 状态胶囊贴着输入卡上方居中；没有活跃内容时整条不占位。
+							if pill, ok := uicomposer.ActivityPill(a, c); ok {
+								ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(6).Children(func() {
+									activityPill = pill
+								})
+							}
+							ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+								card, plus, permission, model, context = uicomposer.View(a, c)
+							})
 						})
 					}
 				})
@@ -204,7 +211,7 @@ func View(a *app.App, c *ui.Context) {
 		resizeBands(a, c, w, h, bar, sideW, rightW, termH, shown, rightShown,
 			dialogHole, termHole, filesHole, termHoleOpen, filesHoleOpen)
 		topRightIcons(a, c, dialogHole, filesHole, filesHoleOpen)
-		overlays(a, c, card, plus, permission, model, context)
+		overlays(a, c, card, plus, permission, model, context, activityPill)
 	})
 }
 
@@ -366,12 +373,15 @@ func Run() {
 }
 
 // overlays 在输入框之后构建弹出层，使它们绘制在其上方。
-func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context ui.Element) {
+func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context, activityPill ui.Element) {
 	uicomposer.PermissionMenu(a, c, permission)
 	uicomposer.ModelMenu(a, c, model)
 	uicomposer.PlusMenu(a, c, plus)
 	uicomposer.ContextCard(a, c, context)
 	uicomposer.CompletionPanel(a, c, card)
+	if activityPill != (ui.Element{}) {
+		uicomposer.ActivityPanel(a, c, activityPill)
+	}
 	uisettings.View(a, c)
 	uisidebar.RenameDialog(a, c)
 	uisidebar.ConfirmDialog(a, c)
@@ -431,10 +441,11 @@ func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen b
 		kit.AppIcon(c, icon, 16, color, explorer.Hovered())
 	})
 	if explorer.Clicked() {
-		a.ExplorerOpen = !a.ExplorerOpen
 		if a.ExplorerOpen {
-			// 展开时先回到视图块选择页，而不是接着上次的视图。
-			a.RightView = app.RightViewChooser
+			a.ExplorerOpen = false
+		} else {
+			// 展开时若已有标签就接着上次的，否则新建一张选择页。
+			a.OpenRail()
 		}
 	}
 }

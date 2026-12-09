@@ -73,6 +73,8 @@ type SubagentApproval struct {
 // 投递更新，界面直接读取。
 type Subagent struct {
 	ConvID string
+	// Parent 是发起它的会话 ID；状态胶囊据此只列本会话的子代理。
+	Parent string
 	Name   string
 	Task   string
 	Status SubagentStatus
@@ -325,7 +327,7 @@ func (a *App) SpawnSubagent(def Agent, description, task string) (convID, title,
 		title = toolTitleOf(task)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), subagentTimeout)
-	sub := &Subagent{ConvID: conv.ID, Name: def.Name, Task: title, Status: SubagentStarting, cancel: cancel}
+	sub := &Subagent{ConvID: conv.ID, Parent: conv.ParentID, Name: def.Name, Task: title, Status: SubagentStarting, cancel: cancel}
 	sub.step("已启动，正在准备")
 	a.Subagents[conv.ID] = sub
 

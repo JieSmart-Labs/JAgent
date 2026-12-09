@@ -72,14 +72,12 @@ func (a *App) startExchange(text string, namedSkills []string) {
 	}
 	for _, m := range a.Chat.Messages {
 		if m.Role == ChatAssistant {
-			m.ThinkingOpen = false
-			m.WorkOpen = false
+			m.CloseAllWork()
 		}
 	}
 
 	user := a.Chat.Add(ChatUser, text, ChatDone)
 	assistant := a.Chat.Add(ChatAssistant, "", ChatStreaming)
-	assistant.ThinkingOpen = true
 
 	a.ChatEpoch++
 	epoch := a.ChatEpoch

@@ -74,7 +74,8 @@ func explorerWatchIgnored(rel string, isDir bool) bool {
 
 // applyExplorerHints 让变化目录与它的父目录的缓存作废；新建或删除目录
 // 会改变父目录的列表，所以父目录也要重读。系统报告丢失变化时给根目录
-// "."，此时全部作废。展开状态与滚动位置保持不动。
+// "."，此时全部作废。展开状态与滚动位置保持不动，正在查看的文件若落在
+// 变化目录下则重读一次，看到的是磁盘上的新内容。
 func (a *App) ApplyExplorerHints(root string, events []mygo.FileEvent) {
 	for _, ev := range events {
 		if ev.Op != mygo.FileHint {
@@ -82,10 +83,38 @@ func (a *App) ApplyExplorerHints(root string, events []mygo.FileEvent) {
 		}
 		if ev.Path == "." {
 			a.ExplorerDirs = map[string]ExplorerListing{}
+			a.ReloadRailFiles("")
 			return
 		}
 		dir := filepath.Join(root, filepath.FromSlash(ev.Path))
 		delete(a.ExplorerDirs, dir)
 		delete(a.ExplorerDirs, filepath.Dir(dir))
+		a.ReloadRailFiles(dir)
+	}
+}
+
+// ReloadRailFiles 重读落在 changed 下或其本身被改动的已打开文件；changed
+// 为空表示全部重读。读不了的文件保持原样，只是把原因换成新的，例如文件
+// 已被删除。
+func (a *App) ReloadRailFiles(changed string) {
+	for i := range a.RailTabs {
+		file := a.RailTabs[i].File
+		if file == nil || file.Path == "" {
+			continue
+		}
+		if changed != "" && file.Path != changed && filepath.Dir(file.Path) != changed {
+			continue
+		}
+		fresh := readRailFile("", file.Path)
+		// 内容没变就不重建编辑器，免得滚动位置和选区被频繁的目录事件冲掉。
+		sameImage := (fresh.Image != nil) == (file.Image != nil)
+		if fresh.Err == "" && file.Err == "" && fresh.Text == file.Text && sameImage {
+			continue
+		}
+		// 保留用户在预览与源码之间的选择。
+		if fresh.Editor != nil && file.Editor != nil {
+			fresh.Mode = file.Mode
+		}
+		a.RailTabs[i].File = fresh
 	}
 }

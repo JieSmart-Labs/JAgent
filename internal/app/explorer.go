@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	"jagent/internal/logx"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // ExplorerEntry 是文件夹树中的一行。
@@ -72,5 +70,4 @@ func (a *App) ResetExplorer() {
 	logx.Verbosef("explorer", "reset root=%s", a.WorkspaceRoot)
 	a.ExplorerDirs = map[string]ExplorerListing{}
 	a.ExplorerExpanded = map[string]bool{}
-	a.ExplorerScroll = ui.ScrollState{}
 }

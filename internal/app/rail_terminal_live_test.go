@@ -28,20 +28,21 @@ func TestRailTerminalRunsInWorkspace(t *testing.T) {
 	click(t, tt, "打开终端")
 	tt.Frame()
 
+	sess := &a.RailTabs[0].Term
 	deadline := time.Now().Add(20 * time.Second)
-	for a.RailTerm.Term == nil && time.Now().Before(deadline) {
+	for sess.Term == nil && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 		tt.Frame()
 	}
-	if a.RailTerm.Term == nil {
-		t.Fatalf("rail terminal did not start: %s", a.RailTerm.Err)
+	if sess.Term == nil {
+		t.Fatalf("rail terminal did not start: %s", sess.Err)
 	}
-	defer a.RailTerm.Close()
+	defer sess.Close()
 	tt.Frame()
 
 	tt.Type("pwd")
 	tt.Key(0, ui.KeyEnter)
-	waitTerminalText(t, tt, a.RailTerm.Term, "rail-marker")
+	waitTerminalText(t, tt, sess.Term, "rail-marker")
 
 	// 底部终端仍可独立打开，两个会话不是同一个 shell。
 	a.TermOpen = true
@@ -55,7 +56,7 @@ func TestRailTerminalRunsInWorkspace(t *testing.T) {
 		t.Fatalf("bottom terminal did not start: %s", a.Term.Err)
 	}
 	defer a.Term.Close()
-	if a.RailTerm.Term == a.Term.Term {
+	if sess.Term == a.Term.Term {
 		t.Fatalf("rail and bottom terminals share one session")
 	}
 }

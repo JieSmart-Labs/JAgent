@@ -109,11 +109,15 @@ const (
 	MinWindowHeight       = app.MinWindowHeight
 	DefaultSidebarWidth   = app.DefaultSidebarWidth
 	DefaultExplorerWidth  = app.DefaultExplorerWidth
+	DefaultRailTreeWidth  = app.DefaultRailTreeWidth
 	DefaultTerminalHeight = app.DefaultTerminalHeight
 	SidebarMinWidth       = app.SidebarMinWidth
 	SidebarMaxWidth       = app.SidebarMaxWidth
 	ExplorerMinWidth      = app.ExplorerMinWidth
 	ExplorerMaxWidth      = app.ExplorerMaxWidth
+	RailTreeMinWidth      = app.RailTreeMinWidth
+	RailTreeMaxWidth      = app.RailTreeMaxWidth
+	RailContentMinWidth   = app.RailContentMinWidth
 	TerminalMinHeight     = app.TerminalMinHeight
 	TerminalFirstMin      = app.TerminalFirstMin
 	PaneGap               = app.PaneGap
@@ -200,9 +204,11 @@ const (
 )
 
 var (
-	RightViewChooser     = app.RightViewChooser
-	RightViewFiles       = app.RightViewFiles
-	RightViewTerminal    = app.RightViewTerminal
+	RailTabChooser       = app.RailTabChooser
+	RailTabFiles         = app.RailTabFiles
+	RailTabTerminal      = app.RailTabTerminal
+	RailFileSource       = app.RailFileSource
+	RailFilePreview      = app.RailFilePreview
 	SettingsAppearance   = app.SettingsAppearance
 	mcpIdle              = app.McpIdle
 	mcpConnecting        = app.McpConnecting

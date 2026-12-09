@@ -26,7 +26,6 @@ func Sidebar(a *app.App, c *ui.Context) {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				sidebarChatSection(a, c)
 				sidebarProjectSection(a, c)
-				sidebarAgentSection(a, c)
 				sidebarNavRow(a, c, 2)
 			})
 		})
@@ -171,109 +170,6 @@ func sidebarChatSection(a *app.App, c *ui.Context) {
 		}
 		for _, conv := range a.ChatConversations {
 			sidebarConversationRow(a, c, conv)
-		}
-	})
-}
-
-// sidebarAgentSection 是侧栏的「子代理」分区：主模型委派出去的会话单独
-// 成组，带所属子代理名与运行状态。点开是它的只读过程页。
-func sidebarAgentSection(a *app.App, c *ui.Context) {
-	if len(a.AgentConversations) == 0 {
-		return
-	}
-	t := c.Theme()
-	head := ui.ButtonBase(c).FillWidth().Height(34).
-		Padding(0, 10).Gap(8).Radius(9).
-		AlignItems(ui.Center).Justify(ui.Start).Label("子代理").Cursor(ui.CursorPointer)
-	head.Background(kit.HoverTint(head, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	head.Children(func() {
-		ui.Text(c, "子代理").FontSize(kit.TextSmall).FontWeight(400).TextColor(sectionInk(t)).
-			SingleLine().Grow(1)
-		ui.Textf(c, "%d", len(a.AgentConversations)).FontSize(kit.TextMeta).TextColor(t.TextMuted)
-		if head.Hovered() {
-			chev := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, true)
-			if !a.AgentsExpanded {
-				chev.Rotate(-90)
-			}
-		}
-	})
-	if head.Clicked() {
-		a.AgentsExpanded = !a.AgentsExpanded
-	}
-	if !a.AgentsExpanded {
-		return
-	}
-	ui.Column(c).FillWidth().Gap(2).Padding(0, 0, 0, 12).Children(func() {
-		for _, conv := range a.AgentConversations {
-			sidebarAgentRow(a, c, conv)
-		}
-	})
-}
-
-// agentRowTooltip 给子代理行一句说明：所属子代理与工作区。
-func agentRowTooltip(conv app.ConversationSummary) string {
-	name := conv.AgentName
-	if name == "" {
-		name = "子代理"
-	}
-	if conv.Workspace != "" {
-		return name + " · " + conv.Workspace
-	}
-	return name
-}
-
-// sidebarAgentRow 是一条子代理会话行：所属子代理名作为前缀，运行中显示
-// 转圈，等待批准时说明有人在等答复。
-func sidebarAgentRow(a *app.App, c *ui.Context, conv app.ConversationSummary) {
-	t := c.Theme()
-	title := strings.TrimSpace(conv.Title)
-	if title == "" {
-		title = conv.AgentName
-	}
-	sub := a.SubagentByID(conv.ID)
-	selected := a.SubagentView == conv.ID
-
-	row := ui.Row(c).FillWidth().Height(28).Padding(0, 6).Radius(8).
-		AlignItems(ui.Center).Gap(4)
-	if selected {
-		row.Background(t.Accent.Alpha(0.12))
-	} else {
-		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	}
-	row.Children(func() {
-		open := ui.ButtonBase(c).Grow(1).Height(28).Padding(0, 4).Gap(6).
-			AlignItems(ui.Center).Justify(ui.Start).Label(title).Cursor(ui.CursorPointer)
-		open.Children(func() {
-			switch {
-			case sub != nil && sub.Status == app.SubagentWaiting:
-				kit.AppIcon(c, kit.IconHand, 12, ui.Hex("#b45309"), false)
-			case sub != nil && sub.Active():
-				ui.Spinner(c).Size(12, 12).Label("子代理运行中")
-			default:
-				kit.AppIcon(c, kit.IconSparkles, 12, t.TextMuted, false)
-			}
-			ui.Text(c, title).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
-				SingleLine().Ellipsis("…").Grow(1).Tooltip(agentRowTooltip(conv))
-		})
-		if open.Clicked() {
-			if a.SubagentView == conv.ID {
-				a.CloseSubagent()
-			} else {
-				a.OpenSubagent(conv.ID)
-			}
-		}
-		if row.Hovered() {
-			del := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
-				Label("删除子代理会话：" + title).Tooltip("删除").Cursor(ui.CursorPointer)
-			del.Background(kit.HoverTint(del, ui.Color{}, t.SurfaceHover.Alpha(0.7)))
-			del.Children(func() {
-				kit.AppIcon(c, kit.IconArchive, 13, t.TextMuted, del.Hovered())
-			})
-			if del.Clicked() {
-				a.DeleteSubagentConversation(conv.ID)
-			}
-		} else {
-			ui.Text(c, kit.RelativeTime(conv.UpdatedAt, a.Now)).FontSize(kit.TextMeta).TextColor(t.TextMuted)
 		}
 	})
 }

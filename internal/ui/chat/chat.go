@@ -139,32 +139,52 @@ func chatIconAction(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.
 	return kit.PressFeedback(b)
 }
 
-// assistantMessage 是模型的回合：思考、工具与技能收在一个默认折叠的工作
-// 过程容器里，最终回复直接铺在容器下方，不画气泡。
+// assistantMessage 是模型的回合：工作过程按段折叠，正文直接铺在段落之间。
+// 一个回合里，被工具或思考隔开的每段叙述都是独立正文块；每段工作过程是
+// 一张自己的折叠卡，因此一次长任务会出现多条摘要行。
 func assistantMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	m.EnsureParts()
-	final := finalTextIndex(m)
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		if workVisible(m, final) {
-			workContainer(a, c, m, final)
-		}
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
 		lastText := -1
 		for i := range m.Parts {
-			if m.Parts[i].Kind == app.PartText {
+			if m.Parts[i].Kind == app.PartText && strings.TrimSpace(m.Parts[i].Text) != "" {
 				lastText = i
 			}
 		}
+		// work 记录当前工作段的片段下标；遇到正文就 flush 成一张折叠卡。
+		var work []int
+		flush := func() {
+			if len(work) == 0 {
+				return
+			}
+			workSegment(a, c, m, work)
+			work = nil
+		}
 		for i := range m.Parts {
 			part := &m.Parts[i]
-			if part.Kind != app.PartText || i != final || part.Text == "" {
-				continue
-			}
-			if m.Status == app.ChatStreaming && i == lastText {
-				markdown.Stream(c, part.Text, &a.Md)
-			} else {
-				markdown.View(c, part.Text, &a.Md)
+			switch part.Kind {
+			case app.PartText:
+				if strings.TrimSpace(part.Text) == "" {
+					continue
+				}
+				flush()
+				if m.Status == app.ChatStreaming && i == lastText {
+					markdown.Stream(c, part.Text, &a.Md)
+				} else {
+					markdown.View(c, part.Text, &a.Md)
+				}
+			case app.PartThinking:
+				if part.Redacted || strings.TrimSpace(part.Text) == "" {
+					continue
+				}
+				work = append(work, i)
+			case app.PartTool:
+				if part.Tool != nil {
+					work = append(work, i)
+				}
 			}
 		}
+		flush()
 		switch {
 		case m.Status == app.ChatFailed:
 			errorLine(a, c, m.Error)
@@ -176,68 +196,31 @@ func assistantMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	})
 }
 
-// finalTextIndex 返回属于最终回复的文本片段：它必须是最后一个非空文本，
-// 且位于最后一次工具调用之后。更早的文本是工作过程的一部分。
-func finalTextIndex(m *app.ChatMessage) int {
-	lastText, lastTool := -1, -1
-	for i := range m.Parts {
-		switch m.Parts[i].Kind {
-		case app.PartText:
-			if strings.TrimSpace(m.Parts[i].Text) != "" {
-				lastText = i
-			}
-		case app.PartTool:
-			if m.Parts[i].Tool != nil {
-				lastTool = i
-			}
-		}
-	}
-	if lastText > lastTool {
-		return lastText
-	}
-	return -1
-}
-
-// workVisible 报告工作过程容器是否有内容可展示：思考、工具，或不属于
-// 最终回复的文本。
-func workVisible(m *app.ChatMessage, final int) bool {
-	for i := range m.Parts {
-		part := &m.Parts[i]
-		switch part.Kind {
-		case app.PartThinking:
-			if strings.TrimSpace(part.Text) != "" {
-				return true
-			}
-		case app.PartTool:
-			if part.Tool != nil {
-				return true
-			}
-		case app.PartText:
-			if i != final && strings.TrimSpace(part.Text) != "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// workContainer 绘制本条回复的工作过程：收起时只有一行最新状态，展开后
-// 按产生顺序列出思考、工具与中间文本。等待批准的工具会强制展开。
-func workContainer(a *app.App, c *ui.Context, m *app.ChatMessage, final int) {
+// workSegment 绘制一段工作过程：收起时一行状态，展开后按产生顺序列出这段
+// 里的思考与工具。段用它首个片段的下标记住展开状态；段内有等待批准的
+// 工具时强制展开。
+func workSegment(a *app.App, c *ui.Context, m *app.ChatMessage, keys []int) {
 	t := c.Theme()
-	awaiting := hasAwaitingTool(m)
-	expanded := m.WorkOpen || awaiting
+	at := keys[0]
+	awaiting := segmentAwaiting(m, keys)
+	expanded := m.WorkExpanded(at) || awaiting
 	card := ui.Column(c).FillWidth().Gap(4).Padding(6, 10).Radius(kit.RadiusCard).
 		Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.22))
+	// 段里只有一段思考时，思考行本身就是这张卡的头：再套一层折叠会让
+	// 「点开看这次思考」变成点两次。
+	if idx := soleThinking(m, keys); idx >= 0 {
+		card.Children(func() {
+			thinkingRow(a, c, m, idx, m.Parts[idx].Text)
+		})
+		return
+	}
 	card.Children(func() {
 		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 		head.Children(func() {
-			icon, tint := workStatusIcon(m, t)
+			icon, tint := segmentStatusIcon(m, keys, t)
 			kit.AppIcon(c, icon, 13, tint, head.Hovered())
-			label, live := workStatusLabel(m)
-			ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.TextMuted).
-				Grow(1).SingleLine().Ellipsis("…")
-			if live && m.Status == app.ChatStreaming {
+			growSegmentHead(c, a, m, keys, expanded, t, head)
+			if live := segmentLive(m, keys); live && m.Status == app.ChatStreaming {
 				ui.Spinner(c).Size(11, 11).Label("进行中")
 			}
 			chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
@@ -246,31 +229,197 @@ func workContainer(a *app.App, c *ui.Context, m *app.ChatMessage, final int) {
 			}
 		})
 		if head.Clicked() && !awaiting {
-			m.WorkOpen = !m.WorkOpen
+			m.SetWorkOpen(at, !expanded)
 			a.ChatList.HoldPlace()
 		}
 		if !expanded {
 			return
 		}
-		for i := range m.Parts {
+		for _, i := range keys {
 			part := &m.Parts[i]
 			switch part.Kind {
 			case app.PartThinking:
-				if !part.Redacted && strings.TrimSpace(part.Text) != "" {
-					thinkingText(c, part.Text)
-				}
-			case app.PartText:
-				if i == final || strings.TrimSpace(part.Text) == "" {
-					continue
-				}
-				markdown.View(c, part.Text, &a.Md)
+				thinkingRow(a, c, m, i, part.Text)
 			case app.PartTool:
-				if part.Tool != nil {
-					toolRow(a, c, m, i, part)
-				}
+				toolRow(a, c, m, i, part)
 			}
 		}
 	})
+}
+
+// soleThinking 报告本段是否只有一段思考，是则返回它的下标，否则 -1。
+func soleThinking(m *app.ChatMessage, keys []int) int {
+	if len(keys) != 1 {
+		return -1
+	}
+	if m.Parts[keys[0]].Kind != app.PartThinking {
+		return -1
+	}
+	return keys[0]
+}
+
+// growSegmentHead 把段的头行文字填进去：收起时是最新一句思考或统计摘要，
+// 展开时是「工作过程」与统计。流式中思考还在增长时，收起态用滚动的一行
+// 展示最新一句，让「它正在想什么」始终可见。
+func growSegmentHead(c *ui.Context, a *app.App, m *app.ChatMessage, keys []int, expanded bool, t *ui.Theme, head ui.Element) {
+	if latest := segmentLatestThinking(m, keys); latest != "" && !expanded {
+		ui.Text(c, "思考").FontSize(kit.TextSmall).FontWeight(500).
+			TextColor(t.TextMuted).Shrink(0)
+		rollingLine(a, c, fmt.Sprintf("seg-%d-%d", m.Key, keys[0]), latest, kit.TextSmall)
+		return
+	}
+	label, _ := segmentLabel(m, keys)
+	ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.TextMuted).
+		Grow(1).SingleLine().Ellipsis("…")
+}
+
+// segmentAwaiting 报告本段是否有工具在等用户批准。
+func segmentAwaiting(m *app.ChatMessage, keys []int) bool {
+	for _, i := range keys {
+		if part := &m.Parts[i]; part.Kind == app.PartTool && part.Tool != nil && part.Tool.Status == app.ToolAwaiting {
+			return true
+		}
+	}
+	return false
+}
+
+// segmentLive 报告本段是否仍可能产生新内容：流式中且没有结束的统计。
+func segmentLive(m *app.ChatMessage, keys []int) bool {
+	return m.Status == app.ChatStreaming && len(keys) > 0
+}
+
+// segmentLatestThinking 返回本段最后一段非空思考的单行摘要；没有思考时
+// 为空。取最后一行，因为思考是逐段增长的，最新的一句在末尾。
+func segmentLatestThinking(m *app.ChatMessage, keys []int) string {
+	for k := len(keys) - 1; k >= 0; k-- {
+		part := &m.Parts[keys[k]]
+		if part.Kind != app.PartThinking || part.Redacted {
+			continue
+		}
+		if line := lastNonEmptyLine(part.Text); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// lastNonEmptyLine 取文本最后一行非空内容。
+func lastNonEmptyLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// segmentLabel 返回收起态的一行状态：流式中显示最新动作，结束后显示本段的
+// 统计摘要。
+func segmentLabel(m *app.ChatMessage, keys []int) (string, bool) {
+	if m.Status != app.ChatStreaming {
+		return segmentSummary(m, keys), false
+	}
+	for k := len(keys) - 1; k >= 0; k-- {
+		part := &m.Parts[keys[k]]
+		switch part.Kind {
+		case app.PartThinking:
+			if strings.TrimSpace(part.Text) != "" {
+				return "正在思考", true
+			}
+		case app.PartTool:
+			if part.Tool == nil {
+				continue
+			}
+			switch part.Tool.Status {
+			case app.ToolAwaiting:
+				return "等待批准：" + toolHeadline(part.Tool), true
+			case app.ToolPending, app.ToolRunning:
+				return "正在" + toolHeadline(part.Tool), true
+			default:
+				return "正在继续", true
+			}
+		}
+	}
+	return "正在继续", true
+}
+
+// segmentStatusIcon 选择段头左侧的图标与颜色。
+func segmentStatusIcon(m *app.ChatMessage, keys []int, t *ui.Theme) (*ui.SVG, ui.Color) {
+	switch {
+	case segmentAwaiting(m, keys):
+		return kit.IconHand, ui.Hex("#b45309")
+	case m.Status == app.ChatStreaming && segmentThinkingLive(m, keys):
+		return kit.IconBrain, t.TextMuted
+	case m.Status == app.ChatStreaming:
+		return kit.IconLoader, t.TextMuted
+	default:
+		return kit.IconListCheck, t.TextMuted
+	}
+}
+
+// segmentThinkingLive 报告本段最后写入的片段是否仍是思考。
+func segmentThinkingLive(m *app.ChatMessage, keys []int) bool {
+	if m.Status != app.ChatStreaming || len(keys) == 0 {
+		return false
+	}
+	return m.Parts[keys[len(keys)-1]].Kind == app.PartThinking
+}
+
+// segmentSummary 返回本段的统计摘要，例如「已执行 4 个命令」。
+func segmentSummary(m *app.ChatMessage, keys []int) string {
+	var read, exec, write, skill, mcp, delegated, other int
+	for _, i := range keys {
+		part := &m.Parts[i]
+		if part.Kind != app.PartTool || part.Tool == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(part.Tool.Name, app.McpToolPrefix):
+			mcp++
+		case part.Tool.Name == "bash":
+			exec++
+		case part.Tool.Name == "read_file", part.Tool.Name == "list_dir", part.Tool.Name == "glob", part.Tool.Name == "grep":
+			read++
+		case part.Tool.Name == "write_file", part.Tool.Name == "edit_file":
+			write++
+		case part.Tool.Name == "skill":
+			skill++
+		case part.Tool.Name == "task":
+			delegated++
+		default:
+			other++
+		}
+	}
+	var parts []string
+	if read > 0 {
+		parts = append(parts, fmt.Sprintf("已查阅 %d 项", read))
+	}
+	if exec > 0 {
+		parts = append(parts, fmt.Sprintf("已执行 %d 个命令", exec))
+	}
+	if write > 0 {
+		parts = append(parts, fmt.Sprintf("已修改 %d 个文件", write))
+	}
+	if skill > 0 {
+		parts = append(parts, fmt.Sprintf("已加载 %d 个技能", skill))
+	}
+	if mcp > 0 {
+		parts = append(parts, fmt.Sprintf("已调用 %d 个 MCP 工具", mcp))
+	}
+	if delegated > 0 {
+		parts = append(parts, fmt.Sprintf("已委派 %d 个子代理", delegated))
+	}
+	if other > 0 {
+		parts = append(parts, fmt.Sprintf("已执行 %d 个工具", other))
+	}
+	if len(parts) == 0 {
+		if len(keys) > 0 && m.Parts[keys[0]].Kind == app.PartThinking {
+			return "思考"
+		}
+		return "已完成"
+	}
+	return strings.Join(parts, "，")
 }
 
 // subagentCard 是 task 工具在对话里的卡片：子代理的名字、任务标题、实时
@@ -463,129 +612,68 @@ func stripReportHeader(text string) string {
 	return text
 }
 
-// thinkingText 在工作过程里以低调的小字展示推理，左侧用线条标识。
-func thinkingText(c *ui.Context, text string) {
+// thinkingRow 是工作过程里的一段思考：折叠时是「思考」标签加一行滚动的
+// 最新推理，点开后是完整正文。左侧竖线标识它属于过程而不是回答。
+func thinkingRow(a *app.App, c *ui.Context, m *app.ChatMessage, at int, text string) {
 	t := c.Theme()
-	ui.Box(c).FillWidth().Padding(0, 0, 0, 10).
-		BorderWidth(0, 0, 0, 2).BorderColor(t.Border.Alpha(0.7)).
-		MarginTop(2).Children(func() {
+	expanded := m.ThinkingExpanded(at)
+	box := ui.Box(c).FillWidth().Padding(0, 0, 0, 10).
+		BorderWidth(0, 0, 0, 2).BorderColor(t.Border.Alpha(0.7)).MarginTop(2)
+	box.Children(func() {
 		ui.Column(c).FillWidth().Gap(3).Padding(0, 0, 0, 8).Children(func() {
-			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-				kit.AppIcon(c, kit.IconBrain, 11, t.TextMuted, false)
-				ui.Text(c, "思考").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+			head := ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+			head.Children(func() {
+				kit.AppIcon(c, kit.IconBrain, 11, t.TextMuted, head.Hovered())
+				ui.Text(c, "思考").FontSize(kit.TextMeta).FontWeight(500).
+					TextColor(t.TextMuted).Shrink(0)
+				if expanded {
+					ui.Spacer(c)
+				} else {
+					// 折叠时滚动展示最新一句，让「它正在想什么」始终可见。
+					rollingLine(a, c, fmt.Sprintf("think-%d-%d", m.Key, at),
+						lastNonEmptyLine(text), kit.TextMeta)
+				}
+				chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
+				if !expanded {
+					chevron.Rotate(-90)
+				}
 			})
-			ui.Text(c, text).FontSize(kit.TextSmall).LineHeight(1.5).
-				TextColor(t.TextMuted).Selectable()
+			if head.Clicked() {
+				m.SetThinkingOpen(at, !expanded)
+				a.ChatList.HoldPlace()
+			}
+			if expanded {
+				ui.Text(c, text).FontSize(kit.TextSmall).LineHeight(1.5).
+					TextColor(t.TextMuted).Selectable()
+			}
 		})
 	})
 }
 
-// workStatusLabel 返回收起态的一行状态：流式中显示最新动作，结束后显示
-// 已查阅、已执行等统计摘要。
-func workStatusLabel(m *app.ChatMessage) (string, bool) {
-	if m.Status != app.ChatStreaming {
-		return workSummary(m), false
+// rollingLine 在单行视口里展示一段文字，内容换新时旧行向上移出、新行从下
+// 移入。它靠元素 Key 记住上一次的文本，因此同一位置换文案才播放动画；
+// 没有真实窗口或要求减少动态时直接显示终态。
+func rollingLine(a *app.App, c *ui.Context, key, text string, size float32) {
+	t := c.Theme()
+	box := ui.Box(c).Key(key).Height(size + 3).Grow(1).Clip()
+	prev := a.RollText[key]
+	if prev == "" {
+		prev = text
 	}
-	for i := len(m.Parts) - 1; i >= 0; i-- {
-		part := &m.Parts[i]
-		switch part.Kind {
-		case app.PartThinking:
-			if strings.TrimSpace(part.Text) != "" {
-				return "正在思考", true
-			}
-		case app.PartTool:
-			if part.Tool == nil {
-				continue
-			}
-			switch part.Tool.Status {
-			case app.ToolAwaiting:
-				return "等待批准：" + toolHeadline(part.Tool), true
-			case app.ToolPending, app.ToolRunning:
-				return "正在" + toolHeadline(part.Tool), true
-			default:
-				return "正在继续", true
-			}
-		}
+	a.RollText[key] = text
+	swap := float32(1)
+	if prev != text && kit.MotionEnabled {
+		swap = box.Keyframes(text, []ui.Keyframe{
+			{Value: 0},
+			{At: workingLineSwap, Value: 1, Ease: ui.EaseOut},
+		})
 	}
-	return "正在继续", true
-}
-
-// workStatusIcon 选择状态行左侧的图标与颜色。
-func workStatusIcon(m *app.ChatMessage, t *ui.Theme) (*ui.SVG, ui.Color) {
-	switch {
-	case hasAwaitingTool(m):
-		return kit.IconHand, ui.Hex("#b45309")
-	case m.Status == app.ChatStreaming && thinkingLive(m):
-		return kit.IconBrain, t.TextMuted
-	case m.Status == app.ChatStreaming:
-		return kit.IconLoader, t.TextMuted
-	default:
-		return kit.IconListCheck, t.TextMuted
-	}
-}
-
-// hasAwaitingTool 报告是否有工具正在等待用户批准。
-func hasAwaitingTool(m *app.ChatMessage) bool {
-	for i := range m.Parts {
-		part := &m.Parts[i]
-		if part.Kind == app.PartTool && part.Tool != nil && part.Tool.Status == app.ToolAwaiting {
-			return true
-		}
-	}
-	return false
-}
-
-// workSummary 返回完成后的统计摘要，例如「已查阅 1 项，已执行 4 个命令」。
-func workSummary(m *app.ChatMessage) string {
-	var read, exec, write, skill, mcp, delegated, other int
-	for i := range m.Parts {
-		part := &m.Parts[i]
-		if part.Kind != app.PartTool || part.Tool == nil {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(part.Tool.Name, app.McpToolPrefix):
-			mcp++
-		case part.Tool.Name == "bash":
-			exec++
-		case part.Tool.Name == "read_file", part.Tool.Name == "list_dir", part.Tool.Name == "glob", part.Tool.Name == "grep":
-			read++
-		case part.Tool.Name == "write_file", part.Tool.Name == "edit_file":
-			write++
-		case part.Tool.Name == "skill":
-			skill++
-		case part.Tool.Name == "task":
-			delegated++
-		default:
-			other++
-		}
-	}
-	var parts []string
-	if read > 0 {
-		parts = append(parts, fmt.Sprintf("已查阅 %d 项", read))
-	}
-	if exec > 0 {
-		parts = append(parts, fmt.Sprintf("已执行 %d 个命令", exec))
-	}
-	if write > 0 {
-		parts = append(parts, fmt.Sprintf("已修改 %d 个文件", write))
-	}
-	if skill > 0 {
-		parts = append(parts, fmt.Sprintf("已加载 %d 个技能", skill))
-	}
-	if mcp > 0 {
-		parts = append(parts, fmt.Sprintf("已调用 %d 个 MCP 工具", mcp))
-	}
-	if delegated > 0 {
-		parts = append(parts, fmt.Sprintf("已委派 %d 个子代理", delegated))
-	}
-	if other > 0 {
-		parts = append(parts, fmt.Sprintf("已执行 %d 个工具", other))
-	}
-	if len(parts) == 0 {
-		return "已完成"
-	}
-	return strings.Join(parts, "，")
+	box.Children(func() {
+		ui.Text(c, prev).FontSize(size).TextColor(t.TextMuted).SingleLine().
+			Absolute().Left(0).Top(0).Translate(0, -(size+1)*swap).Opacity(1 - swap)
+		ui.Text(c, text).FontSize(size).TextColor(t.TextMuted).SingleLine().
+			Absolute().Left(0).Top(0).Translate(0, (size+1)*(1-swap)).Opacity(swap)
+	})
 }
 
 // workingPhrases 是发送后、模型第一个片段到达前轮播的工作状态。句子只
@@ -724,18 +812,27 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 		row.Padding(4, 6).Radius(kit.RadiusChip + 1).
 			Background(ui.Hex("#f59e0b").Alpha(0.10))
 	}
+	// opened 记住这一帧是否点了路径按钮：嵌套按钮的点击会一路冒泡到行，
+	// 这里据此跳过展开/折叠，避免「点开文件」顺带把工具行也翻开。
+	opened := false
 	row.Children(func() {
 		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 		head.Children(func() {
 			kit.AppIcon(c, toolIcon(call), 13, toolTint(call, t), head.Hovered())
-			ui.Text(c, toolHeadline(call)).FontSize(kit.TextSmall).TextColor(t.Text).Grow(1).SingleLine()
+			if toolFilePath(call) != "" {
+				// 有文件对象的调用：路径本身是可点按钮，点它到右栏看这次
+				// 改动的差异或文件内容；行内其余区域仍是展开/折叠。
+				opened = toolHeadlineRow(a, c, call, head.Hovered())
+			} else {
+				ui.Text(c, toolHeadline(call)).FontSize(kit.TextSmall).TextColor(t.Text).Grow(1).SingleLine()
+			}
 			toolStatusView(a, c, call)
 			chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
 			if !expanded {
 				chevron.Rotate(-90)
 			}
 		})
-		if head.Clicked() && call.Status != app.ToolAwaiting {
+		if head.Clicked() && !opened && call.Status != app.ToolAwaiting {
 			call.Expanded = !call.Expanded
 			a.ChatList.HoldPlace()
 		}
@@ -823,7 +920,15 @@ func toolDetails(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part 
 	t := c.Theme()
 	if call.DiffOld != "" || call.DiffNew != "" {
 		ui.Column(c).FillWidth().Gap(3).Children(func() {
-			ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted).Grow(1)
+				// 差异区也能点：展开的卡片里不必先收起再点标题。
+				if path := toolFilePath(call); path != "" {
+					if open := kit.ChatAction(c, "在右栏打开", true); open.Clicked() {
+						a.OpenRailFileAt(path, call.DiffOld, call.DiffNew)
+					}
+				}
+			})
 			ui.Scroll(c).FillWidth().MaxHeight(260).Children(func() {
 				editor.DiffView(c, diffState(a, m, index, part)).FillWidth()
 			})
@@ -845,7 +950,15 @@ func toolDetails(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part 
 		return
 	}
 	ui.Column(c).FillWidth().Gap(3).MarginTop(2).Children(func() {
-		ui.Text(c, "结果").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "结果").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted).Grow(1)
+			// 读取类调用没有差异可看，结果标题行给一个直接读正文的入口。
+			if path := toolFilePath(call); path != "" && call.DiffOld == "" && call.DiffNew == "" {
+				if open := kit.ChatAction(c, "在右栏打开", true); open.Clicked() {
+					a.OpenRailFileAt(path, "", "")
+				}
+			}
+		})
 		ui.Scroll(c).FillWidth().MaxHeight(220).Children(func() {
 			if call.IsError {
 				// 失败调用的输出就是消息本身：保持卡片周围的警示红，
@@ -863,30 +976,15 @@ func toolDetails(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part 
 }
 
 // diffState 返回一张工具卡缓存的差异视图：首次展开时按写入前后的文本
-// 建立缓冲区，并沿用文件语言高亮。key 用消息、轮次与片段下标，避免流内
-// 索引在重新加载后归零造成串台。
+// 建立缓冲区；构造与右栏共用 app.NewDiffState。key 用消息、轮次与片段
+// 下标，避免流内索引在重新加载后归零造成串台。
 func diffState(a *app.App, m *app.ChatMessage, index int, part *app.ChatPart) *editor.DiffState {
 	key := [3]int{m.Key, part.Round, index}
 	if st := a.Diffs[key]; st != nil {
 		return st
 	}
 	call := part.Tool
-	before, after := editor.NewBuffer(call.DiffOld), editor.NewBuffer(call.DiffNew)
-	if path := app.ArgString(call.Arguments, "path"); path != "" {
-		if lang := editor.LanguageForText(filepath.Base(path), call.DiffNew); lang != nil {
-			before.SetLanguage(lang)
-			after.SetLanguage(lang)
-		}
-	}
-	st := &editor.DiffState{
-		Old:          before,
-		New:          after,
-		Layout:       editor.DiffUnified,
-		ContextLines: -1,
-		Indicators:   editor.DiffClassic,
-		FitContent:   true,
-		Wrap:         true,
-	}
+	st := app.NewDiffState(app.ArgString(call.Arguments, "path"), call.DiffOld, call.DiffNew)
 	if a.Diffs == nil {
 		a.Diffs = make(map[[3]int]*editor.DiffState)
 	}
@@ -1025,6 +1123,45 @@ func toolHeadline(call *app.ToolCall) string {
 		}
 	}
 	return action
+}
+
+// toolFilePath 返回这次调用操作的文件路径；不是文件类工具或没有路径时为
+// 空。这些调用在对话里点路径就能在右栏打开。
+func toolFilePath(call *app.ToolCall) string {
+	switch call.Name {
+	case "read_file", "write_file", "edit_file":
+		return app.ArgString(call.Arguments, "path")
+	}
+	return ""
+}
+
+// toolHeadlineRow 画带文件路径的一行：动作词后面跟一个可点路径按钮，点击
+// 在右栏打开它；写入与编辑带上这次的前后文本，打开时直接显示差异。
+func toolHeadlineRow(a *app.App, c *ui.Context, call *app.ToolCall, hovered bool) bool {
+	t := c.Theme()
+	path := toolFilePath(call)
+	action := toolTitle(call)
+	ui.Text(c, action).FontSize(kit.TextSmall).TextColor(t.Text).SingleLine().Shrink(0)
+	label := textutil.TruncateRunes(path, 48)
+	btn := ui.ButtonBase(c).Height(18).Padding(0, 4).Radius(5).
+		AlignItems(ui.Center).Justify(ui.Start).Label("打开 " + path).
+		Tooltip("在右栏打开 " + path).Cursor(ui.CursorPointer).Shrink(1)
+	base, hover := ui.Color{}, t.Accent.Alpha(0.10)
+	btn.Background(kit.HoverTint(btn, base, hover))
+	btn.Children(func() {
+		color := t.Accent
+		if !btn.Hovered() && !hovered {
+			color = t.TextMuted
+		}
+		ui.Text(c, label).FontSize(kit.TextSmall).TextColor(color).
+			SingleLine().Ellipsis("…")
+	})
+	clicked := btn.Clicked()
+	if clicked {
+		a.OpenRailFileAt(path, call.DiffOld, call.DiffNew)
+	}
+	ui.Spacer(c)
+	return clicked
 }
 
 // toolIcon 选择表示这类工作的图标。

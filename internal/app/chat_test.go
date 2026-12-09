@@ -98,8 +98,12 @@ func TestChatSendStreams(t *testing.T) {
 	if reply.Thinking != "先确认意图。" {
 		t.Fatalf("thinking %q", reply.Thinking)
 	}
-	if reply.Status != chatDone || !reply.ThinkingOpen {
-		t.Fatalf("reply status %q open %v", reply.Status, reply.ThinkingOpen)
+	if reply.Status != chatDone {
+		t.Fatalf("reply status %q", reply.Status)
+	}
+	// 思考默认收起，只有用户点开过才有展开记录。
+	if len(reply.ThinkingOpen) != 0 {
+		t.Fatalf("thinking should stay collapsed: %+v", reply.ThinkingOpen)
 	}
 	if a.Busy || a.Stopping {
 		t.Fatalf("busy %v stopping %v", a.Busy, a.Stopping)
@@ -153,33 +157,36 @@ func TestChatHistoryIncludesTurns(t *testing.T) {
 	}
 }
 
-// TestChatWorkContainer 验证思考与工具默认收进折叠容器：收起时只显示
-// 状态行，点击后展开详细内容；新回合会折叠旧回合。
+// TestChatWorkContainer 验证思考默认收起、折叠态只滚动展示最新一句，点开
+// 后看到全文；新回合会收起旧回合的展开状态。
 func TestChatWorkContainer(t *testing.T) {
 	a, tt := newTester(t)
 	useTestProvider(a)
-	a.Stream = fakeStream(nil, streamThinking, "第一轮思考", streamText, "第一轮回复")
+	thinking := "先看清需求。\n再确认窗口尺寸。\n最后决定断点。"
+	a.Stream = fakeStream(nil, streamThinking, thinking, streamText, "第一轮回复")
 
 	tt.Type("第一问")
 	click(t, tt, "发送")
 	tt.Frame()
 	first := a.Chat.Messages[1]
-	if first.WorkOpen {
+	if len(first.WorkOpen) != 0 || len(first.ThinkingOpen) != 0 {
 		t.Fatal("work container is open by default")
 	}
-	if !tt.HasText("已完成") {
-		t.Fatalf("texts %q", tt.Texts())
+	// 折叠态只显示最后一句，前面两句不出现。
+	if !tt.HasText("最后决定断点。") {
+		t.Fatalf("collapsed thinking preview missing: %q", tt.Texts())
 	}
-	if tt.HasText("第一轮思考") {
-		t.Fatal("thinking shows while the work container is shut")
+	if tt.HasText("先看清需求。") {
+		t.Fatalf("collapsed thinking leaked the full text: %q", tt.Texts())
 	}
-	click(t, tt, "已完成")
+	// 段里只有一段思考：思考行就是折叠头，点它一次即展开。
+	click(t, tt, "思考")
 	tt.Frame()
-	if !first.WorkOpen {
-		t.Fatal("clicking the status row did not open the work container")
+	if len(first.ThinkingOpen) == 0 {
+		t.Fatal("clicking the thinking row did not expand it")
 	}
-	if !tt.HasText("第一轮思考") {
-		t.Fatalf("texts %q", tt.Texts())
+	if !tt.HasText("先看清需求。") {
+		t.Fatalf("expanded thinking missing: %q", tt.Texts())
 	}
 
 	a.Stream = fakeStream(nil, streamThinking, "第二轮思考", streamText, "第二轮回复")
@@ -187,11 +194,11 @@ func TestChatWorkContainer(t *testing.T) {
 	tt.Type("第二问")
 	click(t, tt, "发送")
 	tt.Frame()
-	if first.WorkOpen {
-		t.Fatal("older work container stayed open")
+	if len(first.ThinkingOpen) != 0 || len(first.WorkOpen) != 0 {
+		t.Fatal("older work stayed open")
 	}
-	if m := a.Chat.Messages[3]; m.WorkOpen {
-		t.Fatal("latest work container is open")
+	if m := a.Chat.Messages[3]; len(m.WorkOpen) != 0 || len(m.ThinkingOpen) != 0 {
+		t.Fatal("latest work is open by default")
 	}
 }
 

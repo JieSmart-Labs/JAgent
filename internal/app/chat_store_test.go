@@ -104,11 +104,9 @@ func TestChatStoreRoundTrip(t *testing.T) {
 	if got.Usage != reply.Usage {
 		t.Fatalf("reply usage %+v, want %+v", got.Usage, reply.Usage)
 	}
-	if !got.ThinkingOpen {
-		t.Fatal("latest thinking did not open on load")
-	}
-	if loaded.Messages[0].ThinkingOpen {
-		t.Fatal("user message has a thinking fold")
+	// 思考与工作段一律默认收起，展开不跨重启保存。
+	if len(got.ThinkingOpen) != 0 || len(got.WorkOpen) != 0 {
+		t.Fatalf("view state leaked from storage: %+v", got)
 	}
 }
 

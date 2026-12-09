@@ -92,10 +92,11 @@ func (s *TerminalSession) Restart() {
 	s.Focus = true
 }
 
-// resetTerminal 让底部与右侧栏的 shell 都在当前文件夹重新启动。
+// ResetTerminal 让底部终端与右栏所有终端标签的 shell 都在当前文件夹重新
+// 启动。
 func (a *App) ResetTerminal() {
 	a.Term.reset()
-	a.RailTerm.reset()
+	a.ResetRailTabs()
 }
 
 // terminalPathEnv 给 shell 提供 bash 工具所用的 PATH，使从图形界面启动时

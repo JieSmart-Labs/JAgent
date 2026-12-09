@@ -14,27 +14,34 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// 窗口按原设计 720×520 的 1.5 倍打开，侧栏是页面左侧的玻璃导轨。
+// 窗口按原设计 720×520 的 1.5 倍打开，侧栏是页面左侧的玻璃导轨。文件栏
+// 现在是左树右内容的双栏，544 宽才够代码行舒展，窗口相应加宽。
 const (
-	WindowWidth     = 1080
+	WindowWidth     = 1360
 	WindowHeight    = 780
-	MinWindowWidth  = 840
+	MinWindowWidth  = 1000
 	MinWindowHeight = 630
 	// 默认尺寸：侧栏与文件栏的宽度、终端面板的高度。用户拖动它们之间的
 	// 玻璃带后由 app 中的字段接管，这些默认值留给双击复位。
 	DefaultSidebarWidth   = 232
-	DefaultExplorerWidth  = 272
+	DefaultExplorerWidth  = 544
 	DefaultTerminalHeight = 250
 	// 用户能把三块视图拖到的范围。
 	SidebarMinWidth   = 180
 	SidebarMaxWidth   = 360
-	ExplorerMinWidth  = 200
-	ExplorerMaxWidth  = 420
+	ExplorerMinWidth  = 320
+	ExplorerMaxWidth  = 820
 	TerminalMinHeight = 140
 	// TerminalFirstMin 是终端打开时对话列至少保留的高度，PaneGap 是两列
 	// 之间的间隔。
 	TerminalFirstMin = 220
 	PaneGap          = 12
+	// 文件标签里左树列的宽度：默认、可拖动的范围。内容区至少留这么多，
+	// 代码行才不会窄到只能读半句。
+	DefaultRailTreeWidth = 240
+	RailTreeMinWidth     = 140
+	RailTreeMaxWidth     = 420
+	RailContentMinWidth  = 200
 	// ResizeBand 是视图之间玻璃带的拖动厚度：整条带都能按下去拖动，
 	// 两侧各探入一两个像素。
 	ResizeBand = float32(7)
@@ -95,6 +102,14 @@ type App struct {
 	// WorkLine 是当前句子下标，WorkLineAt 是它开始显示的时间。
 	WorkLine   int
 	WorkLineAt time.Time
+	// RollText 记住每个滚动行上一帧显示的文案，键是视图给的稳定名字；
+	// 只有文案真的换新时才播放上移动画。只由视图线程读写。
+	RollText map[string]string
+
+	// ActivityOpen 是输入卡上方状态胶囊弹出面板的开关；ToolCancels 按
+	// 审批键记录在跑命令的取消函数，供胶囊里单独停止一条命令。
+	ActivityOpen bool
+	ToolCancels  map[string]context.CancelFunc
 
 	// Diffs 缓存工具调用的差异视图状态，按消息 Key、轮次与片段下标索引；
 	// 切换会话或删除消息时清空。
@@ -122,10 +137,6 @@ type App struct {
 	// 而不是主对话。SubagentList 是那一页的滚动状态，与主对话分开。
 	SubagentView string
 	SubagentList ui.ListState
-	// AgentConversations 是侧栏「子代理」分区列出的会话；AgentsExpanded
-	// 是它的展开状态。
-	AgentConversations []ConversationSummary
-	AgentsExpanded     bool
 	// SubagentProvider 与 SubagentModel 是设置里为子代理单独选定的模型；
 	// 两者都为空表示跟随当前模型。
 	SubagentProvider string
@@ -240,21 +251,30 @@ type App struct {
 	SidebarCollapsed bool
 
 	// 右侧导轨浏览会话所在目录：哪些文件夹已展开以及各自列出的内容；
-	// 监听会在目录变化时让对应缓存作废。rightView 是导轨当前视图：
-	// 选择页、文件或终端，零值即展开后先看到的选择页。
-	ExplorerOpen        bool
-	RightView           int
+	// 监听会在目录变化时让对应缓存作废。rightTabs 是右栏打开的标签，
+	// rightActive 是选中的那个；没有标签时导轨收起。
+	ExplorerOpen bool
+	RailTabs     []RailTab
+	RailActive   int
+	RailNextKey  int
+	// RailTree 是文件标签左树列的宽度，拖动分隔带后由它接管。
+	RailTree            float32
 	ExplorerExpanded    map[string]bool
 	ExplorerDirs        map[string]ExplorerListing
-	ExplorerScroll      ui.ScrollState
 	ExplorerWatchCancel context.CancelFunc
+	// MdRail 渲染右栏里的 Markdown 预览；CodeRail 是右栏代码视图的配色。
+	// 两者都只在亮暗切换时重建一次。
+	MdRail       markdown.Options
+	MdRailOK     bool
+	MdRailDark   bool
+	CodeRail     *editor.Theme
+	CodeRailDark bool
 
 	// 终端在会话所在目录中运行：首次显示时启动，面板关闭后继续运行，
-	// 目录变化时重启。底部面板与右侧栏各持有一个独立会话。
+	// 目录变化时重启。底部面板持有一个会话，右栏每个终端标签各自一个。
 	Term       TerminalSession
 	TermOpen   bool
 	TermHeight float32
-	RailTerm   TerminalSession
 
 	// 项目页与侧栏项目树共用的显式项目及其会话。
 	Projects      []ProjectGroup
@@ -318,8 +338,9 @@ func NewApp() *App {
 		Clipboard:        mygo.Clipboard.WriteText,
 		PendingApprovals: map[string]chan ApprovalChoice{},
 		ToolAlways:       map[string]bool{},
+		RollText:         map[string]string{},
+		ToolCancels:      map[string]context.CancelFunc{},
 		Subagents:        map[string]*Subagent{},
-		AgentsExpanded:   true,
 		McpEditor:        -1,
 		ExplorerExpanded: map[string]bool{},
 		ExplorerDirs:     map[string]ExplorerListing{},
@@ -329,9 +350,9 @@ func NewApp() *App {
 		ArchivedDirty:    true,
 		SidebarW:         DefaultSidebarWidth,
 		ExplorerW:        DefaultExplorerWidth,
+		RailTree:         DefaultRailTreeWidth,
 		TermHeight:       DefaultTerminalHeight,
 		Term:             TerminalSession{name: "bottom"},
-		RailTerm:         TerminalSession{name: "rail"},
 	}
 	if wd, err := os.Getwd(); err == nil {
 		a.LaunchRoot = wd

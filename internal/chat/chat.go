@@ -95,19 +95,20 @@ type Part struct {
 // 为零。Parts 是助手的结构化内容；Text 与 Thinking 是给标题、预览和思考
 // 折叠用的聚合值。
 type Message struct {
-	ID           int64
-	Key          int
-	Role         Role
-	Parts        []Part
-	Text         string
-	Thinking     string
-	Status       Status
-	Error        string
-	CreatedAt    int64
-	Usage        UsageInfo
-	ThinkingOpen bool
-	// WorkOpen 是「工作过程」容器的展开状态，属于视图状态，不落库。
-	WorkOpen bool
+	ID        int64
+	Key       int
+	Role      Role
+	Parts     []Part
+	Text      string
+	Thinking  string
+	Status    Status
+	Error     string
+	CreatedAt int64
+	Usage     UsageInfo
+	// ThinkingOpen 与 WorkOpen 是视图状态，按片段下标记账（Parts 只追加，
+	// 下标在一帧内稳定），不落库。键缺失表示收起。
+	ThinkingOpen map[int]bool
+	WorkOpen     map[int]bool
 	// Source 标记消息的来源。空值是用户自己写的；"agent" 表示这条是子代理
 	// 的汇报，角色仍是 user（让它进入请求历史），界面据此画成汇报卡。
 	Source string
@@ -180,19 +181,41 @@ func (c *Conversation) AddSourced(role Role, text string, status Status, source 
 	return m
 }
 
-// OpenLatestThinking 只展开最新一条有思考的助手消息，其余折叠，与加载
-// 会话时的读法一致。
-func (c *Conversation) OpenLatestThinking() {
-	latest := -1
-	for i, m := range c.Messages {
-		m.ThinkingOpen = false
-		if m.Role == RoleAssistant && strings.TrimSpace(m.Thinking) != "" {
-			latest = i
-		}
+// WorkExpanded 报告某个工作段的展开状态。段用它的首个片段下标标识。
+func (m *Message) WorkExpanded(at int) bool { return m.WorkOpen[at] }
+
+// SetWorkOpen 记录某个工作段的展开状态。
+func (m *Message) SetWorkOpen(at int, open bool) {
+	if m.WorkOpen == nil {
+		m.WorkOpen = make(map[int]bool)
 	}
-	if latest >= 0 {
-		c.Messages[latest].ThinkingOpen = true
+	if open {
+		m.WorkOpen[at] = true
+		return
 	}
+	delete(m.WorkOpen, at)
+}
+
+// ThinkingExpanded 报告某个思考片段的展开状态。
+func (m *Message) ThinkingExpanded(at int) bool { return m.ThinkingOpen[at] }
+
+// SetThinkingOpen 记录某个思考片段的展开状态。
+func (m *Message) SetThinkingOpen(at int, open bool) {
+	if m.ThinkingOpen == nil {
+		m.ThinkingOpen = make(map[int]bool)
+	}
+	if open {
+		m.ThinkingOpen[at] = true
+		return
+	}
+	delete(m.ThinkingOpen, at)
+}
+
+// CloseAllWork 收起全部工作段与思考，用于新回合与切换会话：新的问题到达时
+// 旧回合只留结论，不再占着展开的细节。
+func (m *Message) CloseAllWork() {
+	m.WorkOpen = nil
+	m.ThinkingOpen = nil
 }
 
 // LastStoredID 返回最新一条已落库消息的行号，没有则为零。

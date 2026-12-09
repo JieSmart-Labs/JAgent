@@ -90,7 +90,7 @@ func TestVisualChat(t *testing.T) {
 		{Kind: partThinking, Round: 0, Text: latest.Thinking},
 		{Kind: partText, Round: 0, Text: latest.Text},
 	}
-	latest.WorkOpen = false
+	latest.CloseAllWork()
 
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.SetDark(true)
@@ -104,7 +104,7 @@ func TestVisualChat(t *testing.T) {
 
 	a.Appearance = kit.AppearanceDark
 	tt.SetDark(true)
-	latest.WorkOpen = true
+	latest.SetWorkOpen(0, true)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-chat-work-open.png")
 
@@ -121,11 +121,48 @@ func TestVisualChat(t *testing.T) {
 		{Kind: partThinking, Round: 0, Text: reply.Thinking},
 		{Kind: partText, Round: 0, Text: reply.Text},
 	}
-	reply.WorkOpen = true
+	reply.SetWorkOpen(0, true)
 	nt := ui.NewTester(func(c *ui.Context) { view(narrow, c) }, MinWindowWidth, MinWindowHeight)
 	nt.SetDark(true)
+	nt.Advance(300 * time.Millisecond)
 	nt.Frame()
 	saveShot(t, nt, "/tmp/jagent-chat-narrow.png")
+}
+
+// TestVisualChatSegments 展示一个回合里正文夹在工作段之间：两段折叠摘要、
+// 中间与末尾各一块正文，顺带露出状态胶囊与它的面板。
+func TestVisualChatSegments(t *testing.T) {
+	a, tt := newTester(t)
+	tt.SetDark(true)
+	a.Chat.Add(chatUser, "把这次重做拆成四路调研，然后动手重写。", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partThinking, Round: 0, Text: "先把范围拆清楚：渲染、文件、终端、设置四条线各要什么。\n然后并行交给子代理，避免串行等待。\n最后汇总结论再动手。"},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c1", Name: "bash", Arguments: `{"command":"go test ./...","description":"跑一遍全部测试"}`,
+			Result: "(exit 0)", Status: toolDone, StreamIndex: 0,
+		}},
+		{Kind: partText, Round: 0, Text: "我先把这次重做拆成四路调研，并行交给子 agent 摸清 MyGo 这边该用什么 API，再动手重写。"},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c2", Name: "task", Arguments: `{"description":"核对渲染","prompt":"x","agent":"explore"}`,
+			Result: "子代理 explore 已启动。", Status: toolDone, StreamIndex: 1, ChildID: "child-a",
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c3", Name: "task", Arguments: `{"description":"核对文件","prompt":"x","agent":"explore"}`,
+			Result: "子代理 explore 已启动。", Status: toolDone, StreamIndex: 2, ChildID: "child-b",
+		}},
+		{Kind: partText, Round: 0, Text: "四路调研都回来了，我开始按结论重写。"},
+	}
+	m.Aggregate()
+	a.Subagents["child-a"] = &app.Subagent{ConvID: "child-a", Parent: a.Chat.ID, Name: "explore", Task: "核对渲染", Status: app.SubagentRunning, Step: "正在读 chat.go"}
+	a.Subagents["child-b"] = &app.Subagent{ConvID: "child-b", Parent: a.Chat.ID, Name: "explore", Task: "核对文件", Status: app.SubagentDone}
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-chat-segments.png")
+
+	click(t, tt, "当前活动")
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-activity-panel.png")
 }
 
 func TestVisualCompletion(t *testing.T) {
@@ -279,7 +316,7 @@ func TestVisualToolCards(t *testing.T) {
 	a.Chat.Add(chatUser, "读一下 README，再跑个命令", chatDone)
 	m := a.Chat.Add(chatAssistant, "", chatDone)
 	m.Thinking = "先读再跑。"
-	m.WorkOpen = true
+	m.SetWorkOpen(0, true)
 	m.Parts = []ChatPart{
 		{Kind: partThinking, Round: 0, Text: "先读再跑。"},
 		{Kind: partText, Round: 0, Text: "我先看看 README。"},
@@ -320,7 +357,7 @@ func TestVisualWorkDiff(t *testing.T) {
 		}},
 	}
 	m.Aggregate()
-	m.WorkOpen = true
+	m.SetWorkOpen(0, true)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-tool-diff.png")
 }
@@ -385,44 +422,80 @@ func TestVisualWorkspaceSettings(t *testing.T) {
 // TestVisualPanels captures the right rail, the project page and the
 // terminal's error chrome, none of which need a live shell.
 func TestVisualPanels(t *testing.T) {
+	// 截图用仓库里的真实文件，右栏才会同时有树、标签与代码。
+	source := filepath.Join(repoRoot(t), "internal", "app", "right_rail.go")
+
 	explorer := NewApp()
-	explorer.ExplorerOpen = true
-	explorer.RightView = RightViewFiles
+	explorer.WorkspaceRoot = repoRoot(t)
+	explorer.OpenRailTab(RailTabFiles)
+	explorer.OpenRailFile(source)
 	et := ui.NewTester(func(c *ui.Context) { view(explorer, c) }, WindowWidth, WindowHeight)
 	et.SetDark(true)
+	et.Advance(300 * time.Millisecond)
 	et.Frame()
 	saveShot(t, et, "/tmp/jagent-explorer-dark.png")
 
 	narrow := NewApp()
-	narrow.ExplorerOpen = true
-	narrow.RightView = RightViewFiles
+	narrow.WorkspaceRoot = repoRoot(t)
+	narrow.OpenRailTab(RailTabFiles)
+	narrow.OpenRailFile(source)
 	nt := ui.NewTester(func(c *ui.Context) { view(narrow, c) }, MinWindowWidth, MinWindowHeight)
 	nt.SetDark(true)
+	nt.Advance(300 * time.Millisecond)
 	nt.Frame()
 	saveShot(t, nt, "/tmp/jagent-explorer-narrow.png")
 
+	// 多个标签并存：文件、第二个文件与终端。
+	multi := NewApp()
+	multi.WorkspaceRoot = repoRoot(t)
+	multi.OpenRailTab(RailTabFiles)
+	multi.OpenRailFile(source)
+	multi.OpenRailTab(RailTabFiles)
+	multi.OpenRailFile(filepath.Join(repoRoot(t), "internal", "app", "rail_file.go"))
+	multi.OpenRailTab(RailTabTerminal)
+	multi.ActivateRailTab(1)
+	mt := ui.NewTester(func(c *ui.Context) { view(multi, c) }, WindowWidth, WindowHeight)
+	mt.SetDark(true)
+	mt.Advance(300 * time.Millisecond)
+	mt.Frame()
+	saveShot(t, mt, "/tmp/jagent-right-tabs.png")
+
 	chooser := NewApp()
-	chooser.ExplorerOpen = true
+	chooser.OpenRailTab(RailTabChooser)
 	ct := ui.NewTester(func(c *ui.Context) { view(chooser, c) }, WindowWidth, WindowHeight)
 	ct.SetDark(true)
+	ct.Advance(300 * time.Millisecond)
 	ct.Frame()
 	saveShot(t, ct, "/tmp/jagent-right-rail.png")
 
 	chooserNarrow := NewApp()
-	chooserNarrow.ExplorerOpen = true
+	chooserNarrow.OpenRailTab(RailTabChooser)
 	cnt := ui.NewTester(func(c *ui.Context) { view(chooserNarrow, c) }, MinWindowWidth, MinWindowHeight)
 	cnt.SetDark(true)
+	cnt.Advance(300 * time.Millisecond)
 	cnt.Frame()
 	saveShot(t, cnt, "/tmp/jagent-right-rail-narrow.png")
 
-	railTerm := NewApp()
-	railTerm.ExplorerOpen = true
-	railTerm.RightView = RightViewTerminal
-	railTerm.RailTerm.Err = "缺少 libghostty-vt"
-	rt := ui.NewTester(func(c *ui.Context) { view(railTerm, c) }, WindowWidth, WindowHeight)
-	rt.SetDark(true)
+	// Markdown 预览。
+	readme := NewApp()
+	readme.WorkspaceRoot = repoRoot(t)
+	readme.Appearance = kit.AppearanceLight
+	readme.OpenRailTab(RailTabFiles)
+	readme.OpenRailFile(filepath.Join(repoRoot(t), "README.md"))
+	rt := ui.NewTester(func(c *ui.Context) { view(readme, c) }, WindowWidth, WindowHeight)
+	rt.SetDark(false)
+	rt.Advance(300 * time.Millisecond)
 	rt.Frame()
-	saveShot(t, rt, "/tmp/jagent-right-terminal.png")
+	saveShot(t, rt, "/tmp/jagent-right-markdown.png")
+
+	railTerm := NewApp()
+	railTerm.OpenRailTab(RailTabTerminal)
+	railTerm.RailTabs[0].Term.Err = "缺少 libghostty-vt"
+	rtm := ui.NewTester(func(c *ui.Context) { view(railTerm, c) }, WindowWidth, WindowHeight)
+	rtm.SetDark(true)
+	rtm.Advance(300 * time.Millisecond)
+	rtm.Frame()
+	saveShot(t, rtm, "/tmp/jagent-right-terminal.png")
 
 	root := t.TempDir()
 	other := "/Users/example/另一个项目"
@@ -493,7 +566,7 @@ func TestVisualSubagentCard(t *testing.T) {
 	tt.SetDark(true)
 	a.Chat.Add(chatUser, "帮我调研一下 agent 循环", chatDone)
 	m := a.Chat.Add(chatAssistant, "", chatDone)
-	m.WorkOpen = true
+	m.SetWorkOpen(0, true)
 	m.Parts = []ChatPart{
 		{Kind: partTool, Round: 0, Tool: &ToolCall{
 			ID: "call_1", Name: "task", Arguments: `{"description":"核对 agent 循环","prompt":"看看 runExchange","agent":"explore"}`,

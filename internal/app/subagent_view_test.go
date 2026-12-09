@@ -7,13 +7,15 @@ import (
 	"testing"
 
 	"jagent/internal/app"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // subagentFixture 造一条带 task 卡片的助手消息，并给出卡片与子代理状态。
 func subagentFixture(a *App, childID, name, desc string, status app.SubagentStatus) *ChatMessage {
 	a.Chat.Add(chatUser, "帮我调研一下", chatDone)
 	m := a.Chat.Add(chatAssistant, "", chatDone)
-	m.WorkOpen = true
+	m.SetWorkOpen(0, true)
 	m.Parts = []ChatPart{
 		{Kind: partTool, Round: 0, Tool: &ToolCall{
 			ID: "call_" + childID, Name: "task",
@@ -60,7 +62,7 @@ func TestSubagentCardFinishedFallsBackToResult(t *testing.T) {
 	a, tt := newTester(t)
 	a.Chat.Add(chatUser, "调研", chatDone)
 	m := a.Chat.Add(chatAssistant, "", chatDone)
-	m.WorkOpen = true
+	m.SetWorkOpen(0, true)
 	m.Parts = []ChatPart{
 		{Kind: partTool, Round: 0, Tool: &ToolCall{
 			ID: "c1", Name: "task", Arguments: `{"description":"核对","prompt":"x","agent":"explore"}`,
@@ -116,25 +118,40 @@ func TestReportCardRendersAsReport(t *testing.T) {
 	}
 }
 
-// TestSidebarAgentSectionSeparatesSubagents 验证子代理会话单独成组，不混进
-// 「对话」列表。
-func TestSidebarAgentSectionSeparatesSubagents(t *testing.T) {
-	a, tt := newTester(t)
-	a.ChatConversations = nil
-	a.AgentConversations = nil
-	a.ProjectsDirty = false
-	a.AgentConversations = append(a.AgentConversations, ConversationSummary{
-		ID: "child-9", Title: "explore · 核对循环", AgentName: "explore", ParentID: "parent",
-	})
+// TestSidebarHidesSubagentConversations 验证子代理会话不出现在侧栏：它们
+// 属于发起它们的会话，入口是输入卡上方的胶囊与对话里的 task 卡片。
+func TestSidebarHidesSubagentConversations(t *testing.T) {
+	store := openTestStore(t)
+	loose := storeThread(t, store, t.TempDir(), "散会话")
+	child := NewConversation()
+	child.ParentID = loose.ID
+	child.AgentName = "explore"
+	if err := store.AppendExchange(child,
+		storeMessage(1, chatUser, "核对循环", chatDone),
+		storeMessage(2, chatAssistant, "核对完了", chatDone)); err != nil {
+		t.Fatal(err)
+	}
+
+	a := NewApp()
+	a.ChatStore = store
+	a.ProjectsDirty = true
+	a.LoadProjects()
+	if len(a.ChatConversations) != 1 || a.ChatConversations[0].ID != loose.ID {
+		t.Fatalf("subagent leaked into the chat list: %+v", a.ChatConversations)
+	}
+	for _, group := range a.Projects {
+		if len(group.Conversations) != 0 {
+			t.Fatalf("subagent leaked into a project: %+v", group.Conversations)
+		}
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.Frame()
-	if !tt.HasText("子代理") {
-		t.Fatalf("sidebar section missing: %q", tt.Texts())
+	if !tt.HasText("散会话") {
+		t.Fatalf("loose conversation missing: %q", tt.Texts())
 	}
-	if !tt.HasText("explore · 核对循环") {
-		t.Fatalf("agent row missing: %q", tt.Texts())
-	}
-	if len(a.ChatConversations) != 0 {
-		t.Fatalf("subagent leaked into chat list")
+	if tt.HasText("核对循环") {
+		t.Fatalf("subagent conversation shown in the sidebar: %q", tt.Texts())
 	}
 }
 

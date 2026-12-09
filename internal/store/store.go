@@ -684,7 +684,6 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 			logx.Warnf("chat store", "settle interrupted reply: %v", err)
 		}
 	}
-	conv.OpenLatestThinking()
 	return conv, nil
 }
 

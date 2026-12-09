@@ -141,14 +141,18 @@ func editorMaxHeight(a *app.App, c *ui.Context) float32 {
 	}
 	// 底部留白、卡片内边距、工具栏及其外边距，以及卡片上方的呼吸空间。
 	room := winH - 20 - 24 - 36 - 16
+	// 状态胶囊贴着卡片上方，出现时一并让出它的高度与间距。
+	if !a.CurrentActivity().Empty() {
+		room -= 26 + 6
+	}
 	if len(a.Attachments) > 0 {
 		room -= 68 + 8
 	}
 	if a.PlanMode {
-		room -= 26 + 8
+		room -= 26 + 6
 	}
 	if a.EditingKey != 0 {
-		room -= 26 + 8
+		room -= 26 + 6
 	}
 	if room < 60 {
 		room = 60

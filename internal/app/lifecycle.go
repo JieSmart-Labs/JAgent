@@ -7,14 +7,14 @@ func (a *App) Boot() {
 	a.loadChat()
 }
 
-// Shutdown 停止文件监听，取消在跑的子代理，关闭会话、两个终端与 MCP
+// Shutdown 停止文件监听，取消在跑的子代理，关闭会话、全部终端与 MCP
 // 连接；窗口层在退出时调用。重复调用是安全的。
 func (a *App) Shutdown() {
 	a.stopExplorerWatch()
 	a.stopAllSubagents()
 	a.closeChat()
 	a.Term.Close()
-	a.RailTerm.Close()
+	a.CloseRailTerminals()
 	if a.Mcp != nil {
 		a.Mcp.Close()
 	}

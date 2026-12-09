@@ -322,8 +322,28 @@ func (a *App) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 		}
 	}
 	a.updateTool(epoch, msgKey, round, call, func(t *ToolCall) { t.Status = ToolRunning })
-	res := a.executeTool(ctx, call, turn.skills)
+	// 给这次调用一条自己的取消通道：胶囊里可以只停这一条命令，而不
+	// 结束整个回合。回合被停止时父 ctx 也会连带取消它。
+	callCtx, cancel := context.WithCancel(ctx)
+	stopKey := ToolApprovalKey(msgKey, round, call.StreamIndex)
+	a.onMain(func() { a.ToolCancels[stopKey] = cancel })
+	defer func() {
+		a.onMain(func() { delete(a.ToolCancels, stopKey) })
+		cancel()
+	}()
+	res := a.executeTool(callCtx, call, turn.skills)
 	a.setToolResult(epoch, msgKey, round, call, res)
+}
+
+// StopToolCall 取消一条正在运行的工具调用。键与工具卡相同；找不到时什么
+// 也不做，因为调用可能刚好已经结束。
+func (a *App) StopToolCall(key string) {
+	cancel := a.ToolCancels[key]
+	if cancel == nil {
+		return
+	}
+	logx.Noticef("tool", "stop requested key=%s", key)
+	cancel()
 }
 
 // askToolApproval 暂停回合，直到用户点击工具卡按钮或回合被停止。没有
