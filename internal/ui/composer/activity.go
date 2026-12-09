@@ -2,6 +2,7 @@ package composer
 
 import (
 	"fmt"
+	"strings"
 
 	"jagent/internal/app"
 	"jagent/internal/ui/kit"
@@ -9,9 +10,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ActivityPill 构建输入卡上方紧贴的状态胶囊：本回合在跑的命令、子代理与
-// 改动文件的一句话汇总。没有可展示内容时返回 false，调用方据此完全不占位。
-// pill 同时是弹出面板的锚点。
+// activityPanelItemLimit 是面板一次渲染的条目上限。会话级汇总可能积累很多
+// 命令，面板只展示最近的一批，其余在尾部计数。
+const activityPanelItemLimit = 100
+
+// ActivityPill 构建输入卡上方紧贴的状态胶囊：本会话用过的命令、子代理与
+// 改动文件，以图标加数字展示，出现后不再隐藏。pill 同时是弹出面板的锚点。
 func ActivityPill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	act := a.CurrentActivity()
 	if act.Empty() {
@@ -21,7 +25,7 @@ func ActivityPill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	t := c.Theme()
 	pill := ui.Row(c).Key("activity-pill").Height(26).Padding(0, 10).Gap(8).
 		Radius(13).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-		Label("当前活动").Tooltip("查看本回合的命令、子代理与文件改动")
+		Label("当前活动").Tooltip(activitySummary(act))
 	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.5)
 	if a.ActivityOpen {
 		base = t.Accent.Alpha(0.10)
@@ -29,36 +33,27 @@ func ActivityPill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	// 胶囊浮在对话洞上，磨砂自带常态与悬停染色：Material 之后 Background 不生效。
 	pill = kit.FrostInteractive(pill, t, 20, base, hover, t.SurfaceHover)
 	pill.Children(func() {
-		first := true
-		add := func(icon *ui.SVG, text string, color ui.Color, live bool) {
-			if !first {
-				ui.Text(c, "·").FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.6))
-			}
-			first = false
-			if live {
-				ui.Spinner(c).Size(11, 11).Label(text)
-			} else {
-				kit.AppIcon(c, icon, 12, color, pill.Hovered())
-			}
-			ui.Text(c, text).FontSize(kit.TextSmall).FontWeight(500).TextColor(color).SingleLine()
+		// segment 是一段图标加数字：仍在跑的项把图标换成转圈；标签给读屏，
+		// 面板里才有逐句说明。
+		segment := func(icon *ui.SVG, label string, count int, live bool) {
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				if live {
+					ui.Spinner(c).Size(11, 11).Label(label)
+				} else {
+					kit.AppIcon(c, icon, 12, t.TextMuted, pill.Hovered()).Label(label)
+				}
+				ui.Text(c, fmt.Sprintf("%d", count)).FontSize(kit.TextSmall).
+					FontWeight(500).TextColor(t.Text).SingleLine()
+			})
 		}
 		if act.Commands > 0 {
-			add(kit.IconTerminal, fmt.Sprintf("%d 个命令运行中", act.Commands), t.Text, true)
+			segment(kit.IconTerminal, "命令", act.Commands, act.RunningCommands > 0)
 		}
-		if act.Running > 0 || act.Done > 0 {
-			text := fmt.Sprintf("%d 个子代理", act.Running+act.Done)
-			switch {
-			case act.Running > 0 && act.Done > 0:
-				text = fmt.Sprintf("%d 个运行中 · %d 个已完成", act.Running, act.Done)
-			case act.Running > 0:
-				text = fmt.Sprintf("%d 个子代理运行中", act.Running)
-			default:
-				text = fmt.Sprintf("%d 个子代理已完成", act.Done)
-			}
-			add(kit.IconSparkles, text, t.Text, act.Running > 0)
+		if act.Running+act.Done > 0 {
+			segment(kit.IconSparkles, "子代理", act.Running+act.Done, act.Running > 0)
 		}
 		if act.Files > 0 {
-			add(kit.IconFileLines, fmt.Sprintf("%d 个文件改动", act.Files), t.Text, false)
+			segment(kit.IconFileLines, "文件改动", act.Files, false)
 		}
 	})
 	if pill.Clicked() {
@@ -67,9 +62,32 @@ func ActivityPill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	return pill, true
 }
 
+// activitySummary 生成胶囊的悬停说明，把图标下的数字读成一句话。
+func activitySummary(act app.Activity) string {
+	var parts []string
+	if act.Commands > 0 {
+		text := fmt.Sprintf("%d 个命令", act.Commands)
+		if act.RunningCommands > 0 {
+			text += fmt.Sprintf("（%d 个运行中）", act.RunningCommands)
+		}
+		parts = append(parts, text)
+	}
+	if act.Running+act.Done > 0 {
+		text := fmt.Sprintf("%d 个子代理", act.Running+act.Done)
+		if act.Running > 0 {
+			text += fmt.Sprintf("（%d 个运行中）", act.Running)
+		}
+		parts = append(parts, text)
+	}
+	if act.Files > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个文件改动", act.Files))
+	}
+	return "本会话：" + strings.Join(parts, " · ")
+}
+
 // ActivityPanel 在胶囊上方弹出逐项列表：命令、子代理与文件各占一行，正在
 // 运行的项行尾给出停止；子代理行点击进入它的只读过程，文件行点击在右栏
-// 打开对应 diff。面板宽跟随胶囊，过窄时给一个能读的下限。
+// 打开对应 diff。面板按最近优先截断，避免超长会话一次构建成百上千行。
 func ActivityPanel(a *app.App, c *ui.Context, pill ui.Element) {
 	if !a.ActivityOpen {
 		return
@@ -90,15 +108,23 @@ func ActivityPanel(a *app.App, c *ui.Context, pill ui.Element) {
 		p.Children(func() {
 			act := a.CurrentActivity()
 			if act.Empty() {
-				ui.Text(c, "没有正在进行的任务").FontSize(kit.TextSmall).
+				ui.Text(c, "本会话还没有活动记录").FontSize(kit.TextSmall).
 					TextColor(t.TextMuted).Padding(10, 8)
 				return
 			}
+			items := act.Items
+			if len(items) > activityPanelItemLimit {
+				items = items[:activityPanelItemLimit]
+			}
 			ui.Scroll(c).Shrink(1).Children(func() {
-				for i := range act.Items {
-					activityRow(a, c, i, act.Items[i])
+				for i := range items {
+					activityRow(a, c, i, items[i])
 				}
 			})
+			if rest := len(act.Items) - len(items); rest > 0 {
+				ui.Text(c, fmt.Sprintf("还有 %d 项未显示", rest)).FontSize(kit.TextMeta).
+					TextColor(t.TextMuted).Padding(10, 8)
+			}
 		})
 	})
 	if wasOpen && panel.Dismissed() {

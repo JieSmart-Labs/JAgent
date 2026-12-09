@@ -103,6 +103,7 @@ func (a *App) OpenConversation(id string) {
 	a.Permission = clampPermission(conv.Permission)
 	conv.Permission = a.Permission
 	a.EditingKey, a.CopiedKey = 0, 0
+	a.ActivityOpen = false
 
 	root := conv.Workspace
 	if root == "" {

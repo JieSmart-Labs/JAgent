@@ -188,6 +188,9 @@ const (
 	partText                  = app.PartText
 	partThinking              = app.PartThinking
 	partTool                  = app.PartTool
+	activityCommand           = app.ActivityCommand
+	activityFile              = app.ActivityFile
+	activitySubagent          = app.ActivitySubagent
 	permissionAsk             = app.PermissionAsk
 	permissionAuto            = app.PermissionAuto
 	permissionFull            = app.PermissionFull

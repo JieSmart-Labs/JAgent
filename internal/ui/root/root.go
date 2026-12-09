@@ -220,9 +220,13 @@ func View(a *app.App, c *ui.Context) {
 					if a.SubagentView == "" {
 						ui.Column(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
 							// 状态胶囊贴着输入卡上方居中；没有活跃内容时整条不占位。
-							if pill, ok := uicomposer.ActivityPill(a, c); ok {
+							// 胶囊必须在居中行的 Children 里创建：外层列会把直接子
+							// 元素拉满宽度，先建胶囊再塞进行里会让它铺满整列。
+							if !a.CurrentActivity().Empty() {
 								ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(6).Children(func() {
-									activityPill = pill
+									if pill, ok := uicomposer.ActivityPill(a, c); ok {
+										activityPill = pill
+									}
 								})
 							}
 							ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {

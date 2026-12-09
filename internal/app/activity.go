@@ -29,67 +29,222 @@ type ActivityItem struct {
 	DiffNew string
 }
 
-// Activity 汇总输入卡上方胶囊展示的内容。计数为各类的条数，视图据此决定
-// 显示哪几段。
+// Activity 汇总输入卡上方胶囊展示的内容。命令与文件按整个会话累计，
+// RunningCommands 是其中仍在运行的命令数；Running 与 Done 是子代理的
+// 在跑与结束数。
 type Activity struct {
-	Items    []ActivityItem
-	Commands int
-	Running  int
-	Done     int
-	Files    int
+	Items           []ActivityItem
+	Commands        int
+	RunningCommands int
+	Running         int
+	Done            int
+	Files           int
 }
 
 // Empty 报告胶囊是否没有可展示的内容。
 func (x Activity) Empty() bool { return len(x.Items) == 0 }
 
-// CurrentActivity 汇总当前回合的工作：在跑的命令、本会话的子代理（含已
-// 结束）与本轮改动的文件。它只读视图线程的状态，由视图每帧调用。
+// activityMemo 缓存 CurrentActivity 的结果；会话级扫描要解析工具参数与
+// 统计差异行数，不能每帧重做。签名只含计数与状态，足以覆盖会话切换、
+// 消息增删、工具状态变化与子代理状态变化。
+type activityMemo struct {
+	valid bool
+	sig   activitySig
+	value Activity
+}
+
+// activitySig 是会话级活动汇总的缓存签名。chat 区分会话，workspace 影响
+// 文件路径的显示与解析，messages 与 parts 覆盖消息增删与片段变化，tools
+// 汇总所有工具的状态码与参数长度（流式参数增长也会击穿缓存），subagents
+// 与 subState 覆盖子代理的增删与状态变化。
+type activitySig struct {
+	chat      *Conversation
+	workspace string
+	messages  int
+	parts     int
+	tools     int
+	subagents int
+	subState  int
+}
+
+// CurrentActivity 汇总当前会话的全部工作：用过的命令、本会话的子代理（含
+// 已结束）与改动过的文件。它只读视图线程的状态，由视图每帧调用；结果按
+// 会话与状态签名缓存，重复调用不重新解析工具参数。
 func (a *App) CurrentActivity() Activity {
-	var out Activity
-	m := a.activityMessage()
-	var seenFile = map[string]int{}
-	if m != nil {
+	sig := a.activitySignature()
+	if a.activityMemo.valid && a.activityMemo.sig == sig {
+		return a.activityMemo.value
+	}
+	act := a.computeActivity()
+	a.activityMemo = activityMemo{valid: true, sig: sig, value: act}
+	return act
+}
+
+// activitySignature 算出缓存签名。它只遍历片段计数与流式消息的状态码，
+// 不解析参数，因此每帧调用也很轻。
+func (a *App) activitySignature() activitySig {
+	sig := activitySig{chat: a.Chat, workspace: a.WorkspaceRoot}
+	if a.Chat == nil {
+		return sig
+	}
+	sig.messages = len(a.Chat.Messages)
+	for _, m := range a.Chat.Messages {
+		if m == nil {
+			continue
+		}
+		sig.parts += len(m.Parts)
 		for i := range m.Parts {
 			part := &m.Parts[i]
+			if part.Kind == PartTool && part.Tool != nil {
+				// 参数长度让尚未完成的工具调用也能在参数增长时刷新标题。
+				sig.tools += 3 + toolStatusCode(part.Tool.Status) + len(part.Tool.Arguments)
+			}
+		}
+	}
+	sig.subagents = len(a.Subagents)
+	sig.subState = a.subagentStateSignature()
+	return sig
+}
+
+// toolStatusCode 把工具状态映射为签名里的稳定整数；未知状态归到同一档。
+func toolStatusCode(status ToolStatus) int {
+	switch status {
+	case ToolPending:
+		return 1
+	case ToolAwaiting:
+		return 2
+	case ToolRunning:
+		return 3
+	case ToolDone:
+		return 4
+	case ToolError:
+		return 5
+	case ToolRejected:
+		return 6
+	default:
+		return 7
+	}
+}
+
+// subagentStateSignature 按会话标识排序后汇总子代理状态，Map 遍历无序，
+// 排序保证每帧得到同一个签名。状态字符串的字节和足以区分 starting、
+// running、waiting、done、failed 与 stopped。
+func (a *App) subagentStateSignature() int {
+	if len(a.Subagents) == 0 {
+		return 0
+	}
+	ids := make([]string, 0, len(a.Subagents))
+	for id := range a.Subagents {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	sig := 0
+	for _, id := range ids {
+		sub := a.Subagents[id]
+		if sub == nil {
+			continue
+		}
+		sig += len(id)
+		for i := 0; i < len(sub.Status); i++ {
+			sig += int(sub.Status[i])
+		}
+		sig += len(sub.Status) * 31
+	}
+	return sig
+}
+
+// computeActivity 重建会话级汇总：消息里的命令与文件改动按出现顺序收集，
+// 文件按工作区内的显示路径去重并累计行数，子代理最后并入。条目排序把仍在
+// 运行的项放前面，其余按最近出现的时间倒序。
+func (a *App) computeActivity() Activity {
+	var out Activity
+	if a.Chat == nil {
+		return out
+	}
+
+	// entry 带着收集顺序，用来在排序时保留“最近优先”，同时不往
+	// ActivityItem 上塞只供视图使用的序号。
+	type entry struct {
+		item ActivityItem
+		seq  int
+	}
+	// fileStat 记同一文件累计的差异行数与条目下标；后续改动更新条目内容，
+	// 并把它的 seq 提到最新，让最近碰过的文件排在前面。
+	type fileStat struct {
+		added   int
+		removed int
+		index   int
+	}
+
+	var entries []entry
+	files := map[string]*fileStat{}
+	seq := 0
+	for _, m := range a.Chat.Messages {
+		if m == nil {
+			continue
+		}
+		for pi := range m.Parts {
+			part := &m.Parts[pi]
 			if part.Kind != PartTool || part.Tool == nil {
 				continue
 			}
 			call := part.Tool
 			switch {
-			case call.Name == "bash" && call.Status == ToolRunning:
-				out.Items = append(out.Items, ActivityItem{
-					Kind:    ActivityCommand,
-					Title:   commandTitle(call),
-					Detail:  "运行中",
-					Live:    true,
-					StopKey: ToolApprovalKey(m.Key, part.Round, call.StreamIndex),
-				})
+			case call.Name == "bash":
 				out.Commands++
+				live := call.Status == ToolRunning
+				if live {
+					out.RunningCommands++
+				}
+				seq++
+				item := ActivityItem{
+					Kind:   ActivityCommand,
+					Title:  commandTitle(call),
+					Detail: commandActivityDetail(call.Status),
+					Live:   live,
+				}
+				if live {
+					item.StopKey = ToolApprovalKey(m.Key, part.Round, call.StreamIndex)
+				}
+				entries = append(entries, entry{item: item, seq: seq})
 			case call.Name == "write_file" || call.Name == "edit_file":
 				path := ArgString(call.Arguments, "path")
 				if path == "" {
 					continue
 				}
+				// 先解析成绝对路径再用工作区内的显示路径作去重键：同一次会话
+				// 里模型可能这次写 notes.md、下次写绝对路径，它们应是同一个
+				// 文件。解析结果也用于打开右栏差异。
+				abs, _ := a.ResolveToolPath(path)
+				title := a.RailFileRelPath(abs)
 				added, removed := diffStat(call.DiffOld, call.DiffNew)
-				detail := fmt.Sprintf("+%d −%d", added, removed)
-				if idx, ok := seenFile[path]; ok {
-					// 同一文件改了多次：累计行数，只留一行。
-					out.Items[idx].Detail = fmt.Sprintf("%s · %s", out.Items[idx].Detail, detail)
+				if stat, ok := files[title]; ok {
+					stat.added += added
+					stat.removed += removed
+					seq++
+					entries[stat.index].item.Detail = fmt.Sprintf("+%d −%d", stat.added, stat.removed)
+					entries[stat.index].item.Path = abs
+					entries[stat.index].item.DiffOld = call.DiffOld
+					entries[stat.index].item.DiffNew = call.DiffNew
+					entries[stat.index].seq = seq
 					continue
 				}
-				seenFile[path] = len(out.Items)
-				out.Items = append(out.Items, ActivityItem{
+				seq++
+				item := ActivityItem{
 					Kind:    ActivityFile,
-					Title:   a.RailFileRelPath(path),
-					Detail:  detail,
-					Path:    path,
+					Title:   title,
+					Detail:  fmt.Sprintf("+%d −%d", added, removed),
+					Path:    abs,
 					DiffOld: call.DiffOld,
 					DiffNew: call.DiffNew,
-				})
+				}
+				entries = append(entries, entry{item: item, seq: seq})
+				files[title] = &fileStat{added: added, removed: removed, index: len(entries) - 1}
 				out.Files++
 			}
 		}
 	}
+
 	for _, sub := range a.sessionSubagents() {
 		item := ActivityItem{
 			Kind:   ActivitySubagent,
@@ -104,30 +259,22 @@ func (a *App) CurrentActivity() Activity {
 		} else {
 			out.Done++
 		}
-		out.Items = append(out.Items, item)
+		seq++
+		entries = append(entries, entry{item: item, seq: seq})
 	}
-	// 在跑的排前面：面板里最先看到的是可以停的东西。
-	sort.SliceStable(out.Items, func(i, j int) bool {
-		return out.Items[i].Live && !out.Items[j].Live
-	})
-	return out
-}
 
-// activityMessage 返回当前回合的助手消息：流式中的占位消息，否则本会话
-// 最后一条助手消息。
-func (a *App) activityMessage() *ChatMessage {
-	if a.StreamMsg != nil {
-		return a.StreamMsg
-	}
-	if a.Chat == nil {
-		return nil
-	}
-	for i := len(a.Chat.Messages) - 1; i >= 0; i-- {
-		if a.Chat.Messages[i].Role == ChatAssistant {
-			return a.Chat.Messages[i]
+	// 在跑的排前面：面板里最先看到的是可以停的东西；其余按最近出现倒序。
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].item.Live != entries[j].item.Live {
+			return entries[i].item.Live
 		}
+		return entries[i].seq > entries[j].seq
+	})
+	out.Items = make([]ActivityItem, len(entries))
+	for i := range entries {
+		out.Items[i] = entries[i].item
 	}
-	return nil
+	return out
 }
 
 // sessionSubagents 返回属于当前会话的子代理。子代理记着发起它的父会话，
@@ -152,6 +299,24 @@ func (a *App) sessionSubagents() []*Subagent {
 		out = append(out, sub)
 	}
 	return out
+}
+
+// commandActivityDetail 返回命令行的一句话状态说明。
+func commandActivityDetail(status ToolStatus) string {
+	switch status {
+	case ToolAwaiting:
+		return "等待批准"
+	case ToolRunning:
+		return "运行中"
+	case ToolDone:
+		return "已完成"
+	case ToolError:
+		return "失败"
+	case ToolRejected:
+		return "已拒绝"
+	default:
+		return "准备中"
+	}
 }
 
 // commandTitle 返回命令项的一句话：优先模型给的说明，其次命令本身。

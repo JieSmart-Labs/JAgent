@@ -51,13 +51,13 @@ func TestChatWorkSegments(t *testing.T) {
 	}
 }
 
-// TestActivityPill 验证状态胶囊只在有活跃内容时出现，点开后列出各项，并且
-// 单条命令的停止走 StopToolCall。
+// TestActivityPill 验证状态胶囊按会话累计：命令结束后不消失，计数跨回合
+// 相加，点开后列出各项，并且单条命令的停止走 StopToolCall。
 func TestActivityPill(t *testing.T) {
 	a, tt := newTester(t)
 	tt.Frame()
-	if tt.HasText("当前活动") {
-		t.Fatalf("pill shows with nothing running: %q", tt.Texts())
+	if _, ok := tt.Access("当前活动"); ok {
+		t.Fatalf("pill shows with no activity: %q", tt.Texts())
 	}
 
 	a.Chat.Add(chatUser, "跑个测试", chatDone)
@@ -77,11 +77,12 @@ func TestActivityPill(t *testing.T) {
 	a.StreamMsg = m
 	tt.Frame()
 
-	if !tt.HasText("当前活动") {
-		t.Fatalf("pill missing: %q", tt.Texts())
+	if _, ok := tt.Access("当前活动"); !ok {
+		t.Fatalf("pill missing: %+v", tt.AccessAll())
 	}
-	if !tt.HasText("1 个命令运行中") || !tt.HasText("1 个文件改动") {
-		t.Fatalf("pill counts wrong: %q", tt.Texts())
+	act := a.CurrentActivity()
+	if act.Commands != 1 || act.RunningCommands != 1 || act.Files != 1 {
+		t.Fatalf("activity counts wrong: %+v", act)
 	}
 
 	click(t, tt, "当前活动")
@@ -100,6 +101,33 @@ func TestActivityPill(t *testing.T) {
 	tt.Frame()
 	if !stopped {
 		t.Fatal("stop did not cancel the running command")
+	}
+
+	// 命令结束后胶囊常驻，计数不变。
+	m.Parts[0].Tool.Status = toolDone
+	m.Status = chatDone
+	a.StreamMsg = nil
+	tt.Frame()
+	if _, ok := tt.Access("当前活动"); !ok {
+		t.Fatalf("pill disappeared after the command finished: %+v", tt.AccessAll())
+	}
+	act = a.CurrentActivity()
+	if act.Commands != 1 || act.RunningCommands != 0 || act.Files != 1 {
+		t.Fatalf("activity counts after finish: %+v", act)
+	}
+
+	// 再来一个回合，累计到两条命令。
+	a.Chat.Add(chatUser, "再跑一次", chatDone)
+	m2 := a.Chat.Add(chatAssistant, "", chatDone)
+	m2.Parts = []ChatPart{{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "c3", Name: "bash", Arguments: `{"command":"go vet ./..."}`,
+		Status: toolDone, StreamIndex: 0,
+	}}}
+	m2.Aggregate()
+	tt.Frame()
+	act = a.CurrentActivity()
+	if act.Commands != 2 || act.Files != 1 {
+		t.Fatalf("activity did not accumulate across turns: %+v", act)
 	}
 }
 
@@ -214,6 +242,10 @@ func TestActivityPillCenteredAboveComposer(t *testing.T) {
 	cardMid := card.Bounds.X + card.Bounds.W/2
 	if d := pillMid - cardMid; d > 2 || d < -2 {
 		t.Fatalf("pill is not centered over the composer: pill mid %.1f, card mid %.1f", pillMid, cardMid)
+	}
+	// 宽度：胶囊按内容收缩，不能铺满对话列。
+	if pill.Bounds.W > card.Bounds.W/2 {
+		t.Fatalf("pill fills the column: pill %.1f, card %.1f", pill.Bounds.W, card.Bounds.W)
 	}
 	// 垂直：胶囊在输入卡上方，且间隙很小（贴住）。
 	if pill.Bounds.Y+pill.Bounds.H > card.Bounds.Y {

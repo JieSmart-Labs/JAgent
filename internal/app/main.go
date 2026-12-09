@@ -117,6 +117,10 @@ type App struct {
 	ActivityOpen bool
 	ToolCancels  map[string]context.CancelFunc
 
+	// activityMemo 缓存 CurrentActivity 的会话级汇总；缓存键见 activity.go
+	// 的 activitySignature。
+	activityMemo activityMemo
+
 	// Diffs 缓存工具调用的差异视图状态，按消息 Key、轮次与片段下标索引；
 	// 切换会话或删除消息时清空。
 	Diffs map[[3]int]*editor.DiffState

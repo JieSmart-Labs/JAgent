@@ -38,5 +38,6 @@ func (a *App) NewChat() {
 	a.ChatList = ui.ListState{}
 	a.EditingKey = 0
 	a.CopiedKey = 0
+	a.ActivityOpen = false
 	logx.Noticef("chat", "new Conversation=%s previous=%s messages=%d project=%s", a.Chat.ID, previous, previousCount, a.Chat.ProjectID)
 }
