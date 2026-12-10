@@ -278,6 +278,18 @@ type App struct {
 	ThemeFadeAt    time.Time
 	SettingsFile   string
 
+	// UIScale 是界面缩放，1 为设计尺寸；视图每帧按它调用 SetZoom，布局数值
+	// 不因此改变。UIScaleChoice 是用户在设置里选过的档位，0 表示自动（按屏幕
+	// 工作区推导），见 scale.go。UIScalePick 是设置页下拉框当前显示的文字：
+	// ui.Select 绑定字符串，选项文字由档位换算而来。
+	//
+	// ScreenWork 是启动时读到的主显示器工作区。mygo.Screen 要有主循环才能
+	// 回答，所以只在建窗时取一次存这里，改档位时不再问系统。
+	UIScale       float32
+	UIScaleChoice float32
+	UIScalePick   string
+	ScreenWork    mygo.Rectangle
+
 	// ~/.jagent/config.json 中的提供商配置：已加载的内容、保存位置，以及
 	// 设置对话框模型区当前所处的位置（列表、某个提供商、它拉取的模型清单或
 	// 其中某个模型）。
@@ -445,6 +457,7 @@ func NewApp() *App {
 		EffortBoost:      1,
 		Appearance:       appearance.Dark,
 		LastAppearance:   appearance.Dark,
+		UIScale:          1,
 		ConfigProvider:   -1,
 		ConfigModel:      -1,
 		ConfigNotes:      map[string]ProviderNote{},

@@ -6,6 +6,7 @@ import (
 	"jagent/internal/app"
 	"jagent/internal/ui/root"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -139,7 +140,27 @@ const (
 	ContentBottomInset    = app.ContentBottomInset
 	HoleEdge              = app.HoleEdge
 	HoleRadius            = app.HoleRadius
+	MinUIScale            = app.MinUIScale
+	MaxUIScale            = app.MaxUIScale
 )
+
+// 界面缩放与窗口尺寸推导沿用生产实现，测试断言的档位与屏幕适配规则和实际
+// 运行时一致。
+func DeriveUIScale(workWidth float32) float32 { return app.DeriveUIScale(workWidth) }
+
+func ResolveUIScale(choice, workWidth float32) float32 {
+	return app.ResolveUIScale(choice, workWidth)
+}
+
+func WindowSize(z float32, work mygo.Rectangle) (w, h, minW, minH int) {
+	return app.WindowSize(z, work)
+}
+
+func UIScaleOptions() []string { return app.UIScaleOptions() }
+
+func UIScaleLabel(z float32) string { return app.UIScaleLabel(z) }
+
+func UIScaleOfLabel(label string) float32 { return app.UIScaleOfLabel(label) }
 
 // 流事件常量沿用生产短名。
 const (

@@ -151,6 +151,15 @@ func appearanceSettings(a *app.App, c *ui.Context) {
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+			settingsRow(a, c, "界面缩放",
+				"自动按屏幕推导。手动选择会等比放大整个界面，布局比例不变，窗口随之变大。", func() {
+					a.SyncUIScalePick()
+					if ui.Select(c, &a.UIScalePick, app.UIScaleOptions()).
+						Width(178).Height(32).Label("界面缩放").Changed() {
+						a.SetUIScale(app.UIScaleOfLabel(a.UIScalePick))
+					}
+				})
+			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
 			settingsRow(a, c, "下一条消息预测",
 				"回复结束后用当前模型预测下一句话，显示在输入框上方；输入框为空时按 → 采纳。每轮会多发一次短请求。", func() {
 					if ui.Switch(c.Key("suggest-next"), &a.SuggestNext).Changed() {

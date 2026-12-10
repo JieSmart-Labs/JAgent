@@ -49,6 +49,7 @@ func ReadSettings(path string) AppSettings {
 	s.VoiceEngine = strings.TrimSpace(saved.VoiceEngine)
 	s.VoiceMirror = strings.TrimSpace(saved.VoiceMirror)
 	s.SuggestNext = saved.SuggestNext
+	s.UIZoom = saved.UIZoom
 	return s
 }
 
@@ -103,6 +104,12 @@ func (a *App) LoadSettings() {
 	}
 	a.VoiceMirror = s.VoiceMirror
 	a.SuggestNext = s.SuggestNextEnabled()
+	// 这里只记用户选过的档位：真正的缩放要读屏幕工作区，而 mygo.Screen 只在
+	// App.Run 之后可用，所以留给窗口创建时解析（root.Run）。没有保存过档位
+	// 时保持 0，表示按屏幕自动推导。
+	if s.UIZoom != nil {
+		a.UIScaleChoice = clampUIScale(*s.UIZoom)
+	}
 	mygo.Theme.SetSource(a.ThemeSource())
 	a.SavedWorkspace = s.Workspace
 	if a.SavedWorkspace != "" {
@@ -137,7 +144,7 @@ func (a *App) savePreferences() {
 	}
 	workspace := a.WorkspaceRoot
 	suggestNext := a.SuggestNext
-	WriteSettings(a.SettingsFile, AppSettings{
+	s := AppSettings{
 		Theme:            theme,
 		Model:            a.Model,
 		Workspace:        workspace,
@@ -148,7 +155,13 @@ func (a *App) savePreferences() {
 		VoiceEngine:      string(a.VoiceEngine),
 		VoiceMirror:      a.VoiceMirror,
 		SuggestNext:      &suggestNext,
-	})
+	}
+	// 自动档位不写字段，让下次启动继续按屏幕推导：写死后换屏就不会再自动适配。
+	if a.UIScaleChoice > 0 {
+		choice := a.UIScaleChoice
+		s.UIZoom = &choice
+	}
+	WriteSettings(a.SettingsFile, s)
 }
 
 // applyAppearance 让窗口采用所选外观。

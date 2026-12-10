@@ -71,6 +71,9 @@ func startThemeFade(a *app.App, c *ui.Context) {
 // View 是根视图：每帧重建整窗布局、玻璃洞与全部弹层。
 func View(a *app.App, c *ui.Context) {
 	a.Now = c.Now()
+	// 界面缩放：视图按 1/z 布局、按 z 倍绘制，c.Size() 仍是内容 DIP，所以
+	// 下面所有布局数值都不随档位变化。同值调用在框架里直接返回，不会重建。
+	c.SetZoom(a.UIScale)
 	kit.MotionEnabled = a.Win != nil && !c.Preferences().ReduceMotion
 	startThemeFade(a, c)
 	kit.ApplyBrandTheme(c)
@@ -402,23 +405,36 @@ func Run() {
 		a.Shutdown()
 	})
 	mygo.App.WhenReady(func() {
+		// 缩放要读屏幕工作区，而 mygo.Screen 只在应用就绪后可用，所以在这里
+		// 解析并缓存：之后改档位读缓存，不再问系统（见 app/scale.go）。
+		work := app.PrimaryWorkArea()
+		a.ScreenWork = work
+		a.UIScale = app.ResolveUIScale(a.UIScaleChoice, float32(work.Width))
+		width, height, minW, minH := app.WindowSize(a.UIScale, work)
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "JAgent",
-			Width:     app.WindowWidth,
-			Height:    app.WindowHeight,
-			MinWidth:  app.MinWindowWidth,
-			MinHeight: app.MinWindowHeight,
+			Width:     width,
+			Height:    height,
+			MinWidth:  minW,
+			MinHeight: minH,
 			// 窗口控件位于应用内、侧栏之上。
 			TitleBarStyle: mygo.TitleBarHidden,
-			// 在用户上次离开的位置打开。由于窗口变大，状态键已更换，
-			// 旧的 720×520 状态不会把它缩小。
-			StateKey: "main-v2",
+			// 在用户上次离开的位置打开。窗口尺寸改成按屏幕与缩放推导后，
+			// 状态键随之换代：旧状态里的尺寸是固定 1360 下的窗口 DIP，用它
+			// 恢复会让放大后的界面挤在窗口里。
+			StateKey: "main-v3",
 			// 窗口展示 MyGo 绘制的界面，而不是网页。视图每帧都要重建；这里
 			// 兜住整棵视图的 panic，崩溃后改画兜底页，避免每帧重崩。
 			Content: ui.View(func(c *ui.Context) { safeView(a, c) }),
 		})
 		a.Win = w
-		logx.Noticef("app", "window ready %dx%d", app.WindowWidth, app.WindowHeight)
+		// 恢复回来的是窗口 DIP，可能小于缩放后的下限：内容区只剩 1/z 时
+		// 侧栏与输入卡会互相挤掉，所以抬到下限，并让接下来的拖动也守住它。
+		w.SetMinimumSize(minW, minH)
+		if cw, ch := w.ContentSize(); cw < minW || ch < minH {
+			w.SetContentSize(max(cw, minW), max(ch, minH))
+		}
+		logx.Noticef("app", "window ready %dx%d scale=%s", width, height, app.UIScaleLabel(a.UIScale))
 		a.StartExplorerWatch()
 		// MCP 服务器在后台连接；没有它们输入卡也能工作。
 		a.StartMCP()

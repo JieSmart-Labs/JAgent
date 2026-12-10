@@ -205,6 +205,24 @@ func TestVisualNarrow(t *testing.T) {
 	saveShot(t, tt, "/tmp/jagent-narrow.png")
 }
 
+// TestVisualUIScale 截界面缩放的对照图。内容 DIP 不变，缩放只改变内容到
+// 窗口的兑换率，所以两张图里侧栏、输入卡、对话列的相对比例应当完全一致。
+func TestVisualUIScale(t *testing.T) {
+	a, tt := newTester(t)
+	tt.SetDark(true)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-scale-100.png")
+
+	// 150%：窗口按 1.5 倍布局，界面元素同比例变大。
+	a.UIScale = 1.5
+	tt.SetZoom(1.5)
+	w := float32(WindowWidth) * 1.5
+	h := float32(WindowHeight) * 1.5
+	tt.SetSize(int(w), int(h))
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-scale-150.png")
+}
+
 func TestVisualSliderDrag(t *testing.T) {
 	_, tt := newTester(t)
 	tt.SetDark(true)
