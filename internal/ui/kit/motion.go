@@ -39,6 +39,22 @@ func HoverTint(el ui.Element, base, hover ui.Color) ui.Color {
 	return HoverTintKey(el, "hover-tint", base, hover)
 }
 
+// HoverFilm 是磨砂面上的悬停薄膜：一层几乎看不见的白，只在指针掠过的行上
+// 提亮一两个色阶。侧栏本身已是磨砂玻璃，再叠 SurfaceHover 那种实色会读成一
+// 块贴上去的灰片，所以列表行统一用它，要的是「有反应」而不是「有底色」。
+func HoverFilm(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.09)
+	}
+	return ui.RGBA(255, 255, 255, 0.14)
+}
+
+// HoverFilmTint 是 HoverFilm 的补间版本：base 可以是透明，悬停时过渡到这层
+// 薄膜，指针离开再淡出。
+func HoverFilmTint(el ui.Element, t *ui.Theme, base ui.Color) ui.Color {
+	return HoverTint(el, base, HoverFilm(t))
+}
+
 // HoverTintKey 是 HoverTint 的可命名版本。同一个元素需要给多个部件分别
 // 做悬停补间时，用不同的 key 避免它们争抢同一段动画状态。
 func HoverTintKey(el ui.Element, key string, base, hover ui.Color) ui.Color {
@@ -103,48 +119,6 @@ func SlidingSegmented(c *ui.Context, key string, selected *int, labels ...string
 			if i == *selected {
 				color = t.Text
 			} else if seg.Hovered() {
-				color = t.Text
-			}
-			label := label
-			seg.Children(func() {
-				ui.Text(c, label).FontSize(TextSmall).FontWeight(500).
-					TextColor(color).SingleLine()
-			})
-		}
-	})
-	return track
-}
-
-// FrostSegmented 是落在磨砂面上的滑动分段控件：分段、指示块与键盘语义都
-// 与 SlidingSegmented 一致，轨道换成毛玻璃——侧栏本身是磨砂面，纯色轨道在
-// 上面会读成一块贴上去的灰片，套同一层材质才连成一体。
-func FrostSegmented(c *ui.Context, key string, selected *int, labels ...string) ui.Element {
-	t := c.Theme()
-	parts := ui.SegmentedBase(c.Key(key), selected, len(labels))
-	track := parts.Track
-	if len(labels) == 0 {
-		return track
-	}
-	track.Height(28).Padding(2).Gap(2).Radius(RadiusControl).AlignItems(ui.Stretch)
-	FrostSurface(track, t, 20)
-	n := float32(len(labels))
-	pos := float32(*selected)
-	if MotionEnabled {
-		pos = track.Animate("seg-thumb", pos, MotionThumb)
-	}
-	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		const gap = float32(2)
-		w := (r.W - 4 - gap*(n-1)) / n
-		x := r.X + 2 + pos*(w+gap)
-		p.Fill(ui.Rect{X: x, Y: r.Y + 2, W: w, H: r.H - 4}, t.SurfacePressed, RadiusChip+1)
-	})
-	// 分段必须在 track 的构建上下文里创建，才会成为它的子元素。
-	track.Children(func() {
-		for i, label := range labels {
-			seg := parts.Segment(i)
-			seg.Grow(1).Height(24).Radius(RadiusChip + 1).Center().Cursor(ui.CursorPointer)
-			color := t.TextMuted
-			if i == *selected || seg.Hovered() {
 				color = t.Text
 			}
 			label := label

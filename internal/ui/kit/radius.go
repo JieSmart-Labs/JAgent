@@ -9,3 +9,11 @@ const (
 	RadiusControl float32 = 10
 	RadiusChip    float32 = 7
 )
+
+// RadiusPill 返回高 h 的行的胶囊圆角，即短边的一半（全圆）。
+//
+// 侧栏里能成为当前项的行都用它：选中项的磨砂胶囊与未选中行的悬停薄膜必须
+// 是同一个形状，否则同一行上会同时出现「圆角矩形」和「胶囊」两种轮廓。
+func RadiusPill(h float32) float32 {
+	return h / 2
+}

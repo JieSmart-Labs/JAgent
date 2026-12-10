@@ -10,6 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// 侧栏各行的行高。它们同时决定行的胶囊圆角（见 kit.RadiusPill），所以收成
+// 常量放在一处，不在调用点上重写数字。
+const (
+	rowHAction  = float32(36) // 顶部动作按钮
+	rowHConv    = float32(28) // 会话行
+	rowHProject = float32(30) // 项目行、新建项目行
+)
+
 // Sidebar 绘制左侧的磨砂栏：从上到下是动作按钮、「聊天 / 项目」选项卡、搜索框、
 // 会话或项目列表，底部是设置入口。它从窗口控件下方开始并为其留出空间，可以
 // 像标题栏一样拖动窗口。外层容器在用户收起它时负责裁剪和淡出。
@@ -24,14 +32,18 @@ func Sidebar(a *app.App, c *ui.Context) {
 		sidebarSearch(a, c)
 
 		// 列表可能比窗口高，中间部分单独滚动；上面的控件与设置保持固定。
+		// 当前项胶囊画在这一列的 Draw 里，跟着列表一起滚动。
 		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
+			list := ui.Column(c.Key("sidebar-list")).FillWidth().Gap(2)
+			var current ui.Element
+			list.Children(func() {
 				if a.Section == app.SidebarProject {
-					sidebarProjectList(a, c)
+					current = sidebarProjectList(a, c)
 				} else {
-					sidebarChatList(a, c)
+					current = sidebarChatList(a, c)
 				}
 			})
+			kit.PaneUnder(c, list, "sidebar-current", current)
 		})
 
 		ui.Divider(c).Margin(4, 6)
@@ -39,11 +51,11 @@ func Sidebar(a *app.App, c *ui.Context) {
 	})
 }
 
-// sidebarTabs 是「聊天 / 项目」选项卡，按胶囊做：毛玻璃轨道 + 滑动的指示块。
-// 切换由 SelectSidebarTab 决定空会话的项目归属，下面的列表也随之换成对话或
-// 项目树。
+// sidebarTabs 是「聊天 / 项目」选项卡，按胶囊做：轨道不带底色，当前项是
+// 一块浮动的磨砂胶囊，切换时滑向新的一项。切换由 SelectSidebarTab 决定空会
+// 话的项目归属，下面的列表也随之换成对话或项目树。
 func sidebarTabs(a *app.App, c *ui.Context) {
-	track := kit.FrostSegmented(c, "sidebar-tabs", &a.Section, "聊天", "项目")
+	track := kit.PillSegmented(c, "sidebar-tabs", &a.Section, "聊天", "项目")
 	if track.Changed() {
 		a.SelectSidebarTab(a.Section)
 	}
@@ -67,10 +79,10 @@ func sidebarAction(a *app.App, c *ui.Context) {
 	if a.Section == app.SidebarProject {
 		label, icon = "新建对话", kit.IconSparkles
 	}
-	b := ui.ButtonBase(c).FillWidth().Height(36).
-		Padding(0, 10).Gap(8).Radius(10).
+	b := ui.ButtonBase(c).FillWidth().Height(rowHAction).
+		Padding(0, 10).Gap(8).Radius(kit.RadiusPill(rowHAction)).
 		AlignItems(ui.Center).Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
-	b.Background(kit.HoverTint(b, t.SurfaceHover.Alpha(0.5), t.SurfaceHover.Alpha(0.85)))
+	b.Background(kit.HoverFilmTint(b, t, ui.Color{}))
 	b.Children(func() {
 		kit.AppIcon(c, icon, 13, t.TextMuted, b.Hovered())
 		ui.Text(c, label).FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text)
@@ -87,29 +99,36 @@ func sidebarAction(a *app.App, c *ui.Context) {
 }
 
 // sidebarChatList 是「聊天」选项卡下的一列会话：不归属任何项目的散会话，
-// 平铺展开，没有分区标题；有搜索词时只留标题匹配的。
-func sidebarChatList(a *app.App, c *ui.Context) {
+// 平铺展开，没有分区标题；有搜索词时只留标题匹配的。它返回当前会话那一行，
+// 供调用方把胶囊画到它下面；没有当前会话时返回零值元素。
+func sidebarChatList(a *app.App, c *ui.Context) ui.Element {
 	convs := a.ChatListShown()
 	if len(convs) == 0 {
 		if strings.TrimSpace(a.SidebarQuery) != "" {
 			sidebarEmptyLine(a, c, "没有标题匹配的对话")
-			return
+			return ui.Element{}
 		}
 		sidebarEmptyLine(a, c, "还没有不归属项目的对话")
-		return
+		return ui.Element{}
 	}
+	var current ui.Element
 	ui.Column(c).FillWidth().Gap(2).Children(func() {
 		for _, conv := range convs {
-			sidebarConversationRow(a, c, conv)
+			row := sidebarConversationRow(a, c, conv)
+			if a.Chat != nil && a.Chat.ID == conv.ID {
+				current = row
+			}
 		}
 	})
+	return current
 }
 
 // sidebarProjectList 是「项目」选项卡下的文件夹列表：每个项目一个可折叠的
 // 行，展开后是它的会话；末尾给一个新建项目的入口。搜索时只保留有匹配会话的
-// 项目，并只列出匹配的那些会话。
-func sidebarProjectList(a *app.App, c *ui.Context) {
+// 项目，并只列出匹配的那些会话。与聊天列表一样返回当前会话那一行。
+func sidebarProjectList(a *app.App, c *ui.Context) ui.Element {
 	groups := a.ProjectListShown()
+	var current ui.Element
 	switch {
 	case len(groups) == 0 && strings.TrimSpace(a.SidebarQuery) != "":
 		sidebarEmptyLine(a, c, "没有标题匹配的对话")
@@ -117,20 +136,24 @@ func sidebarProjectList(a *app.App, c *ui.Context) {
 		sidebarEmptyLine(a, c, "还没有项目，点下面的新建项目选一个文件夹")
 	default:
 		for _, group := range groups {
-			sidebarProjectRow(a, c, group)
+			if row := sidebarProjectRow(a, c, group); row.Valid() {
+				current = row
+			}
 		}
 	}
 	sidebarAddProjectRow(a, c)
+	return current
 }
 
 // sidebarAddProjectRow 是项目列表末尾的「新建项目」入口：选一个文件夹登记
 // 成项目，之后它的会话都归在这个文件夹下。
 func sidebarAddProjectRow(a *app.App, c *ui.Context) {
 	t := c.Theme()
-	row := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8).Radius(8).
+	row := ui.ButtonBase(c).FillWidth().Height(rowHProject).Padding(0, 8).
+		Radius(kit.RadiusPill(rowHProject)).
 		Gap(6).AlignItems(ui.Center).Justify(ui.Start).
 		Label("新建项目").Cursor(ui.CursorPointer).MarginTop(2)
-	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
+	row.Background(kit.HoverFilmTint(row, t, ui.Color{}))
 	row.Children(func() {
 		kit.AppIcon(c, kit.IconPlus, 14, t.TextMuted, row.Hovered())
 		ui.Text(c, "新建项目").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.TextMuted)
@@ -167,8 +190,10 @@ func SidebarToggle(a *app.App, c *ui.Context) {
 }
 
 // sidebarConversationRow 是一条侧栏会话行：左侧在任务进行中显示转圈，
-// 右侧悬停时把时间换成归档入口；右键菜单提供重命名、分支与删除。
-func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSummary) {
+// 右侧悬停时把时间换成归档入口；右键菜单提供重命名、分支与删除。当前会话
+// 不再自己铺底色，那块底由列表外层的磨砂胶囊负责，返回的元素就是胶囊要
+// 贴住的外框；不是当前会话时也照常返回，由调用方判断。
+func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSummary) ui.Element {
 	t := c.Theme()
 	title := strings.TrimSpace(conv.Title)
 	if title == "" {
@@ -177,12 +202,12 @@ func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSumm
 	selected := a.Chat != nil && a.Chat.ID == conv.ID
 	busy := a.Chat != nil && a.Chat.ID == conv.ID && a.Busy
 
-	row := ui.Row(c).FillWidth().Height(28).Padding(0, 6).Radius(8).
+	// 圆角取行高的一半，与选中项的胶囊同一形状：悬停时是这颗胶囊的淡影，
+	// 选中时同一位置换成磨砂胶囊，轮廓不跳。
+	row := ui.Row(c).FillWidth().Height(rowHConv).Padding(0, 6).Radius(kit.RadiusPill(rowHConv)).
 		AlignItems(ui.Center).Gap(4)
-	if selected {
-		row.Background(t.Accent.Alpha(0.12))
-	} else {
-		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
+	if !selected {
+		row.Background(kit.HoverFilmTint(row, t, ui.Color{}))
 	}
 	row.Children(func() {
 		open := ui.ButtonBase(c).Grow(1).Height(28).Padding(0, 4).Gap(6).
@@ -205,7 +230,7 @@ func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSumm
 		if row.Hovered() {
 			archive := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
 				Label("归档会话：" + title).Tooltip("归档会话").Cursor(ui.CursorPointer)
-			archive.Background(kit.HoverTint(archive, ui.Color{}, t.SurfaceHover.Alpha(0.7)))
+			archive.Background(kit.HoverFilmTint(archive, t, ui.Color{}))
 			archive.Children(func() {
 				kit.AppIcon(c, kit.IconArchive, 13, t.TextMuted, archive.Hovered())
 			})
@@ -228,11 +253,13 @@ func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSumm
 			a.BeginDeleteConversation(conv)
 		}
 	})
+	return row
 }
 
 // sidebarProjectRow 是一个项目：点击行内任意位置（新建会话加号除外）展开
-// 或收起，右侧常态显示会话数、悬停换成展开标记；右键可以删除整个项目。
-func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) {
+// 或收起，右侧常态显示会话数、悬停换成展开标记；右键可以删除整个项目。返回
+// 该项目里当前会话那一行，供列表外的胶囊定位；没有当前会话时为零值元素。
+func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) ui.Element {
 	t := c.Theme()
 	name := group.Name
 	if name == "" {
@@ -240,9 +267,9 @@ func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) {
 	}
 	open := a.ProjectOpen(group.Root)
 
-	row := ui.Row(c).FillWidth().Height(30).Radius(8).
+	row := ui.Row(c).FillWidth().Height(rowHProject).Radius(kit.RadiusPill(rowHProject)).
 		AlignItems(ui.Center).Gap(2)
-	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
+	row.Background(kit.HoverFilmTint(row, t, ui.Color{}))
 	row.Children(func() {
 		head := ui.ButtonBase(c).Grow(1).Height(30).Padding(0, 8, 0, 10).Gap(6).
 			AlignItems(ui.Center).Justify(ui.Start).Label(name).Cursor(ui.CursorPointer)
@@ -275,17 +302,22 @@ func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) {
 		}
 	})
 	if !open {
-		return
+		return ui.Element{}
 	}
+	var current ui.Element
 	ui.Column(c).FillWidth().Gap(2).Padding(0, 0, 0, 24).Children(func() {
 		if len(group.Conversations) == 0 {
 			sidebarEmptyLine(a, c, "还没有会话")
 			return
 		}
 		for _, conv := range group.Conversations {
-			sidebarConversationRow(a, c, conv)
+			row := sidebarConversationRow(a, c, conv)
+			if a.Chat != nil && a.Chat.ID == conv.ID {
+				current = row
+			}
 		}
 	})
+	return current
 }
 
 // sidebarEmptyLine 是展开后没有内容时的一行浅色说明。
