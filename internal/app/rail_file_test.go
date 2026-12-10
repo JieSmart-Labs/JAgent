@@ -74,6 +74,47 @@ func TestRailFileMarkdownPreview(t *testing.T) {
 	}
 }
 
+// TestRailViewSource 验证差异视图旁的「查看源码」：切回源码、把视图停在
+// 第一处改动，并把文件树重新展开到该文件。
+func TestRailViewSource(t *testing.T) {
+	a, tt := newTester(t)
+	dir := filepath.Join(a.WorkspaceRoot, "internal", "deep")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "note.go", "package main\n\nconst a = 1\nconst b = 2\n")
+	tt.Frame()
+	openFilesTab(t, tt)
+
+	a.OpenRailFileAt("internal/deep/note.go",
+		"package main\n\nconst a = 1\nconst b = 1\n",
+		"package main\n\nconst a = 1\nconst b = 2\n")
+	tt.Frame()
+	file := a.ActiveRailTab().File
+	if file == nil || file.Mode != RailFileDiff || file.Diff == nil {
+		t.Fatalf("write should open as a diff: %+v", file)
+	}
+
+	// 用户把树收起来之后，查看源码要重新展开到目标文件。
+	delete(a.ExplorerExpanded, dir)
+	tt.Frame()
+
+	click(t, tt, "查看源码")
+	tt.Frame()
+
+	file = a.ActiveRailTab().File
+	if file == nil || file.Mode != RailFileSource {
+		t.Fatalf("view source did not switch mode: %+v", file)
+	}
+	// 改动在 new 文本的第 4 行（从 0 数 3），光标应停在那里。
+	if pos := file.Editor.CursorPos(); pos.Line != 3 {
+		t.Fatalf("caret line = %d, want 3", pos.Line)
+	}
+	if !a.ExplorerExpanded[dir] {
+		t.Fatalf("tree not expanded to the file: %+v", a.ExplorerExpanded)
+	}
+}
+
 // TestRailFileRejectsBinaryAndHuge 验证二进制与超大文件给出原因而不是空白
 // 或卡死。
 func TestRailFileRejectsBinaryAndHuge(t *testing.T) {

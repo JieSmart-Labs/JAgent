@@ -495,25 +495,15 @@ func railAddSelectionBubble(a *app.App, c *ui.Context, ed *editor.State, file *a
 	}
 }
 
-// railFileName 是内容区顶部的一行：文件名与 Markdown 的预览/源码开关。
+// railFileName 是内容区顶部的一行，只给 Markdown 留预览与源码的开关：
+// 文件名已经由上一行面包屑的末段给出，差异也由路径栏的「查看源码」说明，
+// 题头不再重复。没有开关可画时整行不占高度。
 func railFileName(c *ui.Context, file *app.RailFile) {
-	t := c.Theme()
+	if file.Editor == nil || file.Mode == app.RailFileDiff || !isMarkdownName(file.Name) {
+		return
+	}
 	ui.Row(c).FillWidth().Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, file.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
-			SingleLine().Ellipsis("…").Grow(1).Tooltip(file.Path)
-		if file.Mode == app.RailFileDiff && file.Diff != nil {
-			// 静态标签：底色与磨砂一起画，Material 之后 Background 不会生效。
-			chip := ui.Box(c).Padding(2, 6).Radius(kit.RadiusChip).
-				Material(kit.FrostTinted(t, 20, t.SurfaceHover.Alpha(0.6))).
-				Border(1, kit.FrostEdge(t))
-			chip.Children(func() {
-				ui.Text(c, "差异").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
-			})
-			return
-		}
-		if file.Editor == nil || !isMarkdownName(file.Name) {
-			return
-		}
+		ui.Spacer(c)
 		// 分段的第一项是预览，与 Mode 的取值相反，来回换算一次。
 		mode := 0
 		if file.Mode == app.RailFilePreview {
@@ -637,8 +627,28 @@ func railPathBar(a *app.App, c *ui.Context, tab *app.RailTab, width float32) {
 	// 行高与标签胶囊一致（26），打开按钮填满这一行。
 	ui.Row(c).FillWidth().Height(railBandHeight).Gap(6).AlignItems(ui.Center).Children(func() {
 		railBreadcrumb(a, c, file, width)
+		if file.Mode == app.RailFileDiff && file.Diff != nil && file.Editor != nil {
+			railViewSourceButton(a, c)
+		}
 		railOpenerButton(a, c, file.Path)
 	})
+}
+
+// railViewSourceButton 是路径栏里差异视图旁的入口：收起差异，把内容切到
+// 源码并停到这次改动的位置；文件树展开到同一文件，选中行自己滚进视口。
+// 只有正在看差异时才有意义，所以由调用方按模式决定是否画它。
+func railViewSourceButton(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Key("rail-view-source").Height(railBandHeight).Padding(0, 9).
+		Radius(8).AlignItems(ui.Center).Shrink(0).Label("查看源码").
+		Tooltip("切回源码并跳到这次改动的位置").Cursor(ui.CursorPointer)
+	b = kit.FrostInteractive(b, t, 20, ui.Color{}, t.SurfaceHover.Alpha(0.55), t.SurfaceHover)
+	b.Children(func() {
+		ui.Text(c, "查看源码").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine()
+	})
+	if b.Clicked() {
+		a.ShowRailFileSource()
+	}
 }
 
 // railBreadcrumb 画路径：用 MyGo 的 ui.Breadcrumbs，chevron 分隔、末段是当前

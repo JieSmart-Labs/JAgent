@@ -222,6 +222,7 @@ var (
 	RailTabTerminal      = app.RailTabTerminal
 	RailFileSource       = app.RailFileSource
 	RailFilePreview      = app.RailFilePreview
+	RailFileDiff         = app.RailFileDiff
 	SettingsAppearance   = app.SettingsAppearance
 	mcpIdle              = app.McpIdle
 	mcpConnecting        = app.McpConnecting

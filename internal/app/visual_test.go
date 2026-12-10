@@ -3,7 +3,9 @@
 package app_test
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -527,6 +529,26 @@ func TestVisualPanels(t *testing.T) {
 	rtm.Advance(300 * time.Millisecond)
 	rtm.Frame()
 	saveShot(t, rtm, "/tmp/jagent-right-terminal.png")
+
+	// 差异：内容区直接是差异，路径栏右侧有「查看源码」与打开控件。
+	data, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(data), "func (a *App) OpenRail() {",
+		"func (a *App)  OpenRail() {", 1)
+	diff := NewApp()
+	diff.WorkspaceRoot = repoRoot(t)
+	diff.OpenRailTab(RailTabFiles)
+	diff.OpenRailFileAt(source, old, string(data))
+	dt := ui.NewTester(func(c *ui.Context) { view(diff, c) }, WindowWidth, WindowHeight)
+	dt.SetDark(true)
+	dt.Advance(300 * time.Millisecond)
+	dt.Frame()
+	saveShot(t, dt, "/tmp/jagent-right-diff.png")
+	click(t, dt, "查看源码")
+	dt.Frame()
+	saveShot(t, dt, "/tmp/jagent-right-source.png")
 
 	root := t.TempDir()
 	other := "/Users/example/另一个项目"

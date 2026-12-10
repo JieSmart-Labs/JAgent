@@ -93,6 +93,32 @@ func (a *App) OpenRailFileAt(path, diffOld, diffNew string) {
 		logx.SafePath(path), file.Diff != nil, file.Err)
 }
 
+// ShowRailFileSource 把右栏当前文件的差异视图切回源码，并把视图停到这次
+// 改动的第一处：第一段差异在新文本中的起始行。文件树同时再展开到它所在的
+// 目录，选中行由树自己的滚动带进视口。不在看差异或文件没有可滚动正文时
+// 什么也不做。
+func (a *App) ShowRailFileSource() {
+	tab := a.ActiveRailTab()
+	if tab == nil || tab.Kind != RailTabFiles || tab.File == nil {
+		return
+	}
+	file := tab.File
+	if file.Mode != RailFileDiff || file.Diff == nil || file.Editor == nil {
+		return
+	}
+	file.Mode = RailFileSource
+	tab.Scroll = ui.ScrollState{}
+	line := 0
+	if hunks := file.Diff.Hunks(); len(hunks) > 0 {
+		line = hunks[0].NewStart
+	}
+	// GoTo 把这一行带到编辑器中部；滚动在编辑器下次绘制时生效，这个标签
+	// 这一帧已经按源码模式重画。
+	file.Editor.GoTo(editor.Pos{Line: line})
+	a.expandTreeTo(file.Path)
+	logx.Noticef("rail", "view source file=%s line=%d", logx.SafePath(file.Path), line)
+}
+
 // RevealRailCrumb 在文件树里展开到面包屑点中的那一层。parts 是从工作区名
 // 开始的路径段（RailBreadcrumb 的返回值），最后一段是目录名；工作区外的
 // 路径不参与树，只记日志。
