@@ -28,6 +28,9 @@ type Preferences struct {
 	// SuggestNext 控制回复结束后是否预测下一条用户消息。指针用来区分
 	// 「没有这个字段」（默认开启）与显式关闭。
 	SuggestNext *bool `json:"suggest_next,omitempty"`
+	// UIZoom 是界面缩放档位，1 为设计尺寸。指针用来区分「没有这个字段」
+	// （按屏幕自动推导）与用户显式选过的档位。
+	UIZoom *float32 `json:"ui_zoom,omitempty"`
 }
 
 // SuggestNextEnabled 报告下一条消息预测是否开启。没有保存过这个字段时
