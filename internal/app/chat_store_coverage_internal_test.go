@@ -399,8 +399,13 @@ func TestChatLoadChatStartsNewConversation(t *testing.T) {
 	if a.Permission != PermissionAsk {
 		t.Fatalf("permission = %d, want clamped ask", a.Permission)
 	}
-	if a.Chat.Workspace != workspace || a.WorkspaceRoot != workspace {
-		t.Fatalf("workspace = %q root = %q", a.Chat.Workspace, a.WorkspaceRoot)
+	// 聊天选项卡下的新会话有自己的沙箱，不沿用旧会话的目录。
+	want := ChatWorkspace(a.Chat.ID)
+	if a.Chat.Workspace != want || a.WorkspaceRoot != want {
+		t.Fatalf("workspace = %q root = %q, want sandbox %q", a.Chat.Workspace, a.WorkspaceRoot, want)
+	}
+	if a.Chat.ProjectID != "" {
+		t.Fatalf("new chat joined project %q", a.Chat.ProjectID)
 	}
 	if a.ChatError != "" {
 		t.Fatalf("banner kept after load: %q", a.ChatError)
@@ -436,7 +441,14 @@ func TestChatLoadChatInheritsProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// loadChat 里 NewChat 时选项卡还是聊天，会先落沙箱；先切到项目选项卡再
+	// 开一条，验证启动继承的项目能带进新会话。
 	a.loadChat()
+	if a.ProjectsDirty {
+		a.LoadProjects()
+	}
+	a.SelectSidebarTab(SidebarProject)
+	a.NewChat()
 	if a.Chat == nil || a.Chat.ProjectID != project.ID {
 		t.Fatalf("project = %+v, want %q", a.Chat, project.ID)
 	}
@@ -471,8 +483,10 @@ func TestChatLoadChatPrefersSavedWorkspace(t *testing.T) {
 	saved := t.TempDir()
 	a.SavedWorkspace, a.WorkspaceRoot = saved, saved
 	a.loadChat()
-	if a.Chat == nil || a.Chat.Workspace != saved || a.WorkspaceRoot != saved {
-		t.Fatalf("chat workspace = %+v root %q", a.Chat, a.WorkspaceRoot)
+	// 已保存的工作区留给项目会话；聊天会话落在自己的沙箱里。
+	want := ChatWorkspace(a.Chat.ID)
+	if a.Chat == nil || a.Chat.Workspace != want || a.WorkspaceRoot != want {
+		t.Fatalf("chat workspace = %+v root %q, want sandbox %q", a.Chat, a.WorkspaceRoot, want)
 	}
 	if len(a.Chat.Messages) != 0 {
 		t.Fatalf("new chat carries messages: %+v", a.Chat.Messages)

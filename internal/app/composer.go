@@ -58,7 +58,7 @@ func (a *App) Send() bool {
 	a.Doc.SetText(richtext.NewText(""))
 	a.Completion = Completion{}
 	if name, arg, ok := ParseCommand(text); ok {
-		a.Section = 0
+		a.syncSidebarTab()
 		a.FocusComposer = true
 		a.RunCommand(name, arg)
 		return true
@@ -66,12 +66,12 @@ func (a *App) Send() bool {
 	// 开头的 @子代理名 是一次手动委派：不进入主回合，直接交给子代理跑。
 	if def, task, ok := a.parseAgentMention(text); ok {
 		a.Attachments = nil
-		a.Section = 0
+		a.syncSidebarTab()
 		a.FocusComposer = true
 		return a.StartAgentFromComposer(def, task)
 	}
 	a.Attachments = nil
-	a.Section = 0
+	a.syncSidebarTab()
 	a.startExchange(text, named)
 	// 这一轮已经捕获 Plan 模式；徽标为下一份草稿清除。
 	a.PlanMode = false

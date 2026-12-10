@@ -24,9 +24,8 @@ internal/
     kit/        字号/圆角 token、主题、毛玻璃、图标与动效、场景、通用控件
     chat/       对话列表、消息渲染、工具卡
     composer/   输入卡、补全、附件、上下文环、弹出菜单、强度滑杆
-    settings/   设置对话框：外观、模型、MCP、归档
-    sidebar/    侧栏、会话树、项目树、项目页、重命名/删除对话框
-    skills/     技能页
+    settings/   设置对话框：外观、工作区、技能、模型、语音、MCP、归档
+    sidebar/    侧栏：聊天/项目选项卡、会话与项目列表、重命名/删除对话框
     subagent/   子代理会话页（只读过程）
     explorer/   右侧文件树
     terminal/   终端面板（底部与右栏共用）
@@ -51,6 +50,37 @@ internal/
 - 视觉截图：`CGO_ENABLED=0 go test -tags visual -run TestVisual ./internal/app/`（默认 `go test ./...` 不跑截图）
 - 涉及原生模块或语音的改动，先按对应包级 `AGENTS.md` 跑完专项检查，再跑上面的完整检查
 - 真实冒烟（消耗额度）：`go test -tags live -run TestLiveExchange -v ./internal/app/`、`TestLiveToolCall`、`TestTerminalRunsInWorkspace`。
+
+## 并行会话与工作树
+
+多个会话可能同时在同一个仓库上干活。会话之间没有主次，只有工作树之分：一个会话一个工作树，一份工作树只归一个会话。合并靠分支，不靠共享目录。
+
+- 开并行会话先建工作树：`git worktree add .worktrees/<会话名> -b <会话名> <基线分支>`。`.worktrees/` 已在 `.gitignore`。基线取合并目标分支的最新提交，不要从另一个会话的分支拉出来。
+- 不在别人的工作树里写文件、跑生成器或切分支。跨会话读代码用 `git show <分支>:<路径>`，不要 checkout 对方的分支。
+- 不改共享的 git 引用：不 `stash` 别人的改动、不 `reset --hard`、不 `checkout -- .`、不用 `branch -D` / `branch -f` / `update-ref` 动别人的分支。自己的分支怎么折腾都行。
+- 动手前先看对方动过什么：`git log --oneline <基线>..<对方分支> -- <路径>`、`git diff <基线> <对方分支> -- <路径>`。两边都要改同一文件时，写前重读磁盘当前内容，只改自己负责的片段，不整段重写。
+- 机械性大范围改动单独占一个会话、单独先合：`gofmt -w .`、跨包重命名、`go mod tidy`、重跑生成器。生成文件（`*_native.go`、`icons_motion_gen.go`）只能由来源工具生成，两个会话同时改必然冲突，必须串行。
+
+## 改动意图档案
+
+每个工作树在 `docs/worktrees/<分支名>.md` 留一份档案（分支名的 `/` 换成 `-`），模板见 `docs/worktrees/README.md`。
+
+- 按改动单元记，不按工具调用记：一个单元 = 一个目标的连续修改。单元关闭时补一条，写清出发点、改了什么、结果、验证四项。
+- 计划外顺带产生的改动单列进「额外改动」，当场记，不许攒到收尾。每条必须标「合并时可舍弃：是/否」及舍弃后果。
+- 不允许存在档案之外的改动：提交前用 `git diff --stat` 与 `git status` 对一遍档案，漏记的补上。生成文件变化、格式化、依赖文件变动都算额外改动，不许隐式发生。
+- 档案与代码同一次提交，commit 正文引用它。合并不删档案。
+- 「与其他工作树的交叠」一栏必须看过别的工作树再填，写「无」就要真的查过。
+
+## 合并
+
+- 合并只往合并目标分支（默认 `master`）做，并且只在检出该分支的那个工作树里做。不要为了合并 checkout 别人的分支。
+- 合并动作先经用户同意，与「不自动 commit / push」一致。
+- 合并前跑完整检查（`test -z "$(gofmt -l .)" && go tool mygo vet . && CGO_ENABLED=0 go test ./...`），不通过不合。
+- 只用快进或普通 `git merge`。禁止 `git merge -s ours`、`-X ours`、`-X theirs`、`git checkout --ours/--theirs` 整侧取用、`git rebase -X`、任何 `--force`：这些会让一边的代码无提示消失，是本规则要防的唯一事故。
+- 出现冲突就停：列出冲突文件，读两边 `docs/worktrees/*.md` 的「改动单元」与「额外改动」对齐出发点，再决定怎么写。不留 `<<<<<<<` 提交。
+- 冲突源于双方的「额外改动」且两边都标了可舍弃时，取合并基线版本（`git show :1:<路径>`）作为第三选择，两边都不要——这不算整侧取用，但仍要在报告里说明取了基线。
+- 解冲突的唯一合法做法是读懂两边意图、写出同时满足两者的代码。两边对同一处逻辑给了互斥结论、做不到同时满足时，停下报告「A 要什么、B 要什么、卡在哪」，不要二选一蒙过去。
+- 合并后收尾：`git worktree remove .worktrees/<会话名>`、删该会话分支、`git worktree prune`；确认目标工作树 `git status` 干净、`git log` 上每个会话的改动都在，并把档案的「状态」改成「已合并（<合并提交>）」。
 
 ## 代码约定
 

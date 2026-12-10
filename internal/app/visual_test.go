@@ -178,7 +178,7 @@ func TestVisualChatSegments(t *testing.T) {
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-chat-segments.png")
 
-	click(t, tt, "当前活动")
+	click(t, tt, "活跃工作")
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-activity-panel.png")
@@ -456,7 +456,7 @@ func TestVisualSkillsPage(t *testing.T) {
 		{Name: "mygo-maintenance", Description: "MyGo 项目维护与升级检查。", Path: "/Users/example/JAgent/.agents/skills/mygo-maintenance/SKILL.md"},
 	}
 	a.Instructions = []InstructionFile{{Path: "/Users/example/JAgent/AGENTS.md", Text: "项目规则"}}
-	a.Section = 2
+	a.OpenSettingsTab(settingsSkills)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-skills.png")
 }
@@ -598,7 +598,7 @@ func TestVisualPanels(t *testing.T) {
 	projects.Chat = alpha
 	projects.WorkspaceRoot = root
 	projects.Chat.Workspace = root
-	projects.Section = 1
+	projects.Section = SidebarProject
 	projects.ProjectsDirty = true
 	projects.ProjectsOpen[root] = true
 	projects.ProjectsOpen[other] = true

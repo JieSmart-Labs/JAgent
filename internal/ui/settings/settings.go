@@ -56,6 +56,8 @@ func View(a *app.App, c *ui.Context) {
 						switch a.SettingsTab {
 						case app.SettingsWorkspace:
 							workspaceSettings(a, c)
+						case app.SettingsSkills:
+							skillsSettings(a, c)
 						case app.SettingsModels:
 							providerSettings(a, c, wide)
 						case app.SettingsVoice:
@@ -111,6 +113,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 		}{
 			{Label: "外观", Icon: kit.IconSun},
 			{Label: "工作区", Icon: kit.IconFolder},
+			{Label: "技能", Icon: kit.IconSparkles},
 			{Label: "模型", Icon: kit.IconBulb},
 			{Label: "语音", Icon: kit.IconMicrophone},
 			{Label: "MCP", Icon: kit.IconBlocks},

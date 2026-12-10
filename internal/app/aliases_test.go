@@ -59,7 +59,6 @@ type (
 	ExplorerListing     = app.ExplorerListing
 	McpJSONServer       = app.McpJSONServer
 	McpPairRow          = app.McpPairRow
-	NavItem             = app.NavItem
 	ProviderNote        = app.ProviderNote
 	TerminalSession     = app.TerminalSession
 	ApprovalChoice      = app.ApprovalChoice
@@ -123,6 +122,10 @@ const (
 	DefaultTerminalHeight = app.DefaultTerminalHeight
 	SidebarMinWidth       = app.SidebarMinWidth
 	SidebarMaxWidth       = app.SidebarMaxWidth
+	SidebarChat           = app.SidebarChat
+	SidebarProject        = app.SidebarProject
+	SubagentFailed        = app.SubagentFailed
+	SubagentRunning       = app.SubagentRunning
 	ExplorerMinWidth      = app.ExplorerMinWidth
 	ExplorerMaxWidth      = app.ExplorerMaxWidth
 	RailTreeMinWidth      = app.RailTreeMinWidth
@@ -168,6 +171,8 @@ func OpenChatStore(path string) (*ChatStore, error) { return app.OpenChatStore(p
 
 func ChatDatabaseFile() string { return app.ChatDatabaseFile() }
 
+func ChatWorkspace(id string) string { return app.ChatWorkspace(id) }
+
 func NewConversation() *Conversation { return app.NewConversation() }
 
 // view 让测试通过 root 的根视图渲染完整界面。
@@ -207,6 +212,7 @@ const (
 	settingsArchived          = app.SettingsArchived
 	settingsMCP               = app.SettingsMCP
 	settingsWorkspace         = app.SettingsWorkspace
+	settingsSkills            = app.SettingsSkills
 	toolAwaiting              = app.ToolAwaiting
 	toolDone                  = app.ToolDone
 	toolError                 = app.ToolError

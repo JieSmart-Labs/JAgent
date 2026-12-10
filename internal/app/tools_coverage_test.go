@@ -199,7 +199,7 @@ func TestOpenConversationGuards(t *testing.T) {
 	current := NewConversation()
 	current.Workspace = a.WorkspaceRoot
 	a.Chat = current
-	a.Section = 1
+	a.Section = SidebarProject
 	a.FocusComposer = false
 	a.OpenConversation(current.ID)
 	if a.Section != 0 || !a.FocusComposer {

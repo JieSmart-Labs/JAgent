@@ -127,9 +127,9 @@ type App struct {
 	WorkLine   int
 	WorkLineAt time.Time
 
-	// ActivityOpen 是输入卡上方状态胶囊弹出面板的开关；ToolCancels 按
-	// 审批键记录在跑命令的取消函数，供胶囊里单独停止一条命令。
-	ActivityOpen bool
+	// ActivityOpen 指明输入卡上方哪一颗胶囊的面板打开着，同时只会有一个；
+	// ToolCancels 按审批键记录在跑命令的取消函数，供胶囊里单独停止一条命令。
+	ActivityOpen ActivityPane
 	ToolCancels  map[string]context.CancelFunc
 
 	// activityMemo 缓存 CurrentActivity 的会话级汇总；缓存键见 activity.go
@@ -379,11 +379,11 @@ type App struct {
 	// ProjectMenuOpen 是落地页项目胶囊的下拉开关。
 	ProjectMenuOpen bool
 
-	// 侧栏分组的展开状态，以及不归属项目的会话列表；项目会话在
-	// a.Projects 里按项目分组。
-	ChatsExpanded     bool
-	ProjectsExpanded  bool
+	// 不归属项目的会话列表；项目会话在 a.Projects 里按项目分组。
 	ChatConversations []ConversationSummary
+	// SidebarQuery 是侧栏搜索框里的文字，按标题过滤当前列表。它只影响显示，
+	// 不改 a.ChatConversations 与 a.Projects 本身。
+	SidebarQuery string
 
 	// 设置「归档」分区：已归档会话与是否需要重读。
 	ArchivedConversations []ConversationSummary
@@ -463,8 +463,6 @@ func NewApp() *App {
 		ExplorerDirs:     map[string]ExplorerListing{},
 		ProjectsOpen:     map[string]bool{},
 		gitBranchCache:   map[string]gitBranchEntry{},
-		ChatsExpanded:    true,
-		ProjectsExpanded: true,
 		ArchivedDirty:    true,
 		SidebarW:         DefaultSidebarWidth,
 		ExplorerW:        DefaultExplorerWidth,

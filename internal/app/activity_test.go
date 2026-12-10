@@ -79,3 +79,98 @@ func TestCurrentActivityTracksStreamingStatus(t *testing.T) {
 		t.Fatalf("after finish: %+v", act)
 	}
 }
+
+// TestCurrentActivityTodoList 验证待办清单取最后一条 todo_write 的参数重建，
+// 空清单清掉胶囊，非法状态整条忽略。
+func TestCurrentActivityTodoList(t *testing.T) {
+	a, _ := newTester(t)
+	a.Chat.Add(chatUser, "拆任务", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "t1", Name: "todo_write",
+			Arguments: `{"todos":[{"content":"读代码","status":"done"},{"content":"重写","status":"active"}]}`,
+			Status:    toolDone, StreamIndex: 0,
+		}},
+	}
+	act := a.CurrentActivity()
+	if !act.HasTodo() || act.Todo.Done != 1 || act.Todo.Total != 2 {
+		t.Fatalf("todo after first write: %+v", act.Todo)
+	}
+	if act.AllDone() {
+		t.Fatal("active list reported complete")
+	}
+
+	// 后一条清单覆盖前一条。
+	m.Parts = append(m.Parts, ChatPart{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "t2", Name: "todo_write",
+		Arguments: `{"todos":[{"content":"读代码","status":"done"},{"content":"重写","status":"done"},{"content":"收尾","status":"pending"}]}`,
+		Status:    toolDone, StreamIndex: 1,
+	}})
+	act = a.CurrentActivity()
+	if act.Todo.Total != 3 || act.Todo.Done != 2 {
+		t.Fatalf("todo after second write: %+v", act.Todo)
+	}
+
+	// 空清单把胶囊清掉。
+	m.Parts = append(m.Parts, ChatPart{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "t3", Name: "todo_write", Arguments: `{"todos":[]}`,
+		Status: toolDone, StreamIndex: 2,
+	}})
+	if act = a.CurrentActivity(); act.HasTodo() {
+		t.Fatalf("empty list kept the pill: %+v", act.Todo)
+	}
+}
+
+// TestCurrentActivityFailuresAndTotals 验证失败计数与文件行合计：失败的命令与
+// 子代理一起进红色数，文件的行数按会话累加。
+func TestCurrentActivityFailuresAndTotals(t *testing.T) {
+	a, _ := newTester(t)
+	a.Chat.Add(chatUser, "跑一遍", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c1", Name: "bash", Arguments: `{"command":"false"}`, Status: toolError, StreamIndex: 0,
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c2", Name: "bash", Arguments: `{"command":"true"}`, Status: toolDone, StreamIndex: 1,
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c3", Name: "write_file", Arguments: `{"path":"a.md"}`,
+			Status: toolDone, StreamIndex: 2, DiffOld: "一\n", DiffNew: "一\n二\n三\n",
+		}},
+	}
+	a.Subagents["child-a"] = &Subagent{ConvID: "child-a", Parent: a.Chat.ID, Name: "explore", Status: SubagentFailed, Err: "断网"}
+	a.Subagents["child-b"] = &Subagent{ConvID: "child-b", Parent: a.Chat.ID, Name: "explore", Status: SubagentRunning}
+
+	act := a.CurrentActivity()
+	if act.FailedCommands != 1 || act.FailedSubagents != 1 || act.FailedCount() != 2 {
+		t.Fatalf("failures: commands=%d subagents=%d total=%d", act.FailedCommands, act.FailedSubagents, act.FailedCount())
+	}
+	if act.LiveCount() != 1 {
+		t.Fatalf("live count = %d, want the running subagent", act.LiveCount())
+	}
+	if act.FilesAdded != 2 || act.FilesRemoved != 0 {
+		t.Fatalf("file totals +%d -%d", act.FilesAdded, act.FilesRemoved)
+	}
+	if len(a.ActiveSubagents()) != 1 {
+		t.Fatalf("active subagents = %d", len(a.ActiveSubagents()))
+	}
+}
+
+// TestCurrentActivityAwaitingCountsLive 验证等待批准的命令算在途：用户还没
+// 回答，这一步没结束。
+func TestCurrentActivityAwaitingCountsLive(t *testing.T) {
+	a, _ := newTester(t)
+	a.Chat.Add(chatUser, "跑", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatStreaming)
+	m.Parts = []ChatPart{{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "c1", Name: "bash", Arguments: `{"command":"rm -rf build"}`, Status: toolAwaiting, StreamIndex: 0,
+	}}}
+	a.StreamMsg = m
+
+	act := a.CurrentActivity()
+	if act.RunningCommands != 1 || act.LiveCount() != 1 {
+		t.Fatalf("awaiting command not counted live: %+v", act)
+	}
+}

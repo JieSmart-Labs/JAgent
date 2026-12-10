@@ -5,10 +5,11 @@
 package chat
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Role 是消息的作者。
@@ -154,7 +155,7 @@ func (c *Conversation) IsSubagent() bool { return c != nil && c.ParentID != "" }
 // NewConversation 开始一条空会话，并给它一个不会撞车的 ID。
 func NewConversation() *Conversation {
 	return &Conversation{
-		ID:        rand.Text(),
+		ID:        uuid.NewString(),
 		CreatedAt: time.Now().UnixMilli(),
 		NextKey:   1,
 	}

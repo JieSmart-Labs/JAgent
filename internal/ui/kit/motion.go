@@ -115,6 +115,48 @@ func SlidingSegmented(c *ui.Context, key string, selected *int, labels ...string
 	return track
 }
 
+// FrostSegmented 是落在磨砂面上的滑动分段控件：分段、指示块与键盘语义都
+// 与 SlidingSegmented 一致，轨道换成毛玻璃——侧栏本身是磨砂面，纯色轨道在
+// 上面会读成一块贴上去的灰片，套同一层材质才连成一体。
+func FrostSegmented(c *ui.Context, key string, selected *int, labels ...string) ui.Element {
+	t := c.Theme()
+	parts := ui.SegmentedBase(c.Key(key), selected, len(labels))
+	track := parts.Track
+	if len(labels) == 0 {
+		return track
+	}
+	track.Height(28).Padding(2).Gap(2).Radius(RadiusControl).AlignItems(ui.Stretch)
+	FrostSurface(track, t, 20)
+	n := float32(len(labels))
+	pos := float32(*selected)
+	if MotionEnabled {
+		pos = track.Animate("seg-thumb", pos, MotionThumb)
+	}
+	track.Draw(func(p *ui.Painter, r ui.Rect) {
+		const gap = float32(2)
+		w := (r.W - 4 - gap*(n-1)) / n
+		x := r.X + 2 + pos*(w+gap)
+		p.Fill(ui.Rect{X: x, Y: r.Y + 2, W: w, H: r.H - 4}, t.SurfacePressed, RadiusChip+1)
+	})
+	// 分段必须在 track 的构建上下文里创建，才会成为它的子元素。
+	track.Children(func() {
+		for i, label := range labels {
+			seg := parts.Segment(i)
+			seg.Grow(1).Height(24).Radius(RadiusChip + 1).Center().Cursor(ui.CursorPointer)
+			color := t.TextMuted
+			if i == *selected || seg.Hovered() {
+				color = t.Text
+			}
+			label := label
+			seg.Children(func() {
+				ui.Text(c, label).FontSize(TextSmall).FontWeight(500).
+					TextColor(color).SingleLine()
+			})
+		}
+	})
+	return track
+}
+
 // EaseOutCubic 是主题场景交叉淡化使用的缓动，与 MyGo 的 EaseOut 一致。
 func EaseOutCubic(t float32) float32 {
 	u := 1 - t

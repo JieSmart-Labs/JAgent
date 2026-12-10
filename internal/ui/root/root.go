@@ -12,7 +12,6 @@ import (
 	uirail "jagent/internal/ui/rail"
 	uisettings "jagent/internal/ui/settings"
 	uisidebar "jagent/internal/ui/sidebar"
-	uiskills "jagent/internal/ui/skills"
 	uisubagent "jagent/internal/ui/subagent"
 	uiterminal "jagent/internal/ui/terminal"
 
@@ -192,14 +191,14 @@ func View(a *app.App, c *ui.Context) {
 		// 构建，好让它的玻璃采样后面的内容。终端打开时是输入卡下方的
 		// 底部面板。空会话没有列表，改画落地页：问候大标题、项目胶囊与
 		// 竖直居中的输入卡。
-		var card, plus, permission, model, context, activityPill, projectChip ui.Element
+		var card, plus, permission, model, context, todoPill, filesPill, livePill, projectChip ui.Element
 		ui.Box(c).Absolute().Left(sideW + 24).Right(24 + rightW).Top(kit.TitleBand(bar)).Bottom(app.ContentBottomInset).Children(func() {
-			landing := a.Section == 0 && a.SubagentView == "" && len(a.Chat.Messages) == 0
+			landing := a.SubagentView == "" && len(a.Chat.Messages) == 0
 			content := func() {
 				ui.Column(c).FillWidth().FillHeight().Children(func() {
 					if a.SubagentView != "" {
 						uisubagent.View(a, c)
-					} else if a.Section == 0 {
+					} else {
 						if a.ChatError != "" {
 							uichat.ChatErrorBanner(a, c)
 						}
@@ -209,12 +208,6 @@ func View(a *app.App, c *ui.Context) {
 						if !landing {
 							uichat.View(a, c)
 						}
-					} else if a.Section == 1 {
-						uisidebar.ProjectsView(a, c)
-					} else if a.Section == 2 {
-						uiskills.View(a, c)
-					} else {
-						ui.Spacer(c).Grow(1)
 					}
 					// 子代理页是只读的，没有输入卡：用户不能直接给子代理发消息，
 					// 干预由主模型通过 agent 工具转达。
@@ -226,13 +219,20 @@ func View(a *app.App, c *ui.Context) {
 						return
 					}
 					ui.Column(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
-						// 状态胶囊贴着输入卡上方居中；没有活跃内容时整条不占位。
-						// 胶囊必须在居中行的 Children 里创建：外层列会把直接子
-						// 元素拉满宽度，先建胶囊再塞进行里会让它铺满整列。
+						// 三颗状态胶囊贴着输入卡上方居中：待办进度、文件变更、
+						// 活跃工作，没有内容的那颗不占位。它们必须在居中行的
+						// Children 里创建：外层列会把直接子元素拉满宽度，先建
+						// 胶囊再塞进行里会让它铺满整列。窄窗口下由 Wrap 折成两行。
 						if !a.CurrentActivity().Empty() {
-							ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(6).Children(func() {
-								if pill, ok := uicomposer.ActivityPill(a, c); ok {
-									activityPill = pill
+							ui.Row(c).FillWidth().Justify(ui.Center).Wrap().Gap(6).MarginBottom(6).Children(func() {
+								if pill, ok := uicomposer.TodoPill(a, c); ok {
+									todoPill = pill
+								}
+								if pill, ok := uicomposer.FilesPill(a, c); ok {
+									filesPill = pill
+								}
+								if pill, ok := uicomposer.LivePill(a, c); ok {
+									livePill = pill
 								}
 							})
 						}
@@ -260,7 +260,7 @@ func View(a *app.App, c *ui.Context) {
 		resizeBands(a, c, w, h, bar, sideW, rightW, termH, shown, rightShown,
 			dialogHole, termHole, filesHole, termHoleOpen, filesHoleOpen)
 		topRightIcons(a, c, dialogHole, filesHole, filesHoleOpen)
-		overlays(a, c, card, plus, permission, model, context, activityPill, projectChip)
+		overlays(a, c, card, plus, permission, model, context, todoPill, filesPill, livePill, projectChip)
 	})
 }
 
@@ -433,16 +433,14 @@ func Run() {
 }
 
 // overlays 在输入框之后构建弹出层，使它们绘制在其上方。
-func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context, activityPill, projectChip ui.Element) {
+func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context, todoPill, filesPill, livePill, projectChip ui.Element) {
 	uicomposer.ProjectMenu(a, c, projectChip)
 	uicomposer.PermissionMenu(a, c, permission)
 	uicomposer.ModelMenu(a, c, model)
 	uicomposer.PlusMenu(a, c, plus)
 	uicomposer.ContextCard(a, c, context)
 	uicomposer.CompletionPanel(a, c, card)
-	if activityPill != (ui.Element{}) {
-		uicomposer.ActivityPanel(a, c, activityPill)
-	}
+	uicomposer.ActivityPanels(a, c, todoPill, filesPill, livePill)
 	uisettings.View(a, c)
 	uisidebar.RenameDialog(a, c)
 	confirmDialog(a, c)

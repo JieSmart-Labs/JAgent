@@ -213,6 +213,7 @@ func (a *App) SetModel(i int) {
 const (
 	SettingsAppearance = iota
 	SettingsWorkspace
+	SettingsSkills
 	SettingsModels
 	SettingsVoice
 	SettingsMCP
@@ -261,9 +262,10 @@ func (a *App) SetWorkspace(root string, reconnect bool) bool {
 	// 当前会话属于当前文件夹：让会话、终端和文件树保持在同一目录上。
 	if a.Chat != nil {
 		a.Chat.Workspace = root
-		// 尚未发过消息的新会话还没有归组，切目录后跟随新目录的项目归属；
-		// 已有内容的会话保留它显式的项目归属。
-		if len(a.Chat.Messages) == 0 {
+		// 尚未发过消息的新会话跟随新目录的项目归属，但只在该目录本身是一个
+		// 项目、且会话在项目选项卡下时；聊天选项卡与沙箱目录都不归入项目，
+		// 「不选择项目」是真实状态，不该被目录碰巧是项目根覆盖掉。
+		if len(a.Chat.Messages) == 0 && a.Section == SidebarProject && !isChatSandbox(root) {
 			a.Chat.ProjectID = a.projectIDForRoot(root)
 		}
 		if a.ChatStore != nil && a.Chat.ID != "" {

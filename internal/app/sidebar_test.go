@@ -15,7 +15,7 @@ func TestSidebarNewChat(t *testing.T) {
 	a.AddAttachmentPaths([]string{filepath.Join(repoRoot(t), "README.md")})
 	tt.Frame()
 
-	click(t, tt, "新对话")
+	click(t, tt, "发起聊天")
 	if got := a.Doc.Text().PlainText(); got != "" {
 		t.Fatalf("draft %q", got)
 	}
@@ -25,19 +25,21 @@ func TestSidebarNewChat(t *testing.T) {
 	if len(a.Attachments) != 0 {
 		t.Fatalf("attachments %d", len(a.Attachments))
 	}
-	if a.Section != 0 {
+	if a.Section != SidebarChat {
 		t.Fatalf("section %d", a.Section)
 	}
 }
 
-func TestSidebarNav(t *testing.T) {
+// TestSidebarTabs 检查顶部选项卡：点「项目」切到项目列表，点「聊天」切回对话，
+// 空会话的项目归属跟着变。
+func TestSidebarTabs(t *testing.T) {
 	a, tt := newTester(t)
 	click(t, tt, "项目")
-	if a.Section != 1 {
+	if a.Section != SidebarProject {
 		t.Fatalf("section %d", a.Section)
 	}
-	click(t, tt, "技能")
-	if a.Section != 2 {
+	click(t, tt, "聊天")
+	if a.Section != SidebarChat {
 		t.Fatalf("section %d", a.Section)
 	}
 }
@@ -60,7 +62,7 @@ func TestSidebarToggle(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if tt.HasText("新对话") {
+	if tt.HasText("发起聊天") {
 		t.Fatalf("rail survived the collapse: %q", tt.Texts())
 	}
 	if !tt.HasText("展开侧边栏") {
@@ -73,30 +75,22 @@ func TestSidebarToggle(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("新对话") {
+	if !tt.HasText("发起聊天") {
 		t.Fatalf("rail did not come back: %q", tt.Texts())
 	}
 }
 
-func TestSidebarChatSectionCollapses(t *testing.T) {
+// TestSidebarChatListAlwaysFlat 检查「聊天」选项卡下会话平铺一列：没有分区
+// 标题可以折叠，散会话一直在。
+func TestSidebarChatListAlwaysFlat(t *testing.T) {
 	a, _, _, _ := projectApp(t)
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.Frame()
 	if !tt.HasText("散会话") {
 		t.Fatalf("loose chat missing: %q", tt.Texts())
 	}
-	click(t, tt, "对话")
-	tt.Frame()
-	if a.ChatsExpanded {
-		t.Fatal("chat section stayed open")
-	}
-	if tt.HasText("散会话") {
-		t.Fatalf("loose chat survived collapse: %q", tt.Texts())
-	}
-	click(t, tt, "对话")
-	tt.Frame()
-	if !tt.HasText("散会话") {
-		t.Fatalf("loose chat did not come back: %q", tt.Texts())
+	if a.Section != SidebarChat {
+		t.Fatalf("section %d", a.Section)
 	}
 }
 
@@ -104,6 +98,7 @@ func TestSidebarChatSectionCollapses(t *testing.T) {
 // 点击它应该收起项目，而不是被当成独立文字吞掉。
 func TestSidebarProjectRowCountToggles(t *testing.T) {
 	a, _, project, _ := projectApp(t)
+	a.Section = SidebarProject
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.Frame()
 	click(t, tt, "1")
@@ -116,23 +111,18 @@ func TestSidebarProjectRowCountToggles(t *testing.T) {
 	}
 }
 
-func TestSidebarProjectSectionCollapses(t *testing.T) {
+// TestSidebarProjectListShowsProjects 检查「项目」选项卡下每个项目一个可折叠
+// 行，并带「新建项目」入口。
+func TestSidebarProjectListShowsProjects(t *testing.T) {
 	a, _, project, _ := projectApp(t)
+	a.Section = SidebarProject
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.Frame()
 	if !tt.HasText("新建项目") {
-		t.Fatalf("no new project button: %q", tt.Texts())
+		t.Fatalf("no new project entry: %q", tt.Texts())
 	}
 	if !tt.HasText(project.Name) {
 		t.Fatalf("project missing: %q", tt.Texts())
-	}
-	click(t, tt, "项目")
-	tt.Frame()
-	if a.ProjectsExpanded {
-		t.Fatal("project section stayed open")
-	}
-	if a.Section != 1 {
-		t.Fatalf("section %d", a.Section)
 	}
 }
 
@@ -199,6 +189,7 @@ func TestDeleteDialogRemovesConversation(t *testing.T) {
 
 func TestSidebarContextMenuDeleteProject(t *testing.T) {
 	a, store, project, _ := projectApp(t)
+	a.Section = SidebarProject
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.Frame()
 	if err := tt.RightClick(project.Name); err != nil {
@@ -218,4 +209,102 @@ func TestSidebarContextMenuDeleteProject(t *testing.T) {
 	if loaded, err := store.ProjectByID(project.ID); err != nil || loaded != nil {
 		t.Fatalf("project survived %+v err %v", loaded, err)
 	}
+}
+
+// TestSelectSidebarTabMovesEmptyChat 验证切选项卡时空会话的项目归属跟着变：
+// 切到项目进入最近一次会话所在项目，切回聊天脱离项目；已有消息的会话不动。
+func TestSelectSidebarTabMovesEmptyChat(t *testing.T) {
+	a, _, project, _ := projectApp(t)
+	a.SelectSidebarTab(SidebarProject)
+	if a.Section != SidebarProject || a.Chat.ProjectID != project.ID {
+		t.Fatalf("section=%d project=%q", a.Section, a.Chat.ProjectID)
+	}
+	a.SelectSidebarTab(SidebarChat)
+	if a.Section != SidebarChat || a.Chat.ProjectID != "" {
+		t.Fatalf("section=%d project=%q", a.Section, a.Chat.ProjectID)
+	}
+
+	// 已有消息的会话只换列表，不改归属。
+	a.SelectSidebarTab(SidebarProject)
+	a.Chat.Add(chatUser, "说点什么", chatDone)
+	a.SelectSidebarTab(SidebarChat)
+	if a.Section != SidebarChat {
+		t.Fatalf("section %d", a.Section)
+	}
+	if a.Chat.ProjectID != project.ID {
+		t.Fatalf("a started chat lost its project: %q", a.Chat.ProjectID)
+	}
+}
+
+// TestOpenConversationSyncsTab 验证打开项目会话时选项卡对到项目，打开散会话
+// 时回到聊天。
+func TestOpenConversationSyncsTab(t *testing.T) {
+	a, _, project, loose := projectApp(t)
+	a.OpenConversation(loose.ID)
+	if a.Section != SidebarChat {
+		t.Fatalf("loose chat section %d", a.Section)
+	}
+	a.OpenConversation(project.Conversations[0].ID)
+	if a.Section != SidebarProject {
+		t.Fatalf("project chat section %d", a.Section)
+	}
+}
+
+// TestProjectChipClearsProject 验证胶囊里选「不选择项目」会让会话脱离项目并
+// 把选项卡切回聊天。
+func TestProjectChipClearsProject(t *testing.T) {
+	a, _, project, _ := projectApp(t)
+	a.SelectSidebarTab(SidebarProject)
+	if a.Chat.ProjectID != project.ID {
+		t.Fatalf("setup project %q", a.Chat.ProjectID)
+	}
+	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
+	tt.Frame()
+	click(t, tt, "所属项目")
+	tt.Frame()
+	click(t, tt, "不选择项目")
+	tt.Frame()
+	if a.Chat.ProjectID != "" {
+		t.Fatalf("project survived: %q", a.Chat.ProjectID)
+	}
+	if a.Section != SidebarChat {
+		t.Fatalf("section %d", a.Section)
+	}
+}
+
+// TestSidebarSearchFiltersLists 验证搜索框按标题过滤当前列表：聊天选项卡只留
+// 匹配的散会话，项目选项卡只留有匹配会话的项目且只列匹配项；清空后恢复。
+func TestSidebarSearchFiltersLists(t *testing.T) {
+	a, _, project, loose := projectApp(t)
+	if len(a.ChatConversations) != 1 || a.ChatConversations[0].ID != loose.ID {
+		t.Fatalf("setup loose list %+v", a.ChatConversations)
+	}
+
+	a.SidebarQuery = "散会话"
+	if shown := a.ChatListShown(); len(shown) != 1 || shown[0].ID != loose.ID {
+		t.Fatalf("chat list with a matching query: %+v", shown)
+	}
+	a.SidebarQuery = "项目会话"
+	if shown := a.ChatListShown(); len(shown) != 0 {
+		t.Fatalf("chat list kept a non-matching chat: %+v", shown)
+	}
+	// 项目选项卡：会话匹配时项目保留，只剩匹配的那条。
+	groups := a.ProjectListShown()
+	if len(groups) != 1 || len(groups[0].Conversations) != 1 {
+		t.Fatalf("project list with a matching query: %+v", groups)
+	}
+	a.SidebarQuery = "不存在的标题"
+	if groups := a.ProjectListShown(); len(groups) != 0 {
+		t.Fatalf("project list kept groups without matches: %+v", groups)
+	}
+
+	// 空查询恢复全部，并保持原项目数为 1。
+	a.SidebarQuery = ""
+	if groups := a.ProjectListShown(); len(groups) != len(a.Projects) || len(groups[0].Conversations) != 1 {
+		t.Fatalf("project list after clearing: %+v", groups)
+	}
+	if shown := a.ChatListShown(); len(shown) != 1 {
+		t.Fatalf("chat list after clearing: %+v", shown)
+	}
+	_ = project
 }

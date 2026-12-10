@@ -53,22 +53,26 @@ func projectApp(t *testing.T) (*App, *ChatStore, ProjectGroup, *Conversation) {
 	return a, store, a.Projects[0], loose
 }
 
-// TestProjectPageShowsExplicitProjects checks the project page lists explicit
-// projects and their sessions, not loose conversations grouped by folder.
-func TestProjectPageShowsExplicitProjects(t *testing.T) {
+// TestProjectTabListsProjects checks the project tab lists explicit projects
+// and their sessions in the sidebar, and leaves loose conversations out.
+func TestProjectTabListsProjects(t *testing.T) {
 	a, _, project, _ := projectApp(t)
-	a.Section = 1
-	a.SidebarCollapsed = true
+	a.Section = SidebarProject
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	for _, want := range []string{project.Name, project.Root, "项目会话"} {
+	tt.Frame()
+	for _, want := range []string{project.Name, "项目会话", "新建项目"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
 		}
 	}
 	if tt.HasText("散会话") {
-		t.Fatalf("loose Conversation listed as a project: %q", tt.Texts())
+		t.Fatalf("loose Conversation listed under projects: %q", tt.Texts())
+	}
+	// 中间区不再有项目页：项目会话标题只出现在侧栏列表里，不是独立页面。
+	if a.Section != SidebarProject {
+		t.Fatalf("section %d", a.Section)
 	}
 }
 
@@ -81,10 +85,9 @@ func TestSidebarListsLooseConversations(t *testing.T) {
 	if !tt.HasText("散会话") {
 		t.Fatalf("loose Conversation missing: %q", tt.Texts())
 	}
-	// The project is expanded, so its session is visible in the tree, but it
-	// must not appear in the loose list.
-	if !tt.HasText("项目会话") {
-		t.Fatalf("project session missing from tree: %q", tt.Texts())
+	// 聊天选项卡只列散会话：项目会话要切到项目选项卡才出现。
+	if tt.HasText("项目会话") {
+		t.Fatalf("project session leaked into the chat tab: %q", tt.Texts())
 	}
 	if len(a.ChatConversations) != 1 || a.ChatConversations[0].ID != loose.ID {
 		t.Fatalf("loose list %+v", a.ChatConversations)
@@ -94,25 +97,25 @@ func TestSidebarListsLooseConversations(t *testing.T) {
 	}
 	click(t, tt, "散会话")
 	tt.Frame()
-	if a.Chat.ID != loose.ID || a.WorkspaceRoot != loose.Workspace || a.Section != 0 {
+	if a.Chat.ID != loose.ID || a.WorkspaceRoot != loose.Workspace || a.Section != SidebarChat {
 		t.Fatalf("opened chat=%s workspace=%s section=%d", a.Chat.ID, a.WorkspaceRoot, a.Section)
 	}
 }
 
-// TestNewChatJoinsProjectInCurrentFolder checks a new chat follows the last
-// directory: it joins the project rooted there, or stays loose elsewhere.
-func TestNewChatJoinsProjectInCurrentFolder(t *testing.T) {
+// TestNewChatFollowsSidebarTab checks a new chat joins a project only on the
+// project tab, and stays loose on the chat tab regardless of the folder.
+func TestNewChatFollowsSidebarTab(t *testing.T) {
 	a, _, project, _ := projectApp(t)
 	a.SetWorkspace(project.Root, false)
+	a.Section = SidebarProject
 	a.NewChat()
 	if a.Chat.ProjectID != project.ID {
-		t.Fatalf("project %q", a.Chat.ProjectID)
+		t.Fatalf("project tab chat project %q", a.Chat.ProjectID)
 	}
-	looseDir := t.TempDir()
-	a.SetWorkspace(looseDir, false)
+	a.Section = SidebarChat
 	a.NewChat()
 	if a.Chat.ProjectID != "" {
-		t.Fatalf("loose chat joined project %q", a.Chat.ProjectID)
+		t.Fatalf("chat tab chat joined project %q", a.Chat.ProjectID)
 	}
 }
 
@@ -121,7 +124,7 @@ func TestNewChatJoinsProjectInCurrentFolder(t *testing.T) {
 func TestNewProjectChatStartsInProject(t *testing.T) {
 	a, _, project, _ := projectApp(t)
 	a.NewProjectChat(project)
-	if a.Chat.ProjectID != project.ID || a.WorkspaceRoot != project.Root || a.Section != 0 {
+	if a.Chat.ProjectID != project.ID || a.WorkspaceRoot != project.Root || a.Section != SidebarProject {
 		t.Fatalf("chat=%+v workspace=%s section=%d", a.Chat, a.WorkspaceRoot, a.Section)
 	}
 }

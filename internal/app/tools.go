@@ -96,8 +96,8 @@ func (a *App) ToolRiskOf(call *ToolCall, spec ToolSpec) ToolRisk {
 		return RiskWriteOutside
 	case spec.Name == "skill":
 		return RiskRead
-	case spec.Name == "task" || spec.Name == "agent":
-		// 这两个工具本身不触碰机器；子代理内部的调用会各自重新判定风险。
+	case spec.Name == "task" || spec.Name == "agent" || spec.Name == "todo_write":
+		// 这几个工具本身不触碰机器；子代理内部的调用会各自重新判定风险。
 		return RiskRead
 	default:
 		if a.toolPathInside(ArgString(call.Arguments, "path")) {
@@ -174,6 +174,8 @@ func (a *App) runBuiltinTool(ctx context.Context, call *ToolCall, spec ToolSpec,
 		return a.TaskTool(call)
 	case "agent":
 		return a.AgentTool(call)
+	case "todo_write":
+		return a.TodoWriteTool(call)
 	}
 	return ToolResult{Text: "这个工具还没有实现：" + spec.Name, IsError: true}
 }

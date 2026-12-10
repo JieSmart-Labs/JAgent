@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"jagent/internal/tools"
 )
 
 // ActivityKind 是状态胶囊里一项的种类：命令、子代理或文件改动。
@@ -13,6 +15,17 @@ const (
 	ActivityCommand ActivityKind = iota
 	ActivitySubagent
 	ActivityFile
+)
+
+// ActivityPane 是输入卡上方胶囊弹出的面板：三颗胶囊共用一个状态，因此
+// 同时只会开一个面板。
+type ActivityPane int
+
+const (
+	ActivityPaneNone ActivityPane = iota
+	ActivityPaneTodo
+	ActivityPaneFiles
+	ActivityPaneLive
 )
 
 // ActivityItem 是状态胶囊面板里的一项。Live 表示它还在跑，这时行尾给出
@@ -29,20 +42,60 @@ type ActivityItem struct {
 	DiffNew string
 }
 
-// Activity 汇总输入卡上方胶囊展示的内容。命令与文件按整个会话累计，
-// RunningCommands 是其中仍在运行的命令数；Running 与 Done 是子代理的
-// 在跑与结束数。
+// TodoItem 是待办清单里的一条，状态取 tools 包的三档之一。
+type TodoItem struct {
+	Content string
+	Status  string
+}
+
+// TodoList 是当前会话最后一份待办清单。Done 与 Total 由 Items 数出来，
+// 供胶囊直接显示。
+type TodoList struct {
+	Items []TodoItem
+	Done  int
+	Total int
+}
+
+// Activity 汇总输入卡上方三颗胶囊展示的内容。命令、子代理与文件按整个
+// 会话累计；FilesAdded 与 FilesRemoved 是所有改动文件的差异行合计。
+// Todo 是最后一条 todo_write 的清单，没有提交过时为 nil。
 type Activity struct {
 	Items           []ActivityItem
 	Commands        int
 	RunningCommands int
+	FailedCommands  int
 	Running         int
 	Done            int
+	FailedSubagents int
 	Files           int
+	FilesAdded      int
+	FilesRemoved    int
+	Todo            *TodoList
 }
 
-// Empty 报告胶囊是否没有可展示的内容。
-func (x Activity) Empty() bool { return len(x.Items) == 0 }
+// Empty 报告三颗胶囊是否都没有可展示的内容。
+func (x Activity) Empty() bool { return !x.HasTodo() && !x.HasFiles() && !x.HasLive() }
+
+// HasTodo 报告待办胶囊是否该出现：提交过非空清单。
+func (x Activity) HasTodo() bool { return x.Todo != nil && x.Todo.Total > 0 }
+
+// HasFiles 报告文件胶囊是否该出现：本会话改动过文件。
+func (x Activity) HasFiles() bool { return x.Files > 0 }
+
+// HasLive 报告活跃胶囊是否该出现：本会话动过命令或子代理。它一旦出现就
+// 常驻，跑完之后显示已完成数，与旧胶囊的语义一致。
+func (x Activity) HasLive() bool { return x.Commands+x.Running+x.Done > 0 }
+
+// AllDone 报告待办清单是否已全部完成。
+func (x Activity) AllDone() bool {
+	return x.Todo != nil && x.Todo.Total > 0 && x.Todo.Done == x.Todo.Total
+}
+
+// LiveCount 是在跑的命令与子代理之和，即活跃胶囊左侧的数字。
+func (x Activity) LiveCount() int { return x.RunningCommands + x.Running }
+
+// FailedCount 是失败的命令与子代理之和，即活跃胶囊右侧的红色数字。
+func (x Activity) FailedCount() int { return x.FailedCommands + x.FailedSubagents }
 
 // activityMemo 缓存 CurrentActivity 的结果；会话级扫描要解析工具参数与
 // 统计差异行数，不能每帧重做。签名只含计数与状态，足以覆盖会话切换、
@@ -190,11 +243,34 @@ func (a *App) computeActivity() Activity {
 			}
 			call := part.Tool
 			switch {
+			case call.Name == "todo_write":
+				// 取最后一条成功提交的清单：后面的清单本来就该覆盖前面的。
+				// 解析失败或空清单只清空显示，不影响别的统计。
+				todos, err := tools.ParseTodos(call.Arguments)
+				if err != nil {
+					continue
+				}
+				if len(todos) == 0 {
+					out.Todo = nil
+					continue
+				}
+				list := &TodoList{Items: make([]TodoItem, 0, len(todos)), Total: len(todos)}
+				for _, item := range todos {
+					list.Items = append(list.Items, TodoItem{Content: item.Content, Status: item.Status})
+					if item.Status == tools.TodoDone {
+						list.Done++
+					}
+				}
+				out.Todo = list
 			case call.Name == "bash":
 				out.Commands++
-				live := call.Status == ToolRunning
+				// 等待批准的命令仍在途：用户还没回答，这一步没结束。
+				live := call.Status == ToolRunning || call.Status == ToolAwaiting
 				if live {
 					out.RunningCommands++
+				}
+				if call.Status == ToolError {
+					out.FailedCommands++
 				}
 				seq++
 				item := ActivityItem{
@@ -258,9 +334,18 @@ func (a *App) computeActivity() Activity {
 			out.Running++
 		} else {
 			out.Done++
+			if sub.Status == SubagentFailed {
+				out.FailedSubagents++
+			}
 		}
 		seq++
 		entries = append(entries, entry{item: item, seq: seq})
+	}
+
+	// 文件胶囊右侧的 +行/−行 是全会话合计，按去重后的文件各自累计求和。
+	for _, stat := range files {
+		out.FilesAdded += stat.added
+		out.FilesRemoved += stat.removed
 	}
 
 	// 在跑的排前面：面板里最先看到的是可以停的东西；其余按最近出现倒序。
@@ -297,6 +382,19 @@ func (a *App) sessionSubagents() []*Subagent {
 			continue
 		}
 		out = append(out, sub)
+	}
+	return out
+}
+
+// ActiveSubagents 返回本会话正在跑的各个子代理，按标识排序。活跃胶囊用它
+// 画彩色圆片；顺序稳定，颜色与重叠位置每帧一致。
+func (a *App) ActiveSubagents() []*Subagent {
+	all := a.sessionSubagents()
+	out := make([]*Subagent, 0, len(all))
+	for _, sub := range all {
+		if sub.Active() {
+			out = append(out, sub)
+		}
 	}
 	return out
 }

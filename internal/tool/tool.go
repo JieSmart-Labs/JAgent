@@ -219,6 +219,24 @@ func BuiltinSpecs() []Spec {
 			}, "action", "id"),
 			ReadOnly: true,
 		},
+		{
+			Name: "todo_write",
+			Description: "Record the task checklist for a multi-step job so the user can follow along. Send the complete list every time, " +
+				"with each item's status: pending, active for the one in progress, or done. Send an empty list when the job is finished.",
+			InputSchema: ObjectSchema(map[string]any{
+				"todos": map[string]any{
+					"type":        "array",
+					"description": "The complete checklist, in the order the user should read it.",
+					"items": ObjectSchema(map[string]any{
+						"content": StringProperty("What this step does, in the user's language."),
+						"status": map[string]any{
+							"type": "string",
+							"enum": []string{"pending", "active", "done"},
+						},
+					}, "content", "status"),
+				},
+			}, "todos"),
+		},
 	}
 }
 

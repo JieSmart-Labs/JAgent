@@ -385,10 +385,24 @@ func (a *App) loadChat() {
 	}
 	a.ChatStore = store
 	a.ChatError = ""
+	// 先迁移旧会话的沙箱，再开新会话：迁移会改写当前会话的工作区，顺序反了
+	// 会让刚开的新会话被旧逻辑覆盖。
+	a.MigrateChatWorkspaces()
 	projectID := a.inheritLaunchProject(store)
-	a.NewChat()
+	// 启动沿用上次的位置：项目会话直接在项目选项卡下开会话，归属与工作区
+	// 一起落在项目里；没有可继承的项目时开一条聊天会话，落在自己的沙箱。
 	if projectID != "" {
-		a.Chat.ProjectID = projectID
+		a.Section = SidebarProject
+	}
+	a.NewChat()
+	if projectID != "" && a.Chat.ProjectID != projectID {
+		// 项目列表还没载入时 NewChat 找不到目标项目，这里补上归属与目录。
+		if project, err := store.ProjectByID(projectID); err != nil {
+			logx.Warnf("chat store", "lookup launch project %q: %v", projectID, err)
+		} else if project != nil && a.SetWorkspace(project.Root, true) {
+			a.Chat.ProjectID = project.ID
+			a.Chat.Workspace = project.Root
+		}
 	}
 	a.ProjectsDirty = true
 	logx.Noticef("chat store", "started new Conversation=%s workspace=%s project=%s",

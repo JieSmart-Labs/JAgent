@@ -273,6 +273,10 @@ func TestToolRiskAndApproval(t *testing.T) {
 	if a.ToolRiskOf(writeOut, specOf("write_file")) != riskWriteOutside {
 		t.Fatal("outside write risk")
 	}
+	// 待办只是记录清单，不碰机器，任何权限模式下都不询问。
+	if a.ToolRiskOf(&ToolCall{Name: "todo_write", Arguments: `{"todos":[]}`}, specOf("todo_write")) != riskRead {
+		t.Fatal("todo_write risk")
+	}
 
 	cases := []struct {
 		name string
@@ -362,5 +366,31 @@ func TestToolPathSymlinkEscape(t *testing.T) {
 	}
 	if _, inside := a.ResolveToolPath("plain.txt"); !inside {
 		t.Fatal("plain workspace path counted as outside")
+	}
+}
+
+// TestTodoWriteTool 验证待办工具的校验与回显：合法清单报完成数，状态不在
+// 三档、缺 content 或参数不是 JSON 都作为错误结果交回模型。
+func TestTodoWriteTool(t *testing.T) {
+	a, _ := newTester(t)
+	ok := a.TodoWriteTool(&ToolCall{Name: "todo_write", Arguments: `{"todos":[
+		{"content":"读代码","status":"done"},
+		{"content":"重写","status":"active"},
+		{"content":"收尾","status":"pending"}]}`})
+	if ok.IsError || !strings.Contains(ok.Text, "1/3") {
+		t.Fatalf("valid list: %+v", ok)
+	}
+	empty := a.TodoWriteTool(&ToolCall{Name: "todo_write", Arguments: `{"todos":[]}`})
+	if empty.IsError || !strings.Contains(empty.Text, "清空") {
+		t.Fatalf("empty list: %+v", empty)
+	}
+	for _, args := range []string{
+		`{"todos":[{"content":"x","status":"doing"}]}`,
+		`{"todos":[{"content":"","status":"done"}]}`,
+		`not json`,
+	} {
+		if res := a.TodoWriteTool(&ToolCall{Name: "todo_write", Arguments: args}); !res.IsError {
+			t.Fatalf("%s accepted: %+v", args, res)
+		}
 	}
 }

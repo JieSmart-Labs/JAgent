@@ -93,8 +93,9 @@ func branchChip(a *app.App, c *ui.Context) {
 	})
 }
 
-// ProjectMenu 是项目胶囊的下拉：列出全部项目，选中一个给当前会话指定项目；
-// 没有项目时说明去哪里建，并给一个直接新建的入口。
+// ProjectMenu 是项目胶囊的下拉：首项「不选择项目」让会话脱离项目，接着列出
+// 全部项目，选中一个给当前会话指定项目；没有项目时说明去哪里建，并给一个
+// 直接新建的入口。两种选择都会同步侧栏选项卡，让两边的状态始终一致。
 func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 	if anchor == (ui.Element{}) {
 		return
@@ -113,6 +114,16 @@ func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 			ui.Row(c).FillWidth().Padding(4, 8).Children(func() {
 				ui.Text(c, "选择项目").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
 			})
+			clear := kit.MenuRow(c, kit.IconX, "不选择项目", "", ui.Color{})
+			if a.Chat != nil && a.Chat.ProjectID != "" {
+				kit.SelectedPane(clear, t)
+			}
+			if clear.Clicked() {
+				a.MoveOutOfProject()
+				a.Section = app.SidebarChat
+				a.ProjectMenuOpen = false
+				a.FocusComposer = true
+			}
 			groups := a.Projects
 			ui.Scroll(c).FillWidth().MaxHeight(240).Children(func() {
 				ui.Column(c).FillWidth().Gap(2).Children(func() {
@@ -124,12 +135,13 @@ func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 							Label("选择 " + group.Name)
 						if row.Clicked() {
 							a.MoveIntoProject(group)
+							a.Section = app.SidebarProject
 							a.ProjectMenuOpen = false
 							a.FocusComposer = true
 						}
 					}
 					if len(groups) == 0 {
-						ui.Text(c, "还没有项目。侧栏项目分节里可以新建，或从下面直接选一个文件夹。").
+						ui.Text(c, "还没有项目。下面可以直接选一个文件夹新建。").
 							FontSize(kit.TextMeta).TextColor(t.TextMuted).
 							Padding(6, 8).LineHeight(1.4)
 					}

@@ -188,7 +188,7 @@ func (a *App) addLocalMessage(text string) {
 		a.Chat = NewConversation()
 	}
 	m := a.Chat.Add(ChatLocal, text, ChatDone)
-	a.Section = 0
+	a.syncSidebarTab()
 	if a.ChatStore != nil {
 		if err := a.ChatStore.AppendMessage(a.Chat, m); err != nil {
 			a.setChatError(err)

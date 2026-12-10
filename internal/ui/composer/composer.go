@@ -187,9 +187,14 @@ func editorMaxHeight(a *app.App, c *ui.Context) float32 {
 	}
 	// 底部留白、卡片内边距、工具栏及其外边距，以及卡片上方的呼吸空间。
 	room := winH - 20 - 24 - 36 - 16
-	// 状态胶囊贴着卡片上方，出现时一并让出它的高度与间距。
-	if !a.CurrentActivity().Empty() {
-		room -= 26 + 6
+	// 状态胶囊贴着卡片上方，出现时一并让出它的高度与间距。三颗胶囊在宽窗
+	// 同排、窄窗折成两行，这里按最多两行留位，宁可保守也别让卡片顶出窗口。
+	if act := a.CurrentActivity(); !act.Empty() {
+		if pillCount(act) > 1 {
+			room -= 26*2 + 6*2
+		} else {
+			room -= 26 + 6
+		}
 	}
 	if len(a.Attachments) > 0 {
 		room -= 68 + 8
@@ -214,6 +219,18 @@ func editorMaxHeight(a *app.App, c *ui.Context) float32 {
 	}
 	return limit
 }
+
+// pillCount 数出这一刻会画出几颗状态胶囊：待办、文件、活跃各算一颗。
+func pillCount(act app.Activity) int {
+	n := 0
+	for _, has := range []bool{act.HasTodo(), act.HasFiles(), act.HasLive()} {
+		if has {
+			n++
+		}
+	}
+	return n
+}
+
 func plusButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().

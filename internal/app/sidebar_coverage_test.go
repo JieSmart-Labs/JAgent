@@ -312,16 +312,16 @@ func TestCommitRenameGuards(t *testing.T) {
 	}
 }
 
-// TestAddProjectRegistersAndExpands 检查登记项目：展开分区、展开该项目，
+// TestAddProjectRegistersAndExpands 检查登记项目：切到项目选项卡、展开该项目，
 // 同一文件夹重复登记只保留一条记录。
 func TestAddProjectRegistersAndExpands(t *testing.T) {
 	a, store := zzSidebarApp(t)
 	root := t.TempDir()
-	a.ProjectsExpanded = false
+	a.Section = SidebarChat
 
 	a.AddProject(root)
-	if !a.ProjectsExpanded || !a.ProjectsOpen[root] || !a.ProjectsDirty {
-		t.Fatalf("登记后 expanded=%v open=%v dirty=%v", a.ProjectsExpanded, a.ProjectsOpen[root], a.ProjectsDirty)
+	if a.Section != SidebarProject || !a.ProjectsOpen[root] || !a.ProjectsDirty {
+		t.Fatalf("登记后 section=%d open=%v dirty=%v", a.Section, a.ProjectsOpen[root], a.ProjectsDirty)
 	}
 	project, err := store.ProjectByRoot(root)
 	if err != nil || project == nil {
@@ -383,18 +383,20 @@ func TestProjectIDForRoot(t *testing.T) {
 	if !a.SetWorkspace(root, false) {
 		t.Fatal("切换工作区失败")
 	}
+	a.Section = SidebarProject
 	a.NewChat()
 	if a.Chat.ProjectID != project.ID {
-		t.Fatalf("匹配项目时新会话归属 %q，想要 %q", a.Chat.ProjectID, project.ID)
+		t.Fatalf("项目选项卡下新会话归属 %q，想要 %q", a.Chat.ProjectID, project.ID)
 	}
 
 	loose := t.TempDir()
 	if !a.SetWorkspace(loose, false) {
 		t.Fatal("切换工作区失败")
 	}
+	a.Section = SidebarChat
 	a.NewChat()
 	if a.Chat.ProjectID != "" {
-		t.Fatalf("无关目录的会话归属了 %q", a.Chat.ProjectID)
+		t.Fatalf("聊天选项卡下的会话归属了 %q", a.Chat.ProjectID)
 	}
 
 	a.ChatStore = nil
@@ -432,7 +434,7 @@ func TestNewProjectChat(t *testing.T) {
 	if a.Chat.ProjectID != project.ID || a.Chat.Workspace != root || a.WorkspaceRoot != root {
 		t.Fatalf("会话 chat=%+v workspace=%q", a.Chat, a.WorkspaceRoot)
 	}
-	if a.Section != 0 || !a.FocusComposer {
+	if a.Section != SidebarProject || !a.FocusComposer {
 		t.Fatalf("section=%d focus=%v", a.Section, a.FocusComposer)
 	}
 

@@ -51,13 +51,16 @@ func TestChatWorkSegments(t *testing.T) {
 	}
 }
 
-// TestActivityPill 验证状态胶囊按会话累计：命令结束后不消失，计数跨回合
+// TestActivityPill 验证三颗状态胶囊按会话累计：命令结束后不消失，计数跨回合
 // 相加，点开后列出各项，并且单条命令的停止走 StopToolCall。
 func TestActivityPill(t *testing.T) {
 	a, tt := newTester(t)
 	tt.Frame()
-	if _, ok := tt.Access("当前活动"); ok {
+	if _, ok := tt.Access("活跃工作"); ok {
 		t.Fatalf("pill shows with no activity: %q", tt.Texts())
+	}
+	if _, ok := tt.Access("文件变更"); ok {
+		t.Fatalf("files pill shows with no activity: %q", tt.Texts())
 	}
 
 	a.Chat.Add(chatUser, "跑个测试", chatDone)
@@ -77,21 +80,31 @@ func TestActivityPill(t *testing.T) {
 	a.StreamMsg = m
 	tt.Frame()
 
-	if _, ok := tt.Access("当前活动"); !ok {
-		t.Fatalf("pill missing: %+v", tt.AccessAll())
+	if _, ok := tt.Access("活跃工作"); !ok {
+		t.Fatalf("live pill missing: %+v", tt.AccessAll())
+	}
+	if _, ok := tt.Access("文件变更"); !ok {
+		t.Fatalf("files pill missing: %+v", tt.AccessAll())
 	}
 	act := a.CurrentActivity()
 	if act.Commands != 1 || act.RunningCommands != 1 || act.Files != 1 {
 		t.Fatalf("activity counts wrong: %+v", act)
 	}
+	if act.FilesAdded != 1 || act.FilesRemoved != 0 {
+		t.Fatalf("file diff totals wrong: +%d -%d", act.FilesAdded, act.FilesRemoved)
+	}
 
-	click(t, tt, "当前活动")
+	click(t, tt, "活跃工作")
 	tt.Frame()
-	if !tt.HasText("跑全部测试") || !tt.HasText("notes.md") {
-		t.Fatalf("panel items missing: %q", tt.Texts())
+	if !tt.HasText("跑全部测试") {
+		t.Fatalf("live panel items missing: %q", tt.Texts())
 	}
 	if !tt.HasText("停止") {
 		t.Fatalf("running item has no stop: %q", tt.Texts())
+	}
+	// 文件属于另一颗胶囊的面板：活跃颗只列命令与子代理。
+	if tt.HasText("notes.md") {
+		t.Fatalf("live panel leaked a file row: %q", tt.Texts())
 	}
 
 	// 停止走到 ToolCancels 里登记的那条取消函数。
@@ -108,7 +121,7 @@ func TestActivityPill(t *testing.T) {
 	m.Status = chatDone
 	a.StreamMsg = nil
 	tt.Frame()
-	if _, ok := tt.Access("当前活动"); !ok {
+	if _, ok := tt.Access("活跃工作"); !ok {
 		t.Fatalf("pill disappeared after the command finished: %+v", tt.AccessAll())
 	}
 	act = a.CurrentActivity()
@@ -229,7 +242,7 @@ func TestActivityPillCenteredAboveComposer(t *testing.T) {
 	a.StreamMsg = m
 	tt.Frame()
 
-	pill, ok := tt.Access("当前活动")
+	pill, ok := tt.Access("活跃工作")
 	if !ok {
 		t.Fatalf("pill not found: %+v", tt.AccessAll())
 	}
@@ -256,5 +269,42 @@ func TestActivityPillCenteredAboveComposer(t *testing.T) {
 	// 自身还有 14 的上内边距，所以到编辑器的间隙 = 14 + 6 的行距 + 1 的取整。
 	if gap := card.Bounds.Y - (pill.Bounds.Y + pill.Bounds.H); gap > 22 {
 		t.Fatalf("pill is %.1f DIP above the composer, want it snug", gap)
+	}
+}
+
+// TestActivityPanelDismiss 验证三颗胶囊共用面板状态：点开一颗后点面板外面
+// 会关掉，再点另一颗会换过去。
+func TestActivityPanelDismiss(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat.Add(chatUser, "跑", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c1", Name: "bash", Arguments: `{"command":"go test ./..."}`, Status: toolDone, StreamIndex: 0,
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c2", Name: "write_file", Arguments: `{"path":"notes.md"}`,
+			Status: toolDone, StreamIndex: 1, DiffOld: "", DiffNew: "新文件\n",
+		}},
+	}
+	tt.Frame()
+
+	click(t, tt, "活跃工作")
+	tt.Frame()
+	if a.ActivityOpen != app.ActivityPaneLive {
+		t.Fatalf("live panel did not open: %v", a.ActivityOpen)
+	}
+	// 点另一颗：面板换成文件，而不是两颗同时开着。
+	click(t, tt, "文件变更")
+	tt.Frame()
+	if a.ActivityOpen != app.ActivityPaneFiles {
+		t.Fatalf("switching pills left %v", a.ActivityOpen)
+	}
+	if err := tt.Click("消息输入"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Frame()
+	if a.ActivityOpen != app.ActivityPaneNone {
+		t.Fatalf("panel stayed open after an outside click: %v", a.ActivityOpen)
 	}
 }

@@ -28,16 +28,32 @@ func (a *App) projectIDForRoot(root string) string {
 
 // newProjectChat 在项目文件夹里开始一条归属该项目的新会话。
 func (a *App) NewProjectChat(group ProjectGroup) {
+	// 先切工作区再开会话：NewChat 会给新会话按目录定归属，顺序反了会让
+	// 会话先落在旧目录上。切目录失败时仍然开会话，只是留在原工作区。
+	ok := a.SetWorkspace(group.Root, true)
+	a.Section = SidebarProject
 	a.NewChat()
-	if !a.SetWorkspace(group.Root, true) {
+	if !ok {
 		a.setChatError(fmt.Errorf("项目文件夹不可用：%s", group.Root))
+		a.Chat.ProjectID = group.ID
 		return
 	}
 	a.Chat.ProjectID = group.ID
 	a.Chat.Workspace = group.Root
-	a.Section = 0
 	a.FocusComposer = true
 	logx.Noticef("project", "new Conversation in project=%s root=%s", group.ID, logx.SafePath(group.Root))
+}
+
+// NewChatProject 是侧栏动作按钮在「项目」选项卡下用的入口：有可进入的项目
+// 就在那里开一条新会话并报告该项目；一个项目都没有时返回 false，让调用方
+// 退回普通的新会话。
+func (a *App) NewChatProject() (ProjectGroup, bool) {
+	group, ok := a.currentProject()
+	if !ok {
+		return ProjectGroup{}, false
+	}
+	a.NewProjectChat(group)
+	return group, true
 }
 
 // addProject 登记一个文件夹作为项目并展开它；同一文件夹重复选择时只展开
@@ -51,7 +67,7 @@ func (a *App) AddProject(root string) {
 		a.setChatError(err)
 		return
 	}
-	a.ProjectsExpanded = true
+	a.Section = SidebarProject
 	a.ProjectsOpen[project.Root] = true
 	a.ProjectsDirty = true
 	logx.Noticef("project", "created project=%s root=%s", project.ID, logx.SafePath(project.Root))
@@ -213,6 +229,9 @@ func (a *App) DeleteProject(id string) {
 	a.ArchivedDirty = true
 	logx.Noticef("project", "deleted project=%s", id)
 	if current {
+		// 先刷新项目列表再开新会话：NewChat 在项目选项卡下按列表挑归属，
+		// 缓存里还留着刚删掉的项目会让新会话又挂回去。
+		a.LoadProjects()
 		a.NewChat()
 		a.FocusComposer = true
 	}

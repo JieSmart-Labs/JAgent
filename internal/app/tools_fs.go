@@ -38,6 +38,12 @@ func (a *App) GrepTool(call *ToolCall) ToolResult {
 	return tools.Grep(a.WorkspaceRoot, call)
 }
 
+// TodoWriteTool 记录模型提交的待办清单。清单不落盘：它跟着这次工具调用留
+// 在消息里，界面按参数重建进度。
+func (a *App) TodoWriteTool(call *ToolCall) ToolResult {
+	return tools.TodoWrite(call)
+}
+
 // ResolveToolPath 把工具路径解析为工作区内的绝对路径。
 func (a *App) ResolveToolPath(path string) (string, bool) {
 	return tools.ResolvePath(a.WorkspaceRoot, path)

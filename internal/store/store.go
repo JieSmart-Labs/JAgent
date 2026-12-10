@@ -3,7 +3,6 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"jagent/internal/logx"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/google/uuid"
 )
 
 // Store 是对话数据库：~/.jagent 下的一个文件，与提供商配置相邻。
@@ -388,7 +388,7 @@ func (s *Store) CreateProject(name, root string) (*Project, error) {
 	now := time.Now().UnixMilli()
 	if _, err := s.db.Execute(context.Background(),
 		`INSERT OR IGNORE INTO projects(id, name, root, created_at, updated_at) VALUES(?, ?, ?, ?, ?)`,
-		rand.Text(), name, root, now, now); err != nil {
+		uuid.NewString(), name, root, now, now); err != nil {
 		return nil, fmt.Errorf("创建项目：%w", err)
 	}
 	return s.ProjectByRoot(root)

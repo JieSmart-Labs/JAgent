@@ -10,23 +10,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sidebar 绘制左侧的磨砂栏：新对话按钮、可展开的对话与项目树、技能入口，
-// 以及底部的设置入口。它从窗口控件下方开始并为其留出空间，可以像标题栏
-// 一样拖动窗口。外层容器在用户收起它时负责裁剪和淡出。
+// Sidebar 绘制左侧的磨砂栏：从上到下是动作按钮、「聊天 / 项目」选项卡、搜索框、
+// 会话或项目列表，底部是设置入口。它从窗口控件下方开始并为其留出空间，可以
+// 像标题栏一样拖动窗口。外层容器在用户收起它时负责裁剪和淡出。
 func Sidebar(a *app.App, c *ui.Context) {
 	top := kit.TitleBand(c.TitleBar())
 
 	rail := ui.Column(c).Absolute().Left(0).Top(0).Bottom(0).Width(a.SidebarW).
-		Padding(top+10, 10, 12, 10).Gap(2).DragWindow()
+		Padding(top+10, 10, 12, 10).Gap(6).DragWindow()
 	rail.Children(func() {
-		sidebarNewChat(a, c)
+		sidebarAction(a, c)
+		sidebarTabs(a, c)
+		sidebarSearch(a, c)
 
-		// 会话树可能比窗口高，中间部分单独滚动；新对话与设置保持固定。
+		// 列表可能比窗口高，中间部分单独滚动；上面的控件与设置保持固定。
 		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				sidebarChatSection(a, c)
-				sidebarProjectSection(a, c)
-				sidebarNavRow(a, c, 2)
+				if a.Section == app.SidebarProject {
+					sidebarProjectList(a, c)
+				} else {
+					sidebarChatList(a, c)
+				}
 			})
 		})
 
@@ -35,31 +39,104 @@ func Sidebar(a *app.App, c *ui.Context) {
 	})
 }
 
-// sidebarNewChat 是侧栏顶部的「新对话」按钮。
-func sidebarNewChat(a *app.App, c *ui.Context) {
+// sidebarTabs 是「聊天 / 项目」选项卡，按胶囊做：毛玻璃轨道 + 滑动的指示块。
+// 切换由 SelectSidebarTab 决定空会话的项目归属，下面的列表也随之换成对话或
+// 项目树。
+func sidebarTabs(a *app.App, c *ui.Context) {
+	track := kit.FrostSegmented(c, "sidebar-tabs", &a.Section, "聊天", "项目")
+	if track.Changed() {
+		a.SelectSidebarTab(a.Section)
+	}
+}
+
+// sidebarSearch 是会话搜索框。它也做成胶囊，与上面的选项卡同一套材质；输入
+// 的内容按标题过滤当前列表。
+func sidebarSearch(a *app.App, c *ui.Context) {
 	t := c.Theme()
-	newChat := ui.ButtonBase(c).FillWidth().Height(36).
+	field := ui.SearchField(c, &a.SidebarQuery).
+		Key("sidebar-search").Height(28).Padding(0, 9).Radius(14)
+	kit.FrostSurface(field, t, 20)
+	field.Label("搜索会话").Tooltip("按标题搜索当前列表")
+}
+
+// sidebarAction 是选项卡下方的动作按钮：聊天时「发起聊天」开一条不属于项目
+// 的会话，项目时「新建对话」在当前项目里开一条。
+func sidebarAction(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	label, icon := "发起聊天", kit.IconPlus
+	if a.Section == app.SidebarProject {
+		label, icon = "新建对话", kit.IconSparkles
+	}
+	b := ui.ButtonBase(c).FillWidth().Height(36).
 		Padding(0, 10).Gap(8).Radius(10).
-		AlignItems(ui.Center).Justify(ui.Start).Label("新对话").Cursor(ui.CursorPointer)
-	newChat.Background(kit.HoverTint(newChat, t.SurfaceHover.Alpha(0.5), t.SurfaceHover.Alpha(0.85)))
-	newChat.Children(func() {
-		kit.AppIcon(c, kit.IconPlus, 13, t.TextMuted, newChat.Hovered())
-		ui.Text(c, "新对话").FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text)
+		AlignItems(ui.Center).Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
+	b.Background(kit.HoverTint(b, t.SurfaceHover.Alpha(0.5), t.SurfaceHover.Alpha(0.85)))
+	b.Children(func() {
+		kit.AppIcon(c, icon, 13, t.TextMuted, b.Hovered())
+		ui.Text(c, label).FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text)
 	})
-	newChat = kit.PressFeedback(newChat)
-	if newChat.Clicked() {
-		a.NewChat()
+	b = kit.PressFeedback(b)
+	if b.Clicked() {
+		if group, ok := a.NewChatProject(); ok {
+			a.NewProjectChat(group)
+		} else {
+			a.NewChat()
+		}
 		a.FocusComposer = true
 	}
 }
 
-// sidebarNavRow 是侧栏里的普通导航项；目前用于「技能」。
-func sidebarNavRow(a *app.App, c *ui.Context, i int) {
-	item := navItems[i]
-	selected := a.Section == i && !a.SettingsOpen
-	row := kit.NavRow(c, item.Icon, item.Label, selected)
+// sidebarChatList 是「聊天」选项卡下的一列会话：不归属任何项目的散会话，
+// 平铺展开，没有分区标题；有搜索词时只留标题匹配的。
+func sidebarChatList(a *app.App, c *ui.Context) {
+	convs := a.ChatListShown()
+	if len(convs) == 0 {
+		if strings.TrimSpace(a.SidebarQuery) != "" {
+			sidebarEmptyLine(a, c, "没有标题匹配的对话")
+			return
+		}
+		sidebarEmptyLine(a, c, "还没有不归属项目的对话")
+		return
+	}
+	ui.Column(c).FillWidth().Gap(2).Children(func() {
+		for _, conv := range convs {
+			sidebarConversationRow(a, c, conv)
+		}
+	})
+}
+
+// sidebarProjectList 是「项目」选项卡下的文件夹列表：每个项目一个可折叠的
+// 行，展开后是它的会话；末尾给一个新建项目的入口。搜索时只保留有匹配会话的
+// 项目，并只列出匹配的那些会话。
+func sidebarProjectList(a *app.App, c *ui.Context) {
+	groups := a.ProjectListShown()
+	switch {
+	case len(groups) == 0 && strings.TrimSpace(a.SidebarQuery) != "":
+		sidebarEmptyLine(a, c, "没有标题匹配的对话")
+	case len(groups) == 0:
+		sidebarEmptyLine(a, c, "还没有项目，点下面的新建项目选一个文件夹")
+	default:
+		for _, group := range groups {
+			sidebarProjectRow(a, c, group)
+		}
+	}
+	sidebarAddProjectRow(a, c)
+}
+
+// sidebarAddProjectRow 是项目列表末尾的「新建项目」入口：选一个文件夹登记
+// 成项目，之后它的会话都归在这个文件夹下。
+func sidebarAddProjectRow(a *app.App, c *ui.Context) {
+	t := c.Theme()
+	row := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8).Radius(8).
+		Gap(6).AlignItems(ui.Center).Justify(ui.Start).
+		Label("新建项目").Cursor(ui.CursorPointer).MarginTop(2)
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
+	row.Children(func() {
+		kit.AppIcon(c, kit.IconPlus, 14, t.TextMuted, row.Hovered())
+		ui.Text(c, "新建项目").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.TextMuted)
+	})
 	if row.Clicked() {
-		a.Section = i
+		a.PickProjectFolder()
 	}
 }
 
@@ -87,99 +164,6 @@ func SidebarToggle(a *app.App, c *ui.Context) {
 	if b.Clicked() {
 		a.SidebarCollapsed = !a.SidebarCollapsed
 	}
-}
-
-// sidebarChatSection 是侧栏的「对话」分区：标题行加上不归属任何项目的
-// 会话。点击标题行展开/收起，并切回对话页。
-func sidebarChatSection(a *app.App, c *ui.Context) {
-	t := c.Theme()
-	head := ui.ButtonBase(c).FillWidth().Height(34).
-		Padding(0, 10).Gap(8).Radius(9).
-		AlignItems(ui.Center).Justify(ui.Start).Label("对话").Cursor(ui.CursorPointer)
-	selected := a.Section == 0 && !a.SettingsOpen
-	if selected {
-		kit.SelectedPane(head, t)
-	} else {
-		head.Background(kit.HoverTint(head, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	}
-	head.Children(func() {
-		// 分区标题是分类，不是内容：字号与列表一致，颜色再压一档，把重量
-		// 完全留给下面的会话。
-		ui.Text(c, "对话").FontSize(kit.TextSmall).FontWeight(400).TextColor(sectionInk(t)).
-			SingleLine().Grow(1)
-		// 展开/折叠标记跟在文字后面，只在鼠标进入这一行时出现。
-		if head.Hovered() {
-			chev := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, true)
-			if !a.ChatsExpanded {
-				chev.Rotate(-90)
-			}
-		}
-	})
-	if head.Clicked() {
-		a.ChatsExpanded = !a.ChatsExpanded
-		a.Section = 0
-	}
-	if !a.ChatsExpanded {
-		return
-	}
-	ui.Column(c).FillWidth().Gap(2).Padding(0, 0, 0, 24).Children(func() {
-		if len(a.ChatConversations) == 0 {
-			sidebarEmptyLine(a, c, "还没有不归属项目的对话")
-			return
-		}
-		for _, conv := range a.ChatConversations {
-			sidebarConversationRow(a, c, conv)
-		}
-	})
-}
-
-// sidebarProjectSection 是侧栏的「项目」分区：标题行（右侧带新建项目
-// 入口）下是项目，项目再展开会话。
-func sidebarProjectSection(a *app.App, c *ui.Context) {
-	t := c.Theme()
-	row := ui.Row(c).FillWidth().Height(34).Radius(9).AlignItems(ui.Center)
-	row.Children(func() {
-		head := ui.ButtonBase(c).Grow(1).Height(34).
-			Padding(0, 10).Gap(8).Radius(9).
-			AlignItems(ui.Center).Justify(ui.Start).Label("项目").Cursor(ui.CursorPointer)
-		selected := a.Section == 1 && !a.SettingsOpen
-		if selected {
-			kit.SelectedPane(head, t)
-		} else {
-			head.Background(kit.HoverTint(head, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-		}
-		head.Children(func() {
-			ui.Text(c, "项目").FontSize(kit.TextSmall).FontWeight(400).TextColor(sectionInk(t)).
-				SingleLine().Grow(1)
-			if row.Hovered() {
-				chev := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, true)
-				if !a.ProjectsExpanded {
-					chev.Rotate(-90)
-				}
-			}
-		})
-		if head.Clicked() {
-			a.ProjectsExpanded = !a.ProjectsExpanded
-			a.Section = 1
-		}
-		plus := kit.IconButton(c, kit.IconPlus, 26, 7, "新建项目")
-		plus.MarginRight(4)
-		if plus.Clicked() {
-			a.PickProjectFolder()
-		}
-	})
-	if !a.ProjectsExpanded {
-		return
-	}
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
-		if len(a.Projects) == 0 {
-			sidebarEmptyLine(a, c, "还没有项目")
-			return
-		}
-		for _, group := range a.Projects {
-			sidebarProjectRow(a, c, group)
-		}
-	})
 }
 
 // sidebarConversationRow 是一条侧栏会话行：左侧在任务进行中显示转圈，
@@ -304,12 +288,6 @@ func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) {
 	})
 }
 
-// sectionInk 是分区标题的颜色：比列表里的次要文字再淡一档，让分类退到
-// 内容之后。字号与列表一致，弱化只靠颜色。
-func sectionInk(t *ui.Theme) ui.Color {
-	return t.TextMuted.Alpha(0.7)
-}
-
 // sidebarEmptyLine 是展开后没有内容时的一行浅色说明。
 func sidebarEmptyLine(a *app.App, c *ui.Context, label string) {
 	ui.Text(c, label).FontSize(kit.TextMeta).TextColor(c.Theme().TextMuted).Padding(3, 4)
@@ -345,126 +323,4 @@ func RenameDialog(a *app.App, c *ui.Context) {
 			})
 		})
 	})
-}
-
-// ProjectsView 是侧栏的「项目」页：逐个列出显式项目及其会话。
-func ProjectsView(a *app.App, c *ui.Context) {
-	t := c.Theme()
-	ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(768).Padding(12, 0).Gap(8).Children(func() {
-				ui.Text(c, "项目").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
-				if a.ChatStore == nil {
-					projectEmpty(a, c, "对话存储不可用，项目列表暂时无法读取。", true)
-					return
-				}
-				if len(a.Projects) == 0 {
-					if a.ChatError != "" {
-						projectEmpty(a, c, "读取项目失败："+a.ChatError, true)
-					} else {
-						projectEmpty(a, c, "还没有项目。点侧栏「项目」右侧的加号选择一个文件夹新建项目。", false)
-					}
-					return
-				}
-				if a.ChatError != "" {
-					ui.Text(c, a.ChatError).FontSize(kit.TextMeta).TextColor(t.Danger)
-				}
-				for _, group := range a.Projects {
-					projectGroupView(a, c, group)
-				}
-			})
-		})
-	})
-}
-
-// projectEmpty 是页面在没有行时显示的框，存储失败时用红色。
-func projectEmpty(a *app.App, c *ui.Context, message string, failed bool) {
-	t := c.Theme()
-	color := t.TextMuted
-	if failed {
-		color = t.Danger
-	}
-	ui.Box(c).FillWidth().Padding(16, 14).Radius(kit.RadiusCard).
-		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.22)).Children(func() {
-		ui.Text(c, message).FontSize(kit.TextSmall).TextColor(color)
-	})
-}
-
-// projectGroupView 绘制一个项目：可折叠其会话的标题行，然后是会话本身。
-func projectGroupView(a *app.App, c *ui.Context, group app.ProjectGroup) {
-	t := c.Theme()
-	open := a.ProjectOpen(group.Root)
-	name := group.Name
-	if name == "" {
-		name = filepath.Base(group.Root)
-	}
-
-	head := ui.ButtonBase(c).FillWidth().Padding(9, 10).Radius(10).
-		AlignItems(ui.Center).Gap(8).Label(name).Cursor(ui.CursorPointer)
-	head.Background(kit.HoverTint(head, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	head.Children(func() {
-		chev := kit.AppIcon(c, kit.IconChevronDown, 11, t.TextMuted, head.Hovered())
-		if !open {
-			chev.Rotate(-90)
-		}
-		kit.AppIcon(c, kit.IconFolder, 15, t.TextMuted, head.Hovered())
-		ui.Column(c).Grow(1).Gap(1).Children(func() {
-			ui.Text(c, name).FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text).SingleLine()
-			ui.Text(c, group.Root).FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.85)).
-				SingleLine().Ellipsis("…").Tooltip(group.Root)
-		})
-		ui.Textf(c, "%d", len(group.Conversations)).FontSize(kit.TextMeta).TextColor(t.TextMuted)
-	})
-	if head.Clicked() {
-		a.ProjectsOpen[group.Root] = !open
-	}
-	if !open {
-		return
-	}
-	ui.Column(c).FillWidth().Padding(0, 0, 0, 30).Gap(2).Children(func() {
-		for _, conv := range group.Conversations {
-			projectConversationRow(a, c, conv)
-		}
-	})
-}
-
-// projectConversationRow 是一条已存储的会话，点击即可打开。
-func projectConversationRow(a *app.App, c *ui.Context, conv app.ConversationSummary) {
-	t := c.Theme()
-	selected := a.Chat != nil && a.Chat.ID == conv.ID
-	title := strings.TrimSpace(conv.Title)
-	if title == "" {
-		title = "新对话"
-	}
-	row := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 10).Radius(8).
-		AlignItems(ui.Center).Gap(8).Label(title).Cursor(ui.CursorPointer)
-	if selected {
-		row.Background(t.Accent.Alpha(0.12))
-	} else {
-		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.38)))
-	}
-	row.Children(func() {
-		color, weight := t.TextMuted, 400
-		if selected {
-			color, weight = t.Text, 500
-		}
-		ui.Text(c, title).FontSize(kit.TextSmall).FontWeight(weight).TextColor(color).
-			SingleLine().Ellipsis("…").Grow(1)
-		ui.Text(c, kit.RelativeTime(conv.UpdatedAt, a.Now)).FontSize(kit.TextMeta).TextColor(t.TextMuted)
-	})
-	if row.Clicked() {
-		a.OpenConversation(conv.ID)
-	}
-}
-
-// NavItem 是侧栏导航中的一项。
-type NavItem struct {
-	Label string
-	Icon  *ui.SVG
-}
-
-var navItems = []NavItem{
-	{Label: "对话", Icon: kit.IconMessage},
-	{Label: "项目", Icon: kit.IconFolder},
-	{Label: "技能", Icon: kit.IconSparkles},
 }

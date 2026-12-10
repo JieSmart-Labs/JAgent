@@ -58,19 +58,16 @@ func TestGreetingFollowsHour(t *testing.T) {
 	}
 }
 
-// TestLandingProjectName 检查胶囊名字的回退顺序：项目名 → 工作区文件夹名 →
-// 「聊天」（工作区是根目录或家目录时）。
+// TestLandingProjectName 检查胶囊名字：会话属于项目时是项目名，不属于任何
+// 项目时是「不选择项目」，与胶囊菜单里的同名首项一致。
 func TestLandingProjectName(t *testing.T) {
 	a := NewApp()
 	a.HomeDir = "/Users/demo"
 	a.WorkspaceRoot = "/Users/demo/CodeProjects/JAgent"
-	if got := a.LandingProjectName(); got != "JAgent" {
-		t.Fatalf("workspace name = %q, want JAgent", got)
-	}
-	for _, root := range []string{"/", "/Users/demo"} {
+	for _, root := range []string{"/Users/demo/CodeProjects/JAgent", "/", "/Users/demo"} {
 		a.WorkspaceRoot = root
-		if got := a.LandingProjectName(); got != "聊天" {
-			t.Fatalf("root %q name = %q, want 聊天", root, got)
+		if got := a.LandingProjectName(); got != "不选择项目" {
+			t.Fatalf("root %q name = %q, want 不选择项目", root, got)
 		}
 	}
 	a.WorkspaceRoot = "/Users/demo/CodeProjects/JAgent"
