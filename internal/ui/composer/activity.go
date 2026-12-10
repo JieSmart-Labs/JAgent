@@ -100,7 +100,6 @@ func ActivityPanel(a *app.App, c *ui.Context, pill ui.Element) {
 	wasOpen := a.ActivityOpen
 	panel := ui.PopoverBase(c, pill, &a.ActivityOpen, func(p ui.Element) {
 		p = p.Width(width).MaxWidth(460).MaxHeight(320).Padding(6).Radius(16).
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.4)).
 			AttachTo(pill, ui.AnchorTopStart, ui.AnchorBottomStart).
 			AttachEdgeMargin(12).
 			MarginBottom(8)

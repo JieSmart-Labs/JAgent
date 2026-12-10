@@ -1,6 +1,6 @@
 # JAgent
 
-MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗按钮融入左侧玻璃导航栏，模型与推理强度、权限模式、附件与拖放、上下文用量、计划模式、Markdown 实时格式化，以及 `/`、`$`/`¥`、`@` 补全；设置弹框分选项与内容两栏，可切换亮暗外观，可配置 OpenAI Chat、OpenAI Responses 与 Claude Messages 提供商，拉取模型列表并逐个测试。对话页把用户消息画成玫瑰气泡、模型回复以 Markdown 流式铺开，思考单独折叠，会话存进本地 SQLite。模型现在可以调用文件、搜索、命令、网页与 MCP 工具，工作区内直接读写、越界与联网按权限三档审批；支持 `~/.jagent`/`~/.agents` 与项目 `.agents/skills` 的技能、`AGENTS.md` 项目说明，以及可执行的斜杠命令。侧栏是可展开的树：对话列出不归属项目的会话，项目列出显式项目及其会话；项目行可新建会话、右键删除项目，会话行在任务进行中显示转圈，悬停可归档，右键可重命名、创建分支或删除，归档会话在设置里恢复。界面还包括项目页与可开多个标签的右侧栏：文件标签是左树右内容，点文件即可只读查看高亮源码、图片与 Markdown 预览，路径栏右端按系统默认应用画图标、点开可选应用或其他方式打开，终端标签各自一个独立 shell，右上角可开关右侧栏与终端。图标采用 Kubai line 线稿，悬停时按原版 `fx` 逐帧播放。
+MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗按钮融入左侧玻璃导航栏，模型与推理强度、权限模式、附件与拖放、语音输入、上下文用量、计划模式、Markdown 实时格式化，以及 `/`、`$`/`¥`、`@` 补全；设置弹框分选项与内容两栏，可切换亮暗外观，可配置 OpenAI Chat、OpenAI Responses 与 Claude Messages 提供商，拉取模型列表并逐个测试。对话页把用户消息画成玫瑰气泡、模型回复以 Markdown 流式铺开，思考单独折叠，会话存进本地 SQLite。模型现在可以调用文件、搜索、命令、网页与 MCP 工具，工作区内直接读写、越界与联网按权限三档审批；支持 `~/.jagent`/`~/.agents` 与项目 `.agents/skills` 的技能、`AGENTS.md` 项目说明，以及可执行的斜杠命令。侧栏是可展开的树：对话列出不归属项目的会话，项目列出显式项目及其会话；项目行可新建会话、右键删除项目，会话行在任务进行中显示转圈，悬停可归档，右键可重命名、创建分支或删除，归档会话在设置里恢复。界面还包括项目页与可开多个标签的右侧栏：文件标签是左树右内容，点文件即可只读查看高亮源码、图片与 Markdown 预览，路径栏右端按系统默认应用画图标、点开可选应用或其他方式打开，终端标签各自一个独立 shell，右上角可开关右侧栏与终端。图标采用 Kubai line 线稿，悬停时按原版 `fx` 逐帧播放。
 
 ## 环境
 
@@ -30,17 +30,22 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 |---|---|
 | `main.go` | 启动入口，调用 `root.Run()` |
 | `internal/app` | `App` 状态、agent 循环、工具、命令、MCP 编排、会话持久化、配置 |
+| `internal/asr` | 原生语音识别模块：Apple Speech / WinRT 的 Go 契约与平台实现 |
+| `internal/voice` | 语音支撑包：ffmpeg 录音、sherpa-onnx 的下载安装与运行 |
 | `internal/ui/kit` | 字号/圆角 token、主题、毛玻璃、图标与逐帧动效、场景、通用控件 |
 | `internal/ui/chat` | 对话列表、消息气泡、思考折叠、工具卡片 |
-| `internal/ui/composer` | 输入卡、补全、附件、上下文环、弹出菜单、强度滑杆 |
-| `internal/ui/settings` | 两栏设置弹框：外观、工作区、模型、MCP、归档 |
+| `internal/ui/composer` | 输入卡、补全、附件、语音按钮、上下文环、弹出菜单、强度滑杆 |
+| `internal/ui/settings` | 两栏设置弹框：外观、工作区、模型、语音、MCP、归档 |
 | `internal/ui/sidebar` | 左侧导航栏、会话树、项目树、项目页、重命名/删除对话框 |
 | `internal/ui/skills` | 技能页 |
+| `internal/ui/subagent` | 子代理会话页（只读过程，无输入卡） |
 | `internal/ui/explorer` | 右侧文件树：懒加载、实时监听、换根、点文件打开查看、右键文件操作 |
 | `internal/ui/terminal` | 终端面板（底部与右栏共用） |
 | `internal/ui/rail` | 右侧导轨：多标签栏、文件左树右内容、视图选择页 |
 | `internal/ui/root` | 根布局、玻璃洞、拖动带、顶栏、弹层组合与 `Run()` |
 | `internal/chat` | 会话、消息、片段、工具调用、用量模型 |
+| `internal/agents` | 子代理定义发现：内置 explore/general 与项目、用户目录的 `*.md` |
+| `internal/appearance` | 亮暗外观枚举 |
 | `internal/config` | 提供商/MCP/偏好配置的读写 |
 | `internal/store` | SQLite 会话库 |
 | `internal/llm` | 三协议流式、SSE、历史编码、模型列表与测试 |
@@ -64,9 +69,18 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 - 工具调用以可折叠卡片显示在回复里：动词 + 参数摘要 + 状态，展开看完整参数与结果；需要批准时卡片暂停，给出「允许一次 / 总是允许 / 拒绝」。
 - 斜杠命令的本地输出带「命令」小标题，保留在对话里但不进入模型历史。
 - 「编辑」把消息放回输入框；再次发送会替换该条并删除它之后的全部问答（包括已生成的回复），按新内容重新请求。
-- 会话保存在 `~/.jagent/conversations.db`（SQLite，目录 `0700`、文件 `0600`），表为 `conversations`、`messages` 与 `projects`。启动恢复最近一次未归档的会话，`新对话` 开一条新的：当前文件夹是某个项目根目录时归入该项目，否则进侧栏的「对话」列表。消息流式期间每个增量实时落盘，结束时写最终状态。应用退出时仍在流式的回复记为 `stopped`。
+- 会话保存在 `~/.jagent/conversations.db`（SQLite，目录 `0700`、文件 `0600`），表为 `conversations`、`messages` 与 `projects`。启动总是开一条新会话，项目与工作区沿用上次退出时所在的位置（退出时写入 `settings.json`，没有保存位置的老库退回最后一条主会话）；`新对话` 沿用当前工作区：当前文件夹是某个项目根目录时归入该项目，否则进侧栏的「对话」列表。消息流式期间每个增量实时落盘，结束时写最终状态。应用退出时仍在流式的回复记为 `stopped`。
 - 未配置提供商时仍可进入对话，助手位置会显示「没有可用的模型提供商」；存储打不开时对话在内存里继续，页顶显示存储错误。
 - 真实冒烟：`go test -tags live -run TestLiveExchange -v ./internal/app/` 校验流式与落盘；`go test -tags live -run TestLiveToolCall -v ./internal/app/` 让模型真实调用一次 `read_file`，校验工具循环与第二轮请求。两者都读取 `~/.jagent/config.json` 的第一个提供商与模型。终端冒烟：`go test -tags live -run TestTerminalRunsInWorkspace -v ./internal/app/`，需要本机 libghostty-vt。
+
+## 语音
+
+- 输入卡右侧的麦克风按钮：点一下开始、再点一下停止；按住说话时松开即停，短点则锁定为持续录音。
+- 系统引擎：macOS 用 Apple Speech，Windows 用 WinRT，在设备上识别；其他平台没有引擎，按钮显示为不可用。
+- 部分语言只能联网识别。选中这类语言时应用先弹确认框，同意后音频会发送给 Apple；本机支持的语言不上传。
+- 外挂 sherpa-onnx：设置 → 语音切换后需先下载引擎与中文模型，合计约 211MB（macOS arm64），安装后约 392MB，存放在 `~/.jagent/voice`；录音依赖本机安装的 `ffmpeg`。首次下载、重新下载与卸载都会先弹确认框说明体积与来源；下载直连 GitHub Release，也可在 `~/.jagent/settings.json` 的 `voice_mirror` 填镜像前缀中转。
+- 转写文字只插入当前草稿；切会话或新建对话会停止录音并丢弃结果。音频与转写文本不写日志。
+- macOS 的语音识别与麦克风用途说明在 `internal/asr/swift/Info.plist`；录音必须在打包后的 `.app` 里验证，终端直接运行会被系统终止。
 
 ## 智能体
 

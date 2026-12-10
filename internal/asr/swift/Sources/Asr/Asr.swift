@@ -39,25 +39,21 @@ final class AppleRecognizer: Recognizer {
         let id = locale.isEmpty ? Locale.current.identifier : locale
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: id)) else {
             return Status(
-                engine: .engineApple, locale: id, ready: false,
+                engine: .engineApple, locale: id, ready: false, remote: false,
                 message: "系统没有「\(id)」的语音识别，请换一种语言。"
             )
         }
         guard recognizer.isAvailable else {
             return Status(
-                engine: .engineApple, locale: id, ready: false,
+                engine: .engineApple, locale: id, ready: false, remote: false,
                 message: "「\(id)」的语音识别暂时不可用，稍后再试。"
             )
         }
-        if recognizer.supportsOnDeviceRecognition {
-            return Status(
-                engine: .engineApple, locale: id, ready: true,
-                message: "在本机识别，音频不会上传。"
-            )
-        }
+        // 只有能本机识别的语言才免于上传；其余交给调用方在选中时征得同意。
         return Status(
             engine: .engineApple, locale: id, ready: true,
-            message: "这种语言需要联网识别，音频会发给 Apple。"
+            remote: !recognizer.supportsOnDeviceRecognition,
+            message: ""
         )
     }
 

@@ -35,8 +35,9 @@ func DialogFilm(t *ui.Theme) ui.Color {
 }
 
 // FrostDialog 把对话框卡片做成磨砂效果：窗格薄膜加对话框薄膜，让文字在
-// 透过玻璃显示的场景上清晰可读。
+// 透过玻璃显示的场景上清晰可读。投影与弹出层同一档，调用方不必再设。
 func FrostDialog(el ui.Element, t *ui.Theme, blur float32) ui.Element {
+	el = FloatShadow(el, t)
 	return el.Material(FrostMaterial{blur: blur, films: []ui.Color{FrostFilm(t), DialogFilm(t)}}).
 		Border(1, FrostEdge(t))
 }
@@ -51,6 +52,7 @@ type FrostMaterial struct {
 	films []ui.Color
 }
 
+// PaintMaterial 按模糊半径与薄膜顺序绘制磨砂材质。
 func (m FrostMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	glass.Blur{Radius: m.blur}.PaintMaterial(p, box, radii)
 	for _, film := range m.films {
@@ -120,9 +122,10 @@ func Frost(el ui.Element, t *ui.Theme, blur float32, build func()) {
 	el.Children(build)
 }
 
-// FrostPanel 把弹出层面板做成磨砂效果，内容由调用方添加。
+// FrostPanel 把弹出层面板做成磨砂效果，内容由调用方添加。投影在这里设，
+// 因此所有弹出菜单与说明卡共用同一档。
 func FrostPanel(panel ui.Element, t *ui.Theme, blur float32) {
-	FrostSurface(panel, t, blur)
+	FrostSurface(FloatShadow(panel, t), t, blur)
 }
 
 // HoleGlassMaterial 是整窗磨砂玻璃：在窗口的圆角矩形里挖掉各个圆角洞，
@@ -135,6 +138,7 @@ type HoleGlassMaterial struct {
 	Radius float32
 }
 
+// PaintMaterial 绘制带圆角洞的玻璃：整体模糊后在各洞位置挖空。
 func (m HoleGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	path := &ui.Path{}
 	appendRoundRect(path, box, radii)

@@ -67,6 +67,7 @@ type jrpcError struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
+// Error 返回 JSON-RPC 错误对象的说明文字。
 func (e *jrpcError) Error() string {
 	if e == nil {
 		return ""

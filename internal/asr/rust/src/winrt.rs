@@ -55,6 +55,7 @@ impl Recognizer for WinRTRecognizer {
                 engine: Engine::EngineWinRT,
                 locale: tag.clone(),
                 ready: false,
+                remote: false,
                 message: format!(
                     "系统没有「{}」的语音识别。请在 设置 › 时间和语言 › 语音 中安装对应语言包。",
                     tag
@@ -67,8 +68,10 @@ impl Recognizer for WinRTRecognizer {
             engine: Engine::EngineWinRT,
             locale: tag.clone(),
             ready,
+            // WinRT 的离线识别只认已安装的语音包，装了就在本机跑。
+            remote: false,
             message: if ready {
-                "用系统语音包在本机识别。".to_string()
+                String::new()
             } else {
                 format!(
                     "「{}」的语音包不可用，请在 设置 › 时间和语言 › 语音 中安装。",

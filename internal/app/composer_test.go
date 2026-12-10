@@ -48,6 +48,9 @@ func newTester(t *testing.T) (*App, *ui.Tester) {
 	// Predict，避免普通视图测试发起网络请求。
 	a.SuggestNext = false
 	a.HomeDir = t.TempDir()
+	// 直接读 os.UserHomeDir 的包（如语音引擎目录）也隔离到临时 home，避免
+	// 测试读到本机真实安装。
+	t.Setenv("HOME", a.HomeDir)
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot
 	if src := filepath.Join(repoRoot(t), ".agents", "skills"); dirExists(src) {

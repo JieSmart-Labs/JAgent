@@ -1,6 +1,9 @@
 package app
 
 import (
+	"fmt"
+	"path/filepath"
+
 	"jagent/internal/logx"
 
 	"github.com/egoist/mygo/ui"
@@ -60,6 +63,85 @@ func (a *App) LoadProjects() {
 	logx.Infof("project", "loaded conversations=%d projects=%d loose=%d", len(list), len(groups), len(a.ChatConversations))
 }
 
+// ProjectName 返回会话所属项目的显示名；不归属任何项目时返回空串。
+func (a *App) ProjectName() string {
+	if a.Chat == nil || a.Chat.ProjectID == "" {
+		return ""
+	}
+	for _, group := range a.Projects {
+		if group.ID == a.Chat.ProjectID {
+			return group.Name
+		}
+	}
+	return ""
+}
+
+// ProjectRoot 返回会话所属项目的根目录；不归属任何项目时返回空串。
+func (a *App) ProjectRoot() string {
+	if a.Chat == nil || a.Chat.ProjectID == "" {
+		return ""
+	}
+	for _, group := range a.Projects {
+		if group.ID == a.Chat.ProjectID {
+			return group.Root
+		}
+	}
+	return ""
+}
+
+// LandingProjectName 是落地页胶囊上的名字：会话所属项目名；不归属项目时用
+// 工作区文件夹名。工作区是根目录或家目录时退回「聊天」，那两个位置当作没有
+// 项目可言。
+func (a *App) LandingProjectName() string {
+	if name := a.ProjectName(); name != "" {
+		return name
+	}
+	root := filepath.Clean(a.WorkspaceRoot)
+	if root == "." || root == string(filepath.Separator) || (a.HomeDir != "" && root == filepath.Clean(a.HomeDir)) {
+		return "聊天"
+	}
+	return filepath.Base(root)
+}
+
+// LandingProjectRoot 是胶囊的提示文字：项目根目录，或当前工作区。
+func (a *App) LandingProjectRoot() string {
+	if root := a.ProjectRoot(); root != "" {
+		return root
+	}
+	return a.WorkspaceRoot
+}
+
+// MoveIntoProject 给当前会话指定一个已有项目：会话归属与工作区一起换到这个
+// 项目的根目录，效果等同于在侧栏项目页里新建会话。已经发过消息的会话也允许
+// 换项目——胶囊在任何会话里都在，用户改主意时不该被拒绝。项目胶囊只负责
+// 选项目，不改变侧栏项目树的折叠状态：切换前把旧、新项目当前的展开状态
+// 记下来，切完工作区后侧栏仍按原样显示。
+func (a *App) MoveIntoProject(group ProjectGroup) {
+	if a.Chat == nil || a.ChatStore == nil {
+		return
+	}
+	if a.ProjectsOpen == nil {
+		a.ProjectsOpen = map[string]bool{}
+	}
+	a.ProjectsOpen[a.WorkspaceRoot] = a.ProjectOpen(a.WorkspaceRoot)
+	a.ProjectsOpen[group.Root] = a.ProjectOpen(group.Root)
+	if !a.SetWorkspace(group.Root, true) {
+		a.setChatError(fmt.Errorf("项目文件夹不可用：%s", group.Root))
+		return
+	}
+	previous := a.Chat.ProjectID
+	a.Chat.ProjectID = group.ID
+	a.Chat.Workspace = group.Root
+	if err := a.ChatStore.UpdateProject(a.Chat.ID, group.ID); err != nil {
+		// 写库失败时回滚内存里的归属，免得界面显示的状态和库里对不上。
+		a.Chat.ProjectID = previous
+		a.setChatError(err)
+		return
+	}
+	a.ProjectsDirty = true
+	logx.Noticef("project", "moved Conversation=%s project=%s from=%s", a.Chat.ID, group.ID, previous)
+}
+
 // projectOpen 报告一个分组是否展开其会话；当前项目默认展开。
 func (a *App) ProjectOpen(root string) bool {
 	if open, ok := a.ProjectsOpen[root]; ok {
@@ -91,6 +173,8 @@ func (a *App) OpenConversation(id string) {
 
 	a.settleStreamForReset()
 	a.clearSuggestion()
+	// 录音属于打开前的草稿：切会话时停止并丢弃，不插进目标会话。
+	a.discardVoice()
 	a.ChatEpoch++
 	a.Busy, a.Stopping = false, false
 	a.StreamMsg = nil

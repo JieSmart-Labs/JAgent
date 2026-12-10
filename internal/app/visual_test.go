@@ -3,6 +3,7 @@
 package app_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,14 +11,29 @@ import (
 	"time"
 
 	"jagent/internal/app"
+	"jagent/internal/asr"
 	"jagent/internal/ui/kit"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
+// visualVoice 是截图用的占位识别引擎：测试环境没有真实引擎时，语音按钮
+// 会落到「平台不支持」的灰色禁用样式，看不到极光外观。
+type visualVoice struct{}
+
+func (visualVoice) Devices() ([]asr.Device, error) { return nil, nil }
+func (visualVoice) Status(context.Context, string) (asr.Status, error) {
+	return asr.Status{Engine: asr.EngineApple, Ready: true}, nil
+}
+func (visualVoice) Transcribe(context.Context, asr.Options) (asr.Result, error) {
+	return asr.Result{}, nil
+}
+func (visualVoice) Stop() error { return nil }
+
 func TestVisualStates(t *testing.T) {
 	a, tt := newTester(t)
+	a.Voice = visualVoice{}
 	tt.SetDark(true)
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-empty.png")
@@ -80,6 +96,7 @@ func TestVisualStates(t *testing.T) {
 // the collapsed work container, and the model's reply as Markdown.
 func TestVisualChat(t *testing.T) {
 	a := NewApp()
+	a.Voice = visualVoice{}
 	a.Chat.Add(chatUser, "帮我用 Go 写一个带毛玻璃的侧栏，可以收起。", chatDone)
 	older := a.Chat.Add(chatAssistant, "先检查窗口的最小宽度，再按断点设计侧栏。", chatDone)
 	older.Thinking = "先确认窗口尺寸和侧栏收起后的布局，再决定断点。"

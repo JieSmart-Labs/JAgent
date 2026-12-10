@@ -22,6 +22,8 @@ func (a *App) NewChat() {
 	}
 	a.settleStreamForReset()
 	a.clearSuggestion()
+	// 识别结果属于发起它的草稿：新会话不接收上一段录音的文字。
+	a.discardVoice()
 	a.ChatEpoch++
 	a.Busy, a.Stopping = false, false
 	a.Doc.SetText(richtext.NewText(""))
@@ -40,5 +42,6 @@ func (a *App) NewChat() {
 	a.EditingKey = 0
 	a.CopiedKey = 0
 	a.ActivityOpen = false
+	a.ProjectMenuOpen = false
 	logx.Noticef("chat", "new Conversation=%s previous=%s messages=%d project=%s", a.Chat.ID, previous, previousCount, a.Chat.ProjectID)
 }

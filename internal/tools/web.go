@@ -30,6 +30,7 @@ var HTTPClient = &http.Client{
 	Timeout:   20 * time.Second,
 }
 
+// Fetch 用默认 HTTP 客户端抓取网页并转成可读文本。
 func Fetch(ctx context.Context, call *chat.ToolCall) tool.Result {
 	return FetchWithClient(ctx, call, HTTPClient)
 }

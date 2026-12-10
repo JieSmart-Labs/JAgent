@@ -145,12 +145,14 @@ type App struct {
 
 	// 工具运行所在的工作区，以及提示词从中读取的内容：发现的技能与
 	// AGENTS.md。launchRoot 是应用的启动目录，也是未选择工作区时的
-	// 默认值。
-	WorkspaceRoot string
-	LaunchRoot    string
-	HomeDir       string
-	Skills        []Skill
-	Instructions  []InstructionFile
+	// 默认值。SavedWorkspace 是偏好文件里保存过的工作区原文：空表示没
+	// 保存过位置，启动时改用最后一条会话所在的项目。
+	WorkspaceRoot  string
+	LaunchRoot     string
+	SavedWorkspace string
+	HomeDir        string
+	Skills         []Skill
+	Instructions   []InstructionFile
 	// Agents 是发现的子代理定义：内置的 explore 与 general，加上项目与
 	// 用户目录里的自定义定义。
 	Agents []Agent
@@ -253,6 +255,9 @@ type App struct {
 	voiceStartedAt  time.Time
 	voiceNote       string
 	voiceCancel     context.CancelFunc
+	// voiceSeq 在丢弃录音时自增：识别结果带着发起时的序号回来，序号对不上
+	// 就不插入，这样切会话或新建对话后旧结果不会写进新草稿。
+	voiceSeq uint64
 	// VoiceEngine 是选中的引擎（系统内置或外挂的 sherpa-onnx）；外挂引擎的
 	// 安装状态、下载进度与提示都在下面的字段里。
 	VoiceEngine      EngineKind
@@ -368,6 +373,12 @@ type App struct {
 	ProjectsOpen  map[string]bool
 	ProjectsDirty bool
 
+	// gitBranchCache 按工作区路径缓存 git 目录与当前分支；落地页项目胶囊
+	// 后面的分支名每帧都要问，不能每次都沿路径逐级 stat。
+	gitBranchCache map[string]gitBranchEntry
+	// ProjectMenuOpen 是落地页项目胶囊的下拉开关。
+	ProjectMenuOpen bool
+
 	// 侧栏分组的展开状态，以及不归属项目的会话列表；项目会话在
 	// a.Projects 里按项目分组。
 	ChatsExpanded     bool
@@ -421,6 +432,7 @@ type App struct {
 	LastRequestInput int
 }
 
+// NewApp 构造应用状态：装载设置、配置、会话与界面缓存。
 func NewApp() *App {
 	a := &App{
 		Doc:              richtext.NewDocument(richtext.NewText("")),
@@ -450,6 +462,7 @@ func NewApp() *App {
 		ExplorerExpanded: map[string]bool{},
 		ExplorerDirs:     map[string]ExplorerListing{},
 		ProjectsOpen:     map[string]bool{},
+		gitBranchCache:   map[string]gitBranchEntry{},
 		ChatsExpanded:    true,
 		ProjectsExpanded: true,
 		ArchivedDirty:    true,

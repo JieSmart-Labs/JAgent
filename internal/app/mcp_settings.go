@@ -56,6 +56,7 @@ func (a *App) McpStatusFor(i int) McpServerStatus {
 	return status
 }
 
+// AddMCPArg 在服务器编辑草稿末尾追加一个空参数行。
 func (a *App) AddMCPArg(srv *McpServerConfig) {
 	value := strings.TrimSpace(a.McpArgInput)
 	if value == "" {
@@ -96,6 +97,7 @@ func (a *App) FillMCPDrafts(srv McpServerConfig, withJSON bool) {
 	}
 }
 
+// CloseMCPServer 关闭服务器编辑草稿。
 func (a *App) CloseMCPServer() {
 	a.McpEditor = -1
 	a.McpView = 0
@@ -197,6 +199,7 @@ func (a *App) McpPairRows(values map[string]string) []McpPairRow {
 	return rows
 }
 
+// NewMCPPairID 返回一个未被占用的参数行配对 ID。
 func (a *App) NewMCPPairID() int {
 	a.McpNextPairID++
 	return a.McpNextPairID

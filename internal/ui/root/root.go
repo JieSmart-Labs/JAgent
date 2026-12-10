@@ -68,6 +68,8 @@ func startThemeFade(a *app.App, c *ui.Context) {
 	}
 	a.ThemeFadeAt = a.Now
 }
+
+// View 是根视图：每帧重建整窗布局、玻璃洞与全部弹层。
 func View(a *app.App, c *ui.Context) {
 	a.Now = c.Now()
 	kit.MotionEnabled = a.Win != nil && !c.Preferences().ReduceMotion
@@ -157,13 +159,8 @@ func View(a *app.App, c *ui.Context) {
 				Radius(r).Border(1, kit.FrostEdge(c.Theme())).PassThrough()
 		}
 
-		// 字标是空对话的占位；有会话、项目页或技能页时由它们取代。
-		showWordmark := a.Section == 0 && len(a.Chat.Messages) == 0
-		if showWordmark {
-			ui.Box(c).Absolute().Left(sideW).Top(0).Right(rightW).Bottom(0).Center().Children(func() {
-				ui.Text(c, "JAgent").FontSize(kit.TextDisplay).Bold().TextColor(pal.Wordmark())
-			})
-		}
+		// 空会话的落地页（问候大标题、项目胶囊、居中的输入卡）由
+		// composer.Landing 画在内容列里，这里不再单独画字标。
 
 		// 侧栏一直延伸到窗口顶部、窗口控件之下。收起时它裁剪并淡出，
 		// 让各行保持宽度，而不是在动画过程中重新换行。
@@ -193,9 +190,11 @@ func View(a *app.App, c *ui.Context) {
 
 		// 会话与输入卡共用一列：列表在卡片上方增长，卡片仍在列表之后
 		// 构建，好让它的玻璃采样后面的内容。终端打开时是输入卡下方的
-		// 底部面板。
-		var card, plus, permission, model, context, activityPill ui.Element
+		// 底部面板。空会话没有列表，改画落地页：问候大标题、项目胶囊与
+		// 竖直居中的输入卡。
+		var card, plus, permission, model, context, activityPill, projectChip ui.Element
 		ui.Box(c).Absolute().Left(sideW + 24).Right(24 + rightW).Top(kit.TitleBand(bar)).Bottom(app.ContentBottomInset).Children(func() {
+			landing := a.Section == 0 && a.SubagentView == "" && len(a.Chat.Messages) == 0
 			content := func() {
 				ui.Column(c).FillWidth().FillHeight().Children(func() {
 					if a.SubagentView != "" {
@@ -207,7 +206,9 @@ func View(a *app.App, c *ui.Context) {
 						if a.Fault != "" {
 							uichat.FaultBanner(a, c)
 						}
-						uichat.View(a, c)
+						if !landing {
+							uichat.View(a, c)
+						}
 					} else if a.Section == 1 {
 						uisidebar.ProjectsView(a, c)
 					} else if a.Section == 2 {
@@ -217,23 +218,28 @@ func View(a *app.App, c *ui.Context) {
 					}
 					// 子代理页是只读的，没有输入卡：用户不能直接给子代理发消息，
 					// 干预由主模型通过 agent 工具转达。
-					if a.SubagentView == "" {
-						ui.Column(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
-							// 状态胶囊贴着输入卡上方居中；没有活跃内容时整条不占位。
-							// 胶囊必须在居中行的 Children 里创建：外层列会把直接子
-							// 元素拉满宽度，先建胶囊再塞进行里会让它铺满整列。
-							if !a.CurrentActivity().Empty() {
-								ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(6).Children(func() {
-									if pill, ok := uicomposer.ActivityPill(a, c); ok {
-										activityPill = pill
-									}
-								})
-							}
-							ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-								card, plus, permission, model, context = uicomposer.View(a, c)
-							})
-						})
+					if landing {
+						card, plus, permission, model, context, projectChip = uicomposer.Landing(a, c)
+						return
 					}
+					if a.SubagentView != "" {
+						return
+					}
+					ui.Column(c).FillWidth().Justify(ui.Center).MarginTop(14).Children(func() {
+						// 状态胶囊贴着输入卡上方居中；没有活跃内容时整条不占位。
+						// 胶囊必须在居中行的 Children 里创建：外层列会把直接子
+						// 元素拉满宽度，先建胶囊再塞进行里会让它铺满整列。
+						if !a.CurrentActivity().Empty() {
+							ui.Row(c).FillWidth().Justify(ui.Center).MarginBottom(6).Children(func() {
+								if pill, ok := uicomposer.ActivityPill(a, c); ok {
+									activityPill = pill
+								}
+							})
+						}
+						ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+							card, plus, permission, model, context = uicomposer.View(a, c)
+						})
+					})
 				})
 			}
 			if a.TermOpen {
@@ -254,7 +260,7 @@ func View(a *app.App, c *ui.Context) {
 		resizeBands(a, c, w, h, bar, sideW, rightW, termH, shown, rightShown,
 			dialogHole, termHole, filesHole, termHoleOpen, filesHoleOpen)
 		topRightIcons(a, c, dialogHole, filesHole, filesHoleOpen)
-		overlays(a, c, card, plus, permission, model, context, activityPill)
+		overlays(a, c, card, plus, permission, model, context, activityPill, projectChip)
 	})
 }
 
@@ -376,6 +382,8 @@ func dragBand(c *ui.Context, r, span ui.Rect, cursor ui.Cursor) (dx, dy float32,
 	}
 	return
 }
+
+// Run 启动应用：初始化日志、装载状态并打开窗口。
 func Run() {
 	logx.Setup()
 	// 启动期（加载配置、建窗）的 panic 一定留痕再退出：这是最后一次能记录
@@ -425,7 +433,8 @@ func Run() {
 }
 
 // overlays 在输入框之后构建弹出层，使它们绘制在其上方。
-func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context, activityPill ui.Element) {
+func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context, activityPill, projectChip ui.Element) {
+	uicomposer.ProjectMenu(a, c, projectChip)
 	uicomposer.PermissionMenu(a, c, permission)
 	uicomposer.ModelMenu(a, c, model)
 	uicomposer.PlusMenu(a, c, plus)

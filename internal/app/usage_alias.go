@@ -13,6 +13,7 @@ func usageFromAnthropic(inputTokens, cacheReadTokens, cacheWriteTokens, outputTo
 	return chat.UsageFromAnthropic(inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens)
 }
 
+// ConversationUsage 汇总一条会话的 token 用量。
 func ConversationUsage(conv *Conversation) UsageInfo {
 	return chat.TotalUsage(conv)
 }

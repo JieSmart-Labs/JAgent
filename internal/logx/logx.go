@@ -104,13 +104,28 @@ func Logf(level slog.Level, domain, format string, args ...any) {
 	l.Log(context.Background(), level, msg)
 }
 
-func Debugf(domain, format string, args ...any)    { Logf(LevelDebug, domain, format, args...) }
-func Verbosef(domain, format string, args ...any)  { Logf(LevelVerbose, domain, format, args...) }
-func Infof(domain, format string, args ...any)     { Logf(LevelInfo, domain, format, args...) }
-func Noticef(domain, format string, args ...any)   { Logf(LevelNotice, domain, format, args...) }
-func Eventf(domain, format string, args ...any)    { Logf(LevelEvent, domain, format, args...) }
-func Warnf(domain, format string, args ...any)     { Logf(LevelWarn, domain, format, args...) }
-func Errorf(domain, format string, args ...any)    { Logf(LevelError, domain, format, args...) }
+// Debugf 写一条 2 级日志，用于流程细节。
+func Debugf(domain, format string, args ...any) { Logf(LevelDebug, domain, format, args...) }
+
+// Verbosef 写一条 3 级日志，用于更细的流程跟踪。
+func Verbosef(domain, format string, args ...any) { Logf(LevelVerbose, domain, format, args...) }
+
+// Infof 写一条 4 级日志。
+func Infof(domain, format string, args ...any) { Logf(LevelInfo, domain, format, args...) }
+
+// Noticef 写一条 5 级日志，用于关键业务动作。
+func Noticef(domain, format string, args ...any) { Logf(LevelNotice, domain, format, args...) }
+
+// Eventf 写一条 6 级日志。
+func Eventf(domain, format string, args ...any) { Logf(LevelEvent, domain, format, args...) }
+
+// Warnf 写一条 7 级日志，用于可恢复异常。
+func Warnf(domain, format string, args ...any) { Logf(LevelWarn, domain, format, args...) }
+
+// Errorf 写一条 8 级日志，用于失败但可继续的错误。
+func Errorf(domain, format string, args ...any) { Logf(LevelError, domain, format, args...) }
+
+// Criticalf 写一条 9 级日志，用于严重错误。
 func Criticalf(domain, format string, args ...any) { Logf(LevelCritical, domain, format, args...) }
 
 // Fatalf 写一条 10 级日志并退出进程，用于无法继续启动的错误。

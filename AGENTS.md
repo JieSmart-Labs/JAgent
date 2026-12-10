@@ -6,6 +6,8 @@
 - 毛玻璃：`github.com/egoist/mygo/plugins/glass`
 - 图标：Kubai Icons 的 line 模式（1.2 描边）；`internal/ui/kit/icons_motion.go` 按上游 `fx` 逐帧播放悬停动效，数据在 `icons_motion_gen.go`
 - SQLite：MyGo 自带 `plugins/sqlite`（无 cgo）
+- 原生模块：`internal/asr` 是 MyGo native module，平台实现、生成文件与检查命令见 `internal/asr/AGENTS.md`
+- 外挂语音引擎：`internal/voice` 管录音与外挂引擎的下载运行，细则见 `internal/voice/AGENTS.md`
 - 无 Web 前端：不引入 HTML/JS/Vite/Bun，窗口内容用 `ui.View`
 
 ## 目录结构
@@ -16,6 +18,8 @@
 main.go                     启动入口
 internal/
   app/      App 状态、agent 循环、工具、命令、MCP 编排、持久化、配置
+  asr/      原生语音识别模块（MyGo native；细则见 asr/AGENTS.md）
+  voice/    语音支撑包：recorder 用 ffmpeg 录音，sherpa 管外挂引擎的下载与运行（细则见 voice/AGENTS.md）
   ui/
     kit/        字号/圆角 token、主题、毛玻璃、图标与动效、场景、通用控件
     chat/       对话列表、消息渲染、工具卡
@@ -28,12 +32,13 @@ internal/
     terminal/   终端面板（底部与右栏共用）
     rail/       右侧导轨与视图选择
     root/       根布局、玻璃洞、拖动带、顶栏、弹层组合、Run()
-  agents/     子代理定义发现（内置 explore/general + 项目与用户目录）
-  chat/ config/ store/ llm/ mcp/ skills/ tools/ tool/ prompt/ logx/
+  agents/ appearance/ chat/ config/ store/ llm/ mcp/ skills/ tools/ tool/ prompt/ logx/
   sse/ textutil/ execenv/ version/
 ```
 
 依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`rail` 可单向 import `explorer`/`terminal`，`subagent` 可 import `chat`；`app → 逻辑包`，`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
+
+`asr`、`voice` 是 app 调用的适配层：只允许 `internal/app`（以及 `internal/asr/cmd/asrsmoke`）引用，UI 不得直接 import。各自的平台差异、生成文件与命令细则见包级 `AGENTS.md`。
 
 **视图签名**：视图是普通函数 `func View(a *app.App, c *ui.Context)`（Go 无法跨包定义方法）。跨域动作走 `app.App` 的导出方法，通用控件放 `kit`，`root` 是唯一组合全部功能包的地方。
 
@@ -44,6 +49,7 @@ internal/
 - `go tool mygo vet .` 内部执行 `go vet ./...` 并对所有包做原生 UI 生命周期检查；不要传 `./...` 作为参数（CLI 只接受一个目录）。
 - 打包：`go tool mygo build`
 - 视觉截图：`CGO_ENABLED=0 go test -tags visual -run TestVisual ./internal/app/`（默认 `go test ./...` 不跑截图）
+- 涉及原生模块或语音的改动，先按对应包级 `AGENTS.md` 跑完专项检查，再跑上面的完整检查
 - 真实冒烟（消耗额度）：`go test -tags live -run TestLiveExchange -v ./internal/app/`、`TestLiveToolCall`、`TestTerminalRunsInWorkspace`。
 
 ## 代码约定
@@ -53,6 +59,9 @@ internal/
 - 慢任务离开 UI 线程，结果经 `Window.Update` 回主线程；跨线程读状态用 `RunOnMain` 做屏障。
 - 玻璃读取同窗口内先绘制的内容；绝对定位元素绘制在普通流内容之上，覆盖层（玻璃卡片）必须同样定位，并最后创建。
 - `RadialGradient` 光斑设 `Radius = 边长/2`，否则方块边界出现接缝。
+- 带 `Code generated ... DO NOT EDIT` 的文件不手改，按来源工具重新生成。
+- 后台任务：会话/回合级的请求必须绑定 `ChatEpoch` 或会话 ID，在切会话、新回合与退出时取消；外部下载与子进程必须可取消并在 `Shutdown` 收尾；一次性查询可不绑会话，但退出时不得阻塞。结果一律经 `onMain` 回主线程。任务清单见 `internal/app/AGENTS.md`。
+- 配置是持久化契约：`config.Preferences` 里需要区分“未设置”的字段用指针；新增字段必须同时改 `ReadSettings` 默认值、`LoadSettings` 归一化与 `savePreferences` 写出三处；`app` 侧字段用值类型。偏好读写只经 `internal/app/settings.go`。
 - 视图测试用 `ui.NewTester`，不启动窗口。
 - 不自动 commit / push。
 
@@ -61,7 +70,8 @@ internal/
 - 使用 `internal/logx`，等级 1-10：1-2 逐帧/逐 token，3-4 流程细节，5-6 关键业务动作，7-8 降级/可恢复异常，9-10 致命。
 - 等级 ≥5 的关键路径必须有日志：对话发送/结束/停止、工具审批与执行、MCP 连接/重连/调用、命令分发、工作区切换、SQLite 打开/恢复/失败、panic。
 - 默认阈值 5；`JAGENT_LOG_LEVEL=1..10` 调整。MCP stderr 默认不记录，`JAGENT_LOG_MCP_STDERR=1` 打开。
-- 红线：不记录 API Key、Authorization、消息正文、思考正文、文件内容、命令输出、剪贴板。URL 用 `logx.SafeURL`，错误用 `logx.SafeError`，路径用 `logx.SafePath`。
+- 红线：不记录 API Key、Authorization、消息正文、思考正文、文件内容、命令输出、剪贴板、音频与转写文本。URL 用 `logx.SafeURL`，错误用 `logx.SafeError`，路径用 `logx.SafePath`。
+- 设备标识（如 `device=%q`）允许记录：它用于定位输入设备，不指认用户身份；偏好里保存设备 ID 属于功能状态，不受红线限制。
 - 文件 `PathLogs/jagent.log`，0600，20MB × 3 轮转；标准库 `log` 桥接为 4 级 / mygo。
 
 ## 注释
@@ -77,10 +87,15 @@ internal/
 - MCP 协议测试在 `internal/mcp`：stdio 用测试二进制自执行（`TestMCPHelperProcess`），HTTP 用 `httptest`。
 - 平台相关测试加 `runtime.GOOS` 跳过（文件权限、`pwd`、`/tmp`）。
 - 视觉测试用 `//go:build visual` 隔离；它们只生成截图，不做像素断言。
+- 覆盖率门槛：`internal/app` 行覆盖率 85%；`internal/asr` 的 Swift/Rust 原生实现不计入 Go 覆盖率，但 Go 契约层（引擎选择、错误映射、平台降级）必须有测试。visual 与 live 测试不计入门槛。
+- 直接读 `os.UserHomeDir` 的包，测试必须 `t.Setenv("HOME", t.TempDir())`，不能只靠 `App.HomeDir` 隔离。
 - 新增功能时：状态与逻辑放 `internal/app`，视图放 `internal/ui/<域>`，通用件放 `kit`；不要新建根目录 Go 文件。
 
 ## 参考
 
+- 原生模块细则：`internal/asr/AGENTS.md`
+- 语音支撑包细则：`internal/voice/AGENTS.md`
+- 后台任务登记表：`internal/app/AGENTS.md`
 - MyGo 文档快照：`.agents/skills/mygo/references/`
 - 生命周期与维护规则：`.agents/skills/mygo-maintenance/SKILL.md`
 - Go 模块布局：https://go.dev/doc/modules/layout

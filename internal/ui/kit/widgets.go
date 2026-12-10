@@ -134,20 +134,18 @@ func Callout(c *ui.Context, tone Tone, icon *ui.SVG, text string) ui.Element {
 	return box
 }
 
-// PopoverStyle 是弹出层外壳共用的外观：投影、磨砂半径与离窗口边缘的间距。
-// 面板的宽度、内边距、圆角与锚定位置随内容不同，仍由调用方自己设置。
+// PopoverStyle 是弹出层外壳共用的外观：磨砂半径与离窗口边缘的间距。投影
+// 取全局预设（见 FloatShadow），面板的宽度、内边距、圆角与锚定位置随内容
+// 不同，仍由调用方自己设置。
 type PopoverStyle struct {
 	Blur       float32 // 磨砂半径
-	ShadowY    float32 // 投影的纵向偏移
-	ShadowBlur float32 // 投影的模糊半径
 	EdgeMargin float32 // 与窗口边缘保持的距离
 }
 
 // PopoverPanel 给弹出层面板套上投影、磨砂与贴边边距，并在下方留出与锚点
 // 的间隙。它只负责外壳，位置与尺寸由调用方在这一步之前设好。
 func PopoverPanel(p ui.Element, t *ui.Theme, s PopoverStyle) ui.Element {
-	p.Shadow(0, s.ShadowY, s.ShadowBlur, 0, ui.RGBA(0, 0, 0, 0.4)).
-		AttachEdgeMargin(s.EdgeMargin).MarginBottom(8)
+	p.AttachEdgeMargin(s.EdgeMargin).MarginBottom(8)
 	FrostPanel(p, t, s.Blur)
 	return p
 }

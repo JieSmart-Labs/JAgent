@@ -47,9 +47,11 @@ func (a *App) warmRailOpener(ext string) {
 	a.fillRailOpenerIcons(ext, items)
 }
 
-// Shutdown 停止文件监听，取消在跑的子代理，关闭会话、全部终端与 MCP
-// 连接；窗口层在退出时调用。重复调用是安全的。
+// Shutdown 停止文件监听，取消在跑的子代理与后台请求，关闭会话、全部终端
+// 与 MCP 连接；窗口层在退出时调用。重复调用是安全的。退出前把当前工作区
+// 写进偏好，下次启动的新会话沿用它所在的项目。
 func (a *App) Shutdown() {
+	a.savePreferences()
 	a.stopExplorerWatch()
 	a.stopAllSubagents()
 	a.closeChat()
@@ -59,6 +61,10 @@ func (a *App) Shutdown() {
 		a.voiceCancel()
 		a.voiceCancel = nil
 	}
+	// 预测与引擎下载不跟随会话关闭：不取消的话，关窗后请求还会继续跑，
+	// 下载还会往 ~/.jagent/voice 写半成品。
+	a.clearSuggestion()
+	a.CancelSherpaInstall()
 	if a.Mcp != nil {
 		a.Mcp.Close()
 	}

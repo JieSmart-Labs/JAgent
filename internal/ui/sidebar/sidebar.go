@@ -323,8 +323,7 @@ func RenameDialog(a *app.App, c *ui.Context) {
 	}
 	t := c.Theme()
 	ui.DialogBase(c, &a.RenameOpen, func(_, panel ui.Element) {
-		kit.FrostDialog(panel, t, 30).Width(380).Padding(20).Gap(12).Radius(18).
-			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.4))
+		kit.FrostDialog(panel, t, 30).Width(380).Padding(20).Gap(12).Radius(18)
 		panel.Children(func() {
 			ui.Text(c, "重命名会话").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
 			in := kit.ConfigInput(c, "rename-Conversation", "会话标题", "输入新的会话标题", &a.RenameText)

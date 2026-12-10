@@ -20,6 +20,7 @@ const (
 	SendStopping
 )
 
+// Phase 返回当前发送阶段。
 func (a *App) Phase() SendPhase {
 	switch {
 	case a.Busy && a.Stopping:

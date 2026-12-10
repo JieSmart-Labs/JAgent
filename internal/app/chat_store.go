@@ -8,5 +8,8 @@ type (
 	ConversationSummary = store.Summary
 )
 
+// OpenChatStore 打开 path 处的会话数据库。
 func OpenChatStore(path string) (*ChatStore, error) { return store.Open(path) }
-func ChatDatabaseFile() string                      { return store.DatabaseFile() }
+
+// ChatDatabaseFile 返回会话数据库的默认路径。
+func ChatDatabaseFile() string { return store.DatabaseFile() }

@@ -92,14 +92,17 @@ func ObjectSchema(props map[string]any, required ...string) map[string]any {
 	return schema
 }
 
+// StringProperty 构造一个字符串类型的 JSON Schema 属性。
 func StringProperty(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
+// IntegerProperty 构造一个整数类型的 JSON Schema 属性。
 func IntegerProperty(description string) map[string]any {
 	return map[string]any{"type": "integer", "description": description}
 }
 
+// BooleanProperty 构造一个布尔类型的 JSON Schema 属性。
 func BooleanProperty(description string) map[string]any {
 	return map[string]any{"type": "boolean", "description": description}
 }

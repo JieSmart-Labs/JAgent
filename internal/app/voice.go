@@ -293,14 +293,44 @@ func (a *App) RefreshVoiceStatus() {
 }
 
 // SetVoiceLocale 切换识别语言并存进偏好；空值表示跟随系统。
+//
+// 系统引擎对部分语言只能联网识别，这时先弹出确认框问一次，避免在用户不知情
+// 时把音频发给 Apple；确认后才写入。sherpa 是离线引擎，直接生效。
 func (a *App) SetVoiceLocale(locale string) {
 	if a.VoiceLocale == locale {
 		return
 	}
+	if a.VoiceEngine != EngineSherpa && a.voiceLocaleNeedsRemote(locale) {
+		a.ConfirmKind = ConfirmRemoteLocale
+		a.ConfirmID = locale
+		a.ConfirmName = VoiceLocaleLabel(locale)
+		a.ConfirmIndex = -1
+		a.ConfirmOpen = true
+		return
+	}
+	a.applyVoiceLocale(locale)
+}
+
+// applyVoiceLocale 直接把语言写进偏好并刷新状态，不再问一次。
+func (a *App) applyVoiceLocale(locale string) {
 	a.VoiceLocale = locale
 	logx.Noticef("voice", "locale=%q", locale)
 	a.SaveSettings()
 	a.RefreshVoiceStatus()
+}
+
+// voiceLocaleNeedsRemote 同步问一次引擎：这个语言是否只能联网识别。查询失败
+// 时按需要联网处理，宁可多问一次，也不静默上传。
+func (a *App) voiceLocaleNeedsRemote(locale string) bool {
+	if a.Voice == nil {
+		return false
+	}
+	st, err := a.Voice.Status(context.Background(), locale)
+	if err != nil {
+		logx.Warnf("voice", "status for locale: %v", logx.SafeError(err))
+		return true
+	}
+	return st.Remote
 }
 
 // SetVoiceDevice 切换输入设备并存进偏好；空值表示系统默认。
@@ -381,6 +411,8 @@ func (a *App) startVoice() {
 	a.voicePhase = VoiceStarting
 	a.voiceNote = ""
 	a.voiceStartedAt = a.Now
+	// 序号在发起时取：切会话或新建对话会自增它，让这次的结果作废。
+	seq := a.voiceSeq
 	locale, device := a.VoiceLocale, a.VoiceDevice
 	logx.Noticef("voice", "start engine=apple locale=%q device=%q", locale, logx.SafeText(device, 60))
 	go func() {
@@ -398,7 +430,7 @@ func (a *App) startVoice() {
 		a.onMain(func() { a.voiceCancel = cancel })
 		res, err := a.Voice.Transcribe(ctx, asr.Options{DeviceID: device, Locale: locale})
 		cancel()
-		a.onMain(func() { a.finishVoice(res, err) })
+		a.onMain(func() { a.finishVoice(seq, res, err) })
 	}()
 }
 
@@ -412,6 +444,7 @@ func (a *App) startSherpaVoice() {
 	device := a.sherpaDevice()
 	stop := make(chan struct{})
 	a.voiceStop = stop
+	seq := a.voiceSeq
 	logx.Noticef("voice", "start engine=sherpa device=%q", logx.SafeText(device, 60))
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -423,7 +456,7 @@ func (a *App) startSherpaVoice() {
 		if err != nil {
 			a.onMain(func() {
 				cancel()
-				a.finishSherpa("", 0, err)
+				a.finishSherpa(seq, "", 0, err)
 			})
 			return
 		}
@@ -447,7 +480,7 @@ func (a *App) startSherpaVoice() {
 		if err != nil {
 			a.onMain(func() {
 				cancel()
-				a.finishSherpa("", time.Since(started), err)
+				a.finishSherpa(seq, "", time.Since(started), err)
 			})
 			return
 		}
@@ -455,7 +488,7 @@ func (a *App) startSherpaVoice() {
 		res, err := sherpa.Transcribe(ctx, path, sherpa.Options{Language: a.sherpaLanguage()})
 		_ = os.Remove(path)
 		cancel()
-		a.onMain(func() { a.finishSherpa(res.Text, time.Since(started), err) })
+		a.onMain(func() { a.finishSherpa(seq, res.Text, time.Since(started), err) })
 	}()
 }
 
@@ -509,7 +542,11 @@ func (a *App) sherpaLanguage() string {
 }
 
 // finishSherpa 收尾一次外挂引擎识别。
-func (a *App) finishSherpa(text string, elapsed time.Duration, err error) {
+func (a *App) finishSherpa(seq uint64, text string, elapsed time.Duration, err error) {
+	if seq != a.voiceSeq {
+		// 这次录音已经被丢弃（切会话、新建对话或退出），结果不再插入。
+		return
+	}
 	a.voicePhase = VoiceIdle
 	a.voiceLocked = false
 	a.voiceDown = false
@@ -558,6 +595,27 @@ func (a *App) requestVoicePermission() {
 	}
 }
 
+// discardVoice 放弃这次录音：取消在途识别、丢弃已识别的内容，并清掉相位与
+// 提示。切换会话或新建对话时调用——识别结果属于发起它的那个草稿，不能插进
+// 另一条会话。没有录音在进行时是空操作。
+func (a *App) discardVoice() {
+	a.voiceSeq++
+	a.voicePhase = VoiceIdle
+	a.voiceLocked = false
+	a.voiceDown = false
+	a.voiceStartedAt = time.Time{}
+	a.voiceNote = ""
+	if a.voiceStop != nil {
+		// 录制协程看到 ctx 取消会 Discard，不会再写回结果。
+		close(a.voiceStop)
+		a.voiceStop = nil
+	}
+	if a.voiceCancel != nil {
+		a.voiceCancel()
+		a.voiceCancel = nil
+	}
+}
+
 // stopVoice 结束当前录音。引擎交回文本后由 finishVoice 收尾。
 func (a *App) stopVoice() {
 	switch a.voicePhase {
@@ -589,7 +647,11 @@ func (a *App) stopVoice() {
 }
 
 // finishVoice 处理一次识别的结果：把文本插入输入框，或把原因写进提示。
-func (a *App) finishVoice(res asr.Result, err error) {
+func (a *App) finishVoice(seq uint64, res asr.Result, err error) {
+	if seq != a.voiceSeq {
+		// 这次录音已经被丢弃（切会话、新建对话或退出），结果不再插入。
+		return
+	}
 	elapsed := a.Now.Sub(a.voiceStartedAt).Round(time.Second)
 	a.voicePhase = VoiceIdle
 	a.voiceLocked = false

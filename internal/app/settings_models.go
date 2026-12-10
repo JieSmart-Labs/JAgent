@@ -51,7 +51,9 @@ type ProviderNote struct {
 
 // FetchKey 和 TestKey 命名提供商或模型的任务与提示。索引表示设置对话框当前
 // 查看的位置，不是身份标识。
-func FetchKey(pi int) string    { return fmt.Sprintf("fetch:%d", pi) }
+func FetchKey(pi int) string { return fmt.Sprintf("fetch:%d", pi) }
+
+// TestKey 返回模型测试状态的稳定 key。
 func TestKey(pi, mi int) string { return fmt.Sprintf("test:%d:%d", pi, mi) }
 
 // cloneModel 复制一个模型，连同它的思考强度切片。

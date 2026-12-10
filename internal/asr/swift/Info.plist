@@ -5,6 +5,6 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>JAgent 用麦克风把你说的话转成输入框里的文字。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>JAgent 在本机把语音转成文字，音频不会上传。</string>
+	<string>JAgent 把语音转成输入框里的文字。本机支持的语言在设备上识别；部分语言由 Apple 联网识别，选中时会另行确认。</string>
 </dict>
 </plist>

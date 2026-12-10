@@ -60,3 +60,21 @@ func TestVoicePhaseWithoutEngine(t *testing.T) {
 		t.Fatal("status line should explain the platform lacks an engine")
 	}
 }
+
+// TestShutdownCancelsBackgroundWork 检查退出会取消预测与引擎下载这两个
+// 不跟随会话关闭的后台任务；它们各自只留一个取消句柄，退出后必须被调用。
+func TestShutdownCancelsBackgroundWork(t *testing.T) {
+	a := NewApp()
+	suggested, downloaded := false, false
+	a.suggestionCancel = func() { suggested = true }
+	a.sherpaCancel = func() { downloaded = true }
+
+	a.Shutdown()
+
+	if !suggested {
+		t.Error("suggestion request not cancelled on shutdown")
+	}
+	if !downloaded {
+		t.Error("sherpa download not cancelled on shutdown")
+	}
+}

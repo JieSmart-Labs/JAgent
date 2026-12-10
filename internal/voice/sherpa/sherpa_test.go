@@ -27,6 +27,9 @@ func TestManifest(t *testing.T) {
 		if !strings.HasSuffix(a.URL, a.Name) {
 			t.Fatalf("%s: URL 结尾与文件名不一致：%s", a.Name, a.URL)
 		}
+		if len(a.SHA256) != 64 {
+			t.Fatalf("%s: SHA256 未固定为 64 位十六进制：%q", a.Name, a.SHA256)
+		}
 	}
 }
 
@@ -37,8 +40,8 @@ func TestEngineForPlatform(t *testing.T) {
 		// 本机若不是受支持的平台，这条测试跳过其余断言。
 		t.Skipf("当前平台没有引擎包：%v", err)
 	}
-	if asset.SHA256 == "" {
-		t.Logf("%s: 没有固定校验和，只校验大小", asset.Name)
+	if len(asset.SHA256) != 64 {
+		t.Fatalf("%s: 没有固定校验和", asset.Name)
 	}
 }
 

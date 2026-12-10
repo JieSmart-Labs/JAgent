@@ -8,20 +8,37 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// confirmDialog 是全局删除确认：会话、项目、归档会话、提供商、模型与
-// MCP 服务器共用同一个弹框。默认按钮是取消，删除按钮为危险色；Escape
-// 等于取消，点外部不会误关。
+// confirmDialog 是全局确认框：删除类操作与需要二次同意的语音操作共用它。
+// 默认按钮是取消；删除标危险色，联网识别同意、下载与重新下载用普通主按钮。
+// Escape 等于取消，点外部不会误关。
 func confirmDialog(a *app.App, c *ui.Context) {
 	if !a.ConfirmOpen {
 		return
 	}
 	title, message := confirmCopy(a)
+	destructive := a.ConfirmDestructive()
+	confirm := ui.AlertButton{Label: confirmLabel(a)}
+	if destructive {
+		confirm.Destructive = true
+	}
 	choice := ui.AlertDialogWith(c, &a.ConfirmOpen, title, message,
 		ui.AlertButton{Label: "取消"},
-		ui.AlertButton{Label: "删除", Destructive: true},
+		confirm,
 	)
 	if choice == 1 {
 		a.ConfirmDelete()
+	}
+}
+
+// confirmLabel 返回确认按钮的措辞；删除类统一用「删除」，其余按动作命名。
+func confirmLabel(a *app.App) string {
+	switch a.ConfirmKind {
+	case app.ConfirmRemoteLocale:
+		return "仍然使用"
+	case app.ConfirmSherpaRedownload, app.ConfirmSherpaInstall:
+		return "下载"
+	default:
+		return "删除"
 	}
 }
 
@@ -52,6 +69,12 @@ func confirmCopy(a *app.App) (string, string) {
 		return "删除服务器？", "「" + name + "」会从配置中移除，模型将不再看到它提供的工具。此操作不可撤销。"
 	case app.ConfirmSherpa:
 		return "删除语音引擎？", "「" + name + "」的引擎与模型约 200MB 会从磁盘删除，可以随时重新下载。"
+	case app.ConfirmSherpaRedownload:
+		return "重新下载语音引擎？", "会先删除现有的引擎与模型（约 392MB），再重新下载（约 211MB）。"
+	case app.ConfirmSherpaInstall:
+		return "下载语音引擎？", "引擎与中文模型合计约 200MB，安装后约 390MB，下载会访问 GitHub Release（配置了镜像时走镜像）。"
+	case app.ConfirmRemoteLocale:
+		return "「" + name + "」需要联网识别", "系统对本语言不支持本机识别，录音音频会发送给 Apple 完成转写。仍要使用这个语言吗？"
 	default:
 		return "删除会话？", "「" + name + "」及其消息将被永久删除，此操作不可撤销。"
 	}

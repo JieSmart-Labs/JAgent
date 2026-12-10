@@ -25,14 +25,17 @@ const (
 	McpUnconfigured = mcp.StateUnconfigured
 )
 
+// NewMCPManager 构造 MCP 管理器；changed 在服务器状态变化时回调。
 func NewMCPManager(workspace string, changed func()) *McpManager {
 	return mcp.NewManager(workspace, changed)
 }
 
 func mcpServerConfigured(cfg McpServerConfig) bool { return mcp.Configured(cfg) }
 
+// McpTransportLabel 返回传输类型的中文显示名。
 func McpTransportLabel(transport string) string { return mcp.TransportLabel(transport) }
 
+// SplitMCPToolName 把 mcp__<server>__<tool> 拆成服务器与工具名。
 func SplitMCPToolName(name string) (string, string, bool) { return mcp.SplitToolName(name) }
 
 // callMCPTool routes a prefixed call to its server.

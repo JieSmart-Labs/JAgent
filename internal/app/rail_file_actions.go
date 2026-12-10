@@ -32,6 +32,12 @@ func (a *App) AddRailFileToChat(path string) {
 // RevealRailFile 在系统的文件管理器里定位这个文件：macOS 用 Finder 选中，
 // Windows 用资源管理器选中，Linux 打开所在目录。失败只记日志，不打断界面。
 func (a *App) RevealRailFile(path string) {
+	// 空路径不能交给系统工具：open -R "" 会把它当成当前目录，在 Finder 里
+	// 弹出应用的工作目录。
+	if path == "" {
+		logx.Warnf("rail", "reveal: empty path")
+		return
+	}
 	var cmd *exec.Cmd
 	switch {
 	case execenv.IsWindows():

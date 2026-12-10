@@ -32,7 +32,6 @@ func View(a *app.App, c *ui.Context) {
 	open := a.SettingsOpen
 	ui.DialogBase(c, &open, func(_, panel ui.Element) {
 		kit.FrostDialog(panel, t, 30).Width(width).Height(height).Padding(0).Gap(0).Radius(kit.RadiusDialog).
-			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.4)).
 			Key("settings-panel").
 			Transition(ui.ElementTransition{
 				Duration: kit.MotionDuration(a.Win != nil, kit.MotionEnter),
@@ -235,7 +234,7 @@ func voiceEngineCard(a *app.App, c *ui.Context, t *ui.Theme) {
 	ui.Box(c).FillWidth().MarginTop(6).Radius(kit.RadiusCard).Clip().
 		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
 		engineRow(a, c, t, app.EngineApple, "系统语音识别",
-			"零配置，在设备上识别，音频不出本机。")
+			"零配置，使用系统自带的识别引擎。")
 		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
 		desc := "中文识别更强，支持长语音。需要下载引擎与模型。"
 		if a.SherpaStatus.Ready() {
@@ -324,15 +323,14 @@ func sherpaCard(a *app.App, c *ui.Context, t *ui.Theme) {
 				}
 			case a.SherpaStatus.Ready():
 				if kit.ConfigButton(c, "重新下载", kit.ConfigNeutral, false).Clicked() {
-					a.RemoveSherpa()
-					a.InstallSherpa()
+					a.BeginRedownloadSherpa()
 				}
 				if kit.ConfigButton(c, "卸载", kit.ConfigDanger, false).Clicked() {
 					a.RequestRemoveSherpa()
 				}
 			default:
 				if kit.ConfigButton(c, "下载并安装", kit.ConfigPrimary, false).Clicked() {
-					a.InstallSherpa()
+					a.BeginInstallSherpa()
 				}
 			}
 		})

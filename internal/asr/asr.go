@@ -90,6 +90,9 @@ type Status struct {
 	Locale string
 	// Ready 表示可以直接识别，不需要用户安装语言资产。
 	Ready bool
+	// Remote 表示这个语言只能联网识别，音频会离开本机。调用方据此在选中
+	// 语言时征得同意；sherpa 这种离线引擎始终为假。
+	Remote bool
 	// Message 是一句给人看的说明，Ready 为假时说明缺什么、去哪里装。
 	Message string
 }

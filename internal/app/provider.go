@@ -26,23 +26,52 @@ const (
 )
 
 func protocolInfoOf(value string) config.ProtocolInfo { return config.ProtocolInfoOf(value) }
-func ProtocolLabel(value string) string               { return config.ProtocolLabel(value) }
-func ProtocolValue(label string) string               { return config.ProtocolValue(label) }
-func ProtocolLabels() []string                        { return config.ProtocolLabels() }
-func DefaultEfforts() []string                        { return config.DefaultEfforts() }
 
-func LlmConfigFile() string                           { return config.FilePath() }
-func ReadLLMConfig(path string) (LlmConfig, error)    { return config.Read(path) }
+// ProtocolLabel 返回协议值对应的显示标签。
+func ProtocolLabel(value string) string { return config.ProtocolLabel(value) }
+
+// ProtocolValue 把显示标签还原为协议值。
+func ProtocolValue(label string) string { return config.ProtocolValue(label) }
+
+// ProtocolLabels 返回全部协议显示标签。
+func ProtocolLabels() []string { return config.ProtocolLabels() }
+
+// DefaultEfforts 返回默认推理强度档位。
+func DefaultEfforts() []string { return config.DefaultEfforts() }
+
+// LlmConfigFile 返回模型配置文件的默认路径。
+func LlmConfigFile() string { return config.FilePath() }
+
+// ReadLLMConfig 读取模型配置。
+func ReadLLMConfig(path string) (LlmConfig, error) { return config.Read(path) }
+
+// WriteLLMConfig 写出模型配置。
 func WriteLLMConfig(path string, cfg LlmConfig) error { return config.Write(path, cfg) }
-func DisplayModelName(m ModelConfig) string           { return config.DisplayModelName(m) }
-func DisplayProviderName(p ProviderConfig) string     { return config.DisplayProviderName(p) }
-func providerBaseURL(p ProviderConfig) string         { return config.ProviderBaseURL(p) }
-func ProviderDefaultBaseURL(p ProviderConfig) string  { return config.ProviderDefaultBaseURL(p) }
-func ModelMeta(m ModelConfig) string                  { return config.ModelMeta(m) }
-func ProviderMeta(p ProviderConfig) string            { return config.ProviderMeta(p) }
-func FormatTokens(n int) string                       { return config.FormatTokens(n) }
-func ParseTokenCount(s string) (int, bool)            { return config.ParseTokenCount(s) }
-func ParseEfforts(s string) []string                  { return config.ParseEfforts(s) }
+
+// DisplayModelName 返回模型的显示名称。
+func DisplayModelName(m ModelConfig) string { return config.DisplayModelName(m) }
+
+// DisplayProviderName 返回提供商的显示名称。
+func DisplayProviderName(p ProviderConfig) string { return config.DisplayProviderName(p) }
+func providerBaseURL(p ProviderConfig) string     { return config.ProviderBaseURL(p) }
+
+// ProviderDefaultBaseURL 返回协议对应的默认端点。
+func ProviderDefaultBaseURL(p ProviderConfig) string { return config.ProviderDefaultBaseURL(p) }
+
+// ModelMeta 返回模型的协议与上下文摘要。
+func ModelMeta(m ModelConfig) string { return config.ModelMeta(m) }
+
+// ProviderMeta 返回提供商的协议与地址摘要。
+func ProviderMeta(p ProviderConfig) string { return config.ProviderMeta(p) }
+
+// FormatTokens 把 token 数格式化成便于阅读的字符串。
+func FormatTokens(n int) string { return config.FormatTokens(n) }
+
+// ParseTokenCount 解析 token 数量文本。
+func ParseTokenCount(s string) (int, bool) { return config.ParseTokenCount(s) }
+
+// ParseEfforts 拆分推理强度档位文本。
+func ParseEfforts(s string) []string { return config.ParseEfforts(s) }
 
 // loadConfig 把提供商设置读进应用。文件缺失时保留内置示例模型，直到用户
 // 添加提供商。

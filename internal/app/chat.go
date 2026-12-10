@@ -211,6 +211,10 @@ func (a *App) settleStreamForReset() {
 
 // onMain 在视图线程上运行 fn。fn 里的 panic 会在这里被拦下：它跑在 mygo
 // 的主循环回调里，未恢复的 panic 会直接结束进程。
+//
+// 没有窗口时（测试、启动早期）mygo 没有主循环可投递，回调直接在调用方的
+// 协程执行。调用方因此必须保证此时没有其他协程在读应用状态，否则会与视图
+// 线程等价的东西竞争；生产路径总有窗口。
 func (a *App) onMain(fn func()) {
 	guarded := func() {
 		defer a.Guard("ui", "视图更新")()
@@ -368,8 +372,11 @@ func (a *App) CopyText(text string) {
 	}
 }
 
-// loadChat 打开数据库并恢复最后更新的对话。失败时应用退化为仅内存模式，
-// 由提示条说明。
+// loadChat 打开会话存储并开始一条空会话。启动不恢复上次会话的内容，但沿用
+// 上次退出时所在的项目：偏好里保存过工作区就用它（退出时必写），没有保存过
+// 位置时退回数据库里最新主会话的目录与项目，避免升级后落回启动目录。读取
+// 最新会话只取摘要，不载入消息；存储打不开时应用退化为仅内存模式，由提示条
+// 说明。
 func (a *App) loadChat() {
 	store, err := OpenChatStore(ChatDatabaseFile())
 	if err != nil {
@@ -377,37 +384,53 @@ func (a *App) loadChat() {
 		return
 	}
 	a.ChatStore = store
-	conv, err := store.LatestConversation()
-	if err != nil {
-		a.setChatError(err)
-		return
-	}
-	if conv != nil {
-		a.Chat = conv
-		a.Permission = clampPermission(conv.Permission)
-		conv.Permission = a.Permission
-		a.Diffs = nil
-		// 会话所在的文件夹就是当前项目：工具、技能、MCP 根目录、文件树与
-		// 终端都从它出发工作。
-		if conv.Workspace != "" {
-			if !a.SetWorkspace(conv.Workspace, false) {
-				logx.Warnf("chat store", "workspace %s unavailable, keeping %s", logx.SafePath(conv.Workspace), logx.SafePath(a.WorkspaceRoot))
-				conv.Workspace = a.WorkspaceRoot
-			}
-		} else {
-			conv.Workspace = a.WorkspaceRoot
-		}
-		a.ChatError = ""
-		a.ProjectsDirty = true
-		logx.Noticef("chat store", "restored Conversation=%s workspace=%s messages=%d", conv.ID, logx.SafePath(conv.Workspace), len(conv.Messages))
-		return
-	}
-	if a.Chat != nil {
-		a.Chat.Workspace = a.WorkspaceRoot
-		a.Chat.ProjectID = a.projectIDForRoot(a.WorkspaceRoot)
+	a.ChatError = ""
+	projectID := a.inheritLaunchProject(store)
+	a.NewChat()
+	if projectID != "" {
+		a.Chat.ProjectID = projectID
 	}
 	a.ProjectsDirty = true
-	logx.Infof("chat store", "no saved Conversation")
+	logx.Noticef("chat store", "started new Conversation=%s workspace=%s project=%s",
+		a.Chat.ID, logx.SafePath(a.Chat.Workspace), a.Chat.ProjectID)
+}
+
+// inheritLaunchProject 决定启动时新会话的项目位置。偏好保存的工作区可用时
+// 工作区已经切过去，按目录推导项目即可；只有没保存过位置（或保存的目录已
+// 失效）才退回最后一条主会话的项目与目录。返回继承到的项目 ID，空表示交给
+// NewChat 按当前工作区推导。
+func (a *App) inheritLaunchProject(store *ChatStore) string {
+	if a.SavedWorkspace != "" && filepath.Clean(a.SavedWorkspace) == filepath.Clean(a.WorkspaceRoot) {
+		return ""
+	}
+	// 列出未归档会话不载入消息；跳过子代理会话，只认用户看到的最后一条。
+	list, err := store.ListConversations()
+	if err != nil {
+		logx.Warnf("chat store", "list conversations for launch project: %v", err)
+		return ""
+	}
+	for _, conv := range list {
+		if conv.ParentID != "" {
+			continue
+		}
+		workspace, projectID := conv.Workspace, ""
+		if conv.ProjectID != "" {
+			if project, err := store.ProjectByID(conv.ProjectID); err != nil {
+				logx.Warnf("chat store", "lookup project %q: %v", conv.ProjectID, err)
+			} else if project != nil {
+				workspace, projectID = project.Root, project.ID
+			}
+		}
+		if workspace == "" {
+			workspace = a.WorkspaceRoot
+		}
+		if !a.SetWorkspace(workspace, false) {
+			logx.Warnf("chat store", "launch workspace %s unavailable, keeping %s", logx.SafePath(workspace), logx.SafePath(a.WorkspaceRoot))
+			return ""
+		}
+		return projectID
+	}
+	return ""
 }
 
 // closeChat 取消流并关闭数据库。仍在进行的回复会以停止状态保存。

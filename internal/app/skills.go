@@ -14,24 +14,30 @@ type (
 	InstructionFile = skills.Instruction
 )
 
+// SkillRoots 返回加载技能的目录顺序。
 func SkillRoots(workspace, home string) []string {
 	return skills.SkillRoots(workspace, home)
 }
 
+// LoadSkillsFrom 从目录加载技能。
 func LoadSkillsFrom(dirs []string) []Skill { return skills.LoadSkillsFrom(dirs) }
 
+// InstructionPaths 返回 AGENTS.md 候选路径。
 func InstructionPaths(workspace, home string) []string {
 	return skills.InstructionPaths(workspace, home)
 }
 
+// LoadInstructionsFrom 读取指令文件。
 func LoadInstructionsFrom(paths []string) []InstructionFile {
 	return skills.LoadInstructionsFrom(paths)
 }
 
+// ParseSkill 解析一个 SKILL.md。
 func ParseSkill(defaultName, path, text string) Skill {
 	return skills.ParseSkill(defaultName, path, text)
 }
 
+// SplitFrontmatter 把 SKILL.md 拆成 frontmatter 与正文。
 func SplitFrontmatter(text string) (map[string]string, string) {
 	return skills.SplitFrontmatter(text)
 }

@@ -13,8 +13,11 @@ func ProviderRequest(p ProviderConfig, method, url string, body []byte) (*http.R
 
 func providerDo(req *http.Request) ([]byte, error) { return llm.ProviderDo(req) }
 
+// FetchProviderModels 拉取提供商可用的模型列表。
 func FetchProviderModels(p ProviderConfig) ([]ModelConfig, error) { return llm.FetchModels(p) }
 
+// TestProviderModel 用一次最小请求测试模型连通性。
 func TestProviderModel(p ProviderConfig, m ModelConfig) error { return llm.TestModel(p, m) }
 
+// ParseModelList 解析模型列表响应。
 func ParseModelList(body []byte) ([]ModelConfig, error) { return llm.ParseModelList(body) }

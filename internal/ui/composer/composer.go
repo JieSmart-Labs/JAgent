@@ -16,15 +16,9 @@ import (
 func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.Element) {
 	t := c.Theme()
 	// 磨砂卡片会模糊背景，卡片自身的阴影会渗进边缘附近的材质；阴影过强会
-	// 读成深色描边。
-	shadow := ui.RGBA(0, 0, 0, 0.12)
-	if !t.Dark {
-		// 在浅色页面上，阴影还要更淡。
-		shadow = ui.RGBA(0, 0, 0, 0.07)
-	}
-	card = ui.Column(c).Key("composer-card").WidthPercent(100).MaxWidth(768).
-		Padding(14, 14, 10, 14).Radius(24).
-		Shadow(0, 10, 26, 0, shadow)
+	// 读成深色描边。投影取全局预设，全应用浮层与它是同一档。
+	card = kit.FloatShadow(ui.Column(c).Key("composer-card").WidthPercent(100).MaxWidth(768).
+		Padding(14, 14, 10, 14).Radius(24), t)
 	kit.Frost(card, t, 30, func() {
 		editBadge(a, c)
 		planBadge(a, c)
@@ -48,11 +42,7 @@ func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.
 		})
 	})
 	if a.ComposerFocused {
-		focusShadow := ui.RGBA(0, 0, 0, 0.16)
-		if !t.Dark {
-			focusShadow = ui.RGBA(0, 0, 0, 0.10)
-		}
-		card.Shadow(0, 13, 30, 0, focusShadow)
+		card = kit.FocusShadow(card, t)
 	}
 	return card, plus, permission, model, context
 }
@@ -240,6 +230,7 @@ func plusButton(a *app.App, c *ui.Context) ui.Element {
 	if b.Clicked() {
 		a.PlusOpen = !a.PlusOpen
 		a.PermissionOpen, a.ModelOpen, a.ContextOpen = false, false, false
+		a.ProjectMenuOpen = false
 		a.CloseCompletionForMenu()
 	}
 	return b
@@ -301,26 +292,32 @@ func modelButton(a *app.App, c *ui.Context) ui.Element {
 	return b
 }
 
+// 语音按钮的极光两端色标：柔粉到冰青。只在这里用，集中定义便于微调。
+var (
+	auroraPink = ui.Hex("#f0a0c2")
+	auroraCyan = ui.Hex("#7bdbe4")
+)
+
 // micButton 是语音输入按钮：点一下开始录音、再点一下停止；按住说话则在
-// 松开时结束。录音时染成品牌强调色并呼吸，准备与识别期间转圈禁用。
+// 松开时结束。空闲时是柔粉到冰青的极光圆钮，白色麦克风与两条迷你声波线
+// 居中；录音时描边与柔光随呼吸变亮，准备与识别期间换白色转圈图标，平台
+// 不支持时退回灰底禁用样式。
 func micButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
 	phase := a.VoicePhase()
 
 	label, icon := "语音输入", kit.IconMicrophone
-	fg := t.TextMuted
 	disabled := false
 	recording := phase == app.VoiceRecording
 	switch phase {
 	case app.VoiceUnavailable:
 		label = "当前平台不支持语音输入"
-		fg, disabled = t.TextMuted.Alpha(0.4), true
+		disabled = true
 	case app.VoiceStarting:
 		label, icon = "正在准备录音", kit.IconLoader
 		disabled = true
 	case app.VoiceRecording:
 		label = "停止录音 " + voiceClock(a.VoiceElapsed())
-		fg = t.Background
 	case app.VoiceTranscribing:
 		label, icon = "正在识别", kit.IconLoader
 		disabled = true
@@ -328,24 +325,68 @@ func micButton(a *app.App, c *ui.Context) ui.Element {
 
 	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
 		Label(label).Cursor(ui.CursorPointer).Tooltip(label).Disabled(disabled)
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+
+	// 平台不支持时保持原来的灰底禁用样式，不把不可用的按钮画得像可点。
+	if phase == app.VoiceUnavailable {
+		b.Background(kit.HoverTint(b, ui.Color{}, ui.Color{}))
+		b.Children(func() {
+			kit.AppIcon(c, kit.IconMicrophone, 14, t.TextMuted.Alpha(0.4), false)
+		})
+		return b
+	}
+
+	// 悬停时两端色标一起向白提亮；录音时描边按正弦呼吸，并每 16ms 请求
+	// 下一帧。
+	pink := kit.HoverTintKey(b, "aurora-pink", auroraPink, auroraPink.Mix(ui.RGBA(255, 255, 255, 1), 0.18))
+	cyan := kit.HoverTintKey(b, "aurora-cyan", auroraCyan, auroraCyan.Mix(ui.RGBA(255, 255, 255, 1), 0.18))
+	pulse := float32(0)
 	if recording {
-		// 呼吸让「正在录音」在余光里也能看见，不必盯着计时。
 		c.After(16 * time.Millisecond)
 		seconds := float64(a.Now.UnixNano()) / float64(time.Second)
-		pulse := 0.70 + 0.30*float32(math.Sin(seconds*4))
-		base = t.Accent.Alpha(pulse)
-		hover = base
-	} else if disabled {
-		base, hover = ui.Color{}, ui.Color{}
+		pulse = float32(math.Sin(seconds * 4))
 	}
-	b.Background(kit.HoverTint(b, base, hover))
+	b.Shadow(0, 2, 10, 0, auroraPink.Alpha(0.32))
+	b.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.FillGradient(r, ui.LinearGradient{
+			Angle: 135,
+			Oklab: true,
+			Stops: []ui.GradientStop{
+				{Color: pink, At: 0},
+				{Color: pink.Mix(cyan, 0.55), At: 0.55},
+				{Color: cyan, At: 1},
+			},
+		}, r.W/2)
+		// 图标后面垫一层很淡的暗影：极光是浅色，纯白线条需要一点对比。
+		p.FillRadialGradient(ui.Rect{X: r.X + r.W/2 - 10, Y: r.Y + r.H/2 - 10, W: 20, H: 20},
+			ui.RadialGradient{
+				Radius: 10,
+				Stops: []ui.GradientStop{
+					{Color: ui.RGBA(0, 0, 0, 0.20), At: 0},
+					{Color: ui.RGBA(0, 0, 0, 0), At: 1},
+				},
+			}, 0)
+		// 白色玻璃高光描边；录音时随呼吸变亮。
+		edge := ui.RGBA(255, 255, 255, 0.55)
+		if recording {
+			edge = ui.RGBA(255, 255, 255, 0.55+0.20*pulse)
+		}
+		p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, edge, (r.W-1)/2, 1)
+
+		// 麦克风两侧各一条迷你声波弧线。
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		for _, side := range []float32{-1, 1} {
+			path := &ui.Path{}
+			path.MoveTo(cx+side*8.5, cy-2.6)
+			path.QuadTo(cx+side*6.1, cy, cx+side*8.5, cy+2.6)
+			p.StrokePath(path, 1, ui.RGBA(255, 255, 255, 0.85))
+		}
+	})
 	b.Children(func() {
 		size := float32(14)
 		if icon == kit.IconLoader {
 			size = 12
 		}
-		kit.AppIcon(c, icon, size, fg, b.Hovered() || phase == app.VoiceTranscribing)
+		kit.AppIcon(c, icon, size, ui.RGBA(255, 255, 255, 1), b.Hovered() || phase == app.VoiceTranscribing)
 	})
 	b = kit.PressFeedback(b)
 	// 每帧上报按住状态，让「按住说话」在松开的那一刻生效。
@@ -455,7 +496,7 @@ func CompletionPanel(a *app.App, c *ui.Context, card ui.Element) {
 	panel := ui.PopoverBase(c, card, &a.Completion.Open, func(p ui.Element) {
 		p = p.Width(width).MaxHeight(320).Padding(6).Radius(18).
 			AttachTo(card, ui.AnchorTopStart, ui.AnchorBottomStart)
-		kit.PopoverPanel(p, t, kit.PopoverStyle{Blur: 24, ShadowY: 16, ShadowBlur: 40, EdgeMargin: 12})
+		kit.PopoverPanel(p, t, kit.PopoverStyle{Blur: 24, EdgeMargin: 12})
 		p.Children(func() {
 			items := a.CompletionItems()
 			if len(items) == 0 {
@@ -558,6 +599,7 @@ func contextRing(a *app.App, c *ui.Context) ui.Element {
 	if b.Clicked() {
 		a.ContextOpen = !a.ContextOpen
 		a.PlusOpen, a.PermissionOpen, a.ModelOpen = false, false, false
+		a.ProjectMenuOpen = false
 		a.CloseCompletionForMenu()
 	}
 	contextUsageTip(a, c, b)
@@ -570,7 +612,6 @@ func contextUsageTip(a *app.App, c *ui.Context, anchor ui.Element) {
 	total := app.ConversationUsage(a.Chat)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		tip.Width(216).Padding(10, 12).Radius(14).
-			Shadow(0, 12, 30, 0, ui.RGBA(0, 0, 0, 0.35)).
 			MarginBottom(8)
 		kit.FrostPanel(tip, t, 20)
 		tip.Children(func() {
@@ -613,7 +654,6 @@ func ContextCard(a *app.App, c *ui.Context, anchor ui.Element) {
 	pct := a.ContextPercent()
 	ui.PopoverBase(c, anchor, &a.ContextOpen, func(p ui.Element) {
 		p = p.Width(240).Padding(12, 14).Radius(16).
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.4)).
 			AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorBottomEnd).
 			AttachEdgeMargin(8).
 			MarginBottom(8)
@@ -754,7 +794,6 @@ func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 // menuPanel 给弹出层面板套上输入框各菜单共用的磨砂外观。
 func menuPanel(a *app.App, c *ui.Context, p ui.Element, width float32, t *ui.Theme) ui.Element {
 	p = p.Width(width).Padding(6).Radius(24).
-		Shadow(0, 18, 44, 0, ui.RGBA(0, 0, 0, 0.42)).
 		AttachEdgeMargin(8).
 		Key("menu-panel").
 		Transition(ui.ElementTransition{

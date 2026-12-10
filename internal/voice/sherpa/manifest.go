@@ -66,14 +66,16 @@ var engineAssets = map[string]Asset{
 		SHA256: "45bfa7348a563a86ef3e7ae6ad1f77c0f1a92ae99f0a0c899ed62befd13a8c4d",
 	},
 	"windows-amd64": {
-		Name: "sherpa-onnx-" + Version + "-win-x64-shared-MD-Release-no-tts.tar.bz2",
-		URL:  "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-x64-shared-MD-Release-no-tts.tar.bz2",
-		Size: 27600878,
+		Name:   "sherpa-onnx-" + Version + "-win-x64-shared-MD-Release-no-tts.tar.bz2",
+		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-x64-shared-MD-Release-no-tts.tar.bz2",
+		Size:   27600878,
+		SHA256: "1499cb2ef70798fec2cd9061ef7d632b4cd437bb6505d253d19f8fa4156bba24",
 	},
 	"windows-arm64": {
-		Name: "sherpa-onnx-" + Version + "-win-arm64-shared-MD-MinSizeRel-no-tts.tar.bz2",
-		URL:  "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-arm64-shared-MD-MinSizeRel-no-tts.tar.bz2",
-		Size: 22812471,
+		Name:   "sherpa-onnx-" + Version + "-win-arm64-shared-MD-MinSizeRel-no-tts.tar.bz2",
+		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-arm64-shared-MD-MinSizeRel-no-tts.tar.bz2",
+		Size:   22812471,
+		SHA256: "bdbc4282b312ef6e601c64ddb1dc194428ed820a7b9e7a38df0f52f5bd884e24",
 	},
 }
 

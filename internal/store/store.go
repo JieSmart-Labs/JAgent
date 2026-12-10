@@ -339,6 +339,19 @@ func (s *Store) UpdateWorkspace(id, root string) error {
 	return nil
 }
 
+// UpdateProject 把会话改归到另一个项目。会话还没写入数据库时更新不到任何
+// 行，值会在第一次写入消息、创建会话行时带上。
+func (s *Store) UpdateProject(id, projectID string) error {
+	if id == "" {
+		return nil
+	}
+	if _, err := s.db.Execute(context.Background(),
+		`UPDATE conversations SET project_id = ? WHERE id = ?`, projectID, id); err != nil {
+		return fmt.Errorf("更新会话所属项目：%w", err)
+	}
+	return nil
+}
+
 // UpdatePermission 保存会话最后选择的审批模式下标。会话还没写入数据库时
 // 更新不到任何行，值会在第一次写入消息、创建会话行时带上。
 func (s *Store) UpdatePermission(id string, permission int) error {
@@ -588,7 +601,7 @@ func branchTitle(title string) string {
 }
 
 // LatestConversation 加载最后更新的未归档主会话；数据库为空时返回 nil。
-// 子代理会话不算主会话，否则重启会把它当成用户正在看的对话恢复。
+// 子代理会话不算主会话，它属于发起它的那条会话。
 func (s *Store) LatestConversation() (*chat.Conversation, error) {
 	rows, err := s.db.Query(context.Background(),
 		`SELECT id FROM conversations WHERE archived = 0 AND parent_id = '' ORDER BY updated_at DESC, id LIMIT 1`)

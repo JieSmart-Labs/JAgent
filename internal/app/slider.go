@@ -171,6 +171,7 @@ func (a *App) UpdateEffort(pressed bool, now time.Time) {
 // EffortParticles 是参考设计固定的 64 颗微粒散布。
 var EffortParticles = MakeEffortParticles()
 
+// EffortEase 把滑杆进度映射为强度档位的缓动曲线。
 func EffortEase(t float64) float64 {
 	if t <= 0 {
 		return 0
@@ -191,6 +192,7 @@ func EffortEase(t float64) float64 {
 	return 1
 }
 
+// MakeEffortParticles 生成强度滑杆的粒子初始状态。
 func MakeEffortParticles() []effortParticle {
 	particles := make([]effortParticle, 64)
 	for i := range particles {

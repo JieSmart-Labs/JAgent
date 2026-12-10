@@ -6,8 +6,8 @@ import (
 	"jagent/internal/logx"
 )
 
-// 删除确认的目标类型：会话、项目、归档会话、提供商、模型、MCP 服务器与
-// 外挂语音引擎。
+// 确认框的目标类型：会话、项目、归档会话、提供商、模型、MCP 服务器、
+// 外挂语音引擎的删除与安装，以及需要二次同意的语音语言。
 const (
 	ConfirmConversation = iota
 	ConfirmProject
@@ -16,7 +16,21 @@ const (
 	ConfirmModel
 	ConfirmMCPServer
 	ConfirmSherpa
+	ConfirmSherpaRedownload
+	ConfirmSherpaInstall
+	ConfirmRemoteLocale
 )
+
+// ConfirmDestructive 报告当前确认是不是删除类操作，视图据此决定按钮措辞与
+// 配色：删除用危险色，其余（联网识别同意、下载或重新下载）用普通主按钮。
+func (a *App) ConfirmDestructive() bool {
+	switch a.ConfirmKind {
+	case ConfirmSherpaRedownload, ConfirmSherpaInstall, ConfirmRemoteLocale:
+		return false
+	default:
+		return true
+	}
+}
 
 // BeginDeleteArchivedConversation 打开删除归档会话的确认弹框。
 func (a *App) BeginDeleteArchivedConversation(conv ConversationSummary) {
@@ -72,7 +86,26 @@ func (a *App) BeginDeleteMCPServer(i int) {
 	a.ConfirmOpen = true
 }
 
-// ConfirmDelete 执行已经确认的删除；弹框本身由视图层关闭。
+// BeginInstallSherpa 打开首次下载的确认弹框：说明体积与下载来源，确认后
+// 才开始联网下载。
+func (a *App) BeginInstallSherpa() {
+	a.ConfirmKind = ConfirmSherpaInstall
+	a.ConfirmID = ""
+	a.ConfirmName = ""
+	a.ConfirmIndex = -1
+	a.ConfirmOpen = true
+}
+
+// BeginRedownloadSherpa 打开重新下载的确认弹框：先删掉现有引擎与模型再下载。
+func (a *App) BeginRedownloadSherpa() {
+	a.ConfirmKind = ConfirmSherpaRedownload
+	a.ConfirmID = ""
+	a.ConfirmName = ""
+	a.ConfirmIndex = -1
+	a.ConfirmOpen = true
+}
+
+// ConfirmDelete 执行已经确认的操作；弹框本身由视图层关闭。
 func (a *App) ConfirmDelete() {
 	kind := a.ConfirmKind
 	id := a.ConfirmID
@@ -92,6 +125,14 @@ func (a *App) ConfirmDelete() {
 		a.RemoveMCPServer(index)
 	case ConfirmSherpa:
 		a.RemoveSherpa()
+	case ConfirmSherpaRedownload:
+		a.RemoveSherpa()
+		a.InstallSherpa()
+	case ConfirmSherpaInstall:
+		a.InstallSherpa()
+	case ConfirmRemoteLocale:
+		// 用户已经同意联网识别，直接写入，不再问一次。
+		a.applyVoiceLocale(id)
 	}
 }
 

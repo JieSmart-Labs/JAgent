@@ -26,6 +26,7 @@ const (
 	StreamUsage         = llm.EventUsage
 )
 
+// StreamProvider 把请求交给 llm 的流式实现，并逐事件回调 emit。
 func StreamProvider(ctx context.Context, req StreamRequest, emit func(StreamEvent)) error {
 	return llm.Stream(ctx, req, emit)
 }

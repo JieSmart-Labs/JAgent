@@ -5,7 +5,7 @@ import "github.com/egoist/mygo/ui"
 // SceneColors 描述页面背景：底色、玻璃透出的色域、巨大的失焦圆盘和三个
 // 气泡。浅色组是粉色壁纸；深色组是同一场景的夜景，两种外观共用一套构图。
 type SceneColors struct {
-	top, bottom, wordmark ui.Color
+	top, bottom ui.Color
 
 	hot, midPink, violet, paleTopRight ui.Color
 	lavender, cyan, cyanEdge, cream    ui.Color
@@ -21,14 +21,10 @@ type SceneColors struct {
 	s3Body, s3Rim, s3Sheen, s3Glow          ui.Color
 }
 
-// Wordmark 返回空对话字标使用的颜色，供窗口层在不打开场景内部字段的情况下
-// 取色。
-func (p SceneColors) Wordmark() ui.Color { return p.wordmark }
-
+// SceneLight 是亮色外观下的场景配色。
 var SceneLight = SceneColors{
-	top:      ui.Hex("#f6c2da"),
-	bottom:   ui.Hex("#f9dae4"),
-	wordmark: ui.Hex("#7d2f50"),
+	top:    ui.Hex("#f6c2da"),
+	bottom: ui.Hex("#f9dae4"),
 
 	hot:          ui.Hex("#f278b8"),
 	midPink:      ui.Hex("#f396c5"),
@@ -66,10 +62,10 @@ var SceneLight = SceneColors{
 	s3Glow:  ui.Hex("#ffa0d0"),
 }
 
+// SceneDark 是暗色外观下的场景配色。
 var SceneDark = SceneColors{
-	top:      ui.Hex("#2b1036"),
-	bottom:   ui.Hex("#0b0c1a"),
-	wordmark: ui.Hex("#f4e7f2"),
+	top:    ui.Hex("#2b1036"),
+	bottom: ui.Hex("#0b0c1a"),
 
 	hot:          ui.Hex("#b3226a"),
 	midPink:      ui.Hex("#8f2d5a"),

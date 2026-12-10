@@ -104,9 +104,10 @@ func (a *App) LoadSettings() {
 	a.VoiceMirror = s.VoiceMirror
 	a.SuggestNext = s.SuggestNextEnabled()
 	mygo.Theme.SetSource(a.ThemeSource())
-	if workspace := strings.TrimSpace(s.Workspace); workspace != "" {
-		if !a.SetWorkspace(workspace, false) {
-			logx.Warnf("settings", "saved workspace %s is unavailable", logx.SafePath(workspace))
+	a.SavedWorkspace = s.Workspace
+	if a.SavedWorkspace != "" {
+		if !a.SetWorkspace(a.SavedWorkspace, false) {
+			logx.Warnf("settings", "saved workspace %s is unavailable", logx.SafePath(a.SavedWorkspace))
 		}
 	}
 	a.LastAppearance = a.Appearance
@@ -124,7 +125,8 @@ func (a *App) SaveSettings() {
 }
 
 // savePreferences 写出全部偏好，不要求窗口存在。它读回已有文件再覆盖，避免
-// 在没有窗口的路径里把外观等字段清空。
+// 在没有窗口的路径里把外观等字段清空。工作区始终写成当前值：退出时靠它记住
+// 最后所在的项目，下次启动的新会话从这里开始。
 func (a *App) savePreferences() {
 	if a.SettingsFile == "" {
 		return
@@ -134,9 +136,6 @@ func (a *App) savePreferences() {
 		theme = "light"
 	}
 	workspace := a.WorkspaceRoot
-	if workspace == a.LaunchRoot {
-		workspace = ""
-	}
 	suggestNext := a.SuggestNext
 	WriteSettings(a.SettingsFile, AppSettings{
 		Theme:            theme,

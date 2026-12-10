@@ -362,6 +362,7 @@ func (a *App) ChooseCompletion() bool {
 	return true
 }
 
+// DismissCompletion 关闭补全，并抑制当前触发词的再次弹出。
 func (a *App) DismissCompletion() {
 	a.Completion.Open = false
 	if a.Completion.Kind != TriggerNone {
