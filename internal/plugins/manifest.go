@@ -1,8 +1,8 @@
 // Package plugins 发现并校验插件目录：读取 plugin.json，按清单把技能、
-// 子代理与 MCP 服务器并入应用。
+// 子代理与 MCP 服务器并入应用，并为可执行组件提供进程、工具与 hook 通道。
 //
-// 本包只处理声明式组件，不启动插件进程；可执行组件（main + runtime）在这里
-// 只做清单校验，运行与授权由后续阶段负责。本包不依赖 UI。
+// 本包只负责协议与生命周期，不起进程、不做信任判断、不决定 hook 的收紧
+// 策略；那些在 internal/app。本包不依赖 UI。
 package plugins
 
 import (
@@ -48,6 +48,59 @@ const (
 // GrantList 是全部合法 grant 值，顺序固定便于展示与测试。
 var GrantList = []string{GrantSessionsRead, GrantSessionsWrite, GrantNotifications}
 
+// HookEvent 是插件可以拦截的会话事件名。七个事件覆盖「会话开始 → 提交 →
+// 调工具 → 结束」全链路，取值与 docs/specs/plugin-platform/spec.md 第 7 节
+// 一致。
+type HookEvent string
+
+const (
+	// HookSessionStart 在回合开始前触发，插件只能观察，不能阻断。
+	HookSessionStart HookEvent = "SessionStart"
+	// HookUserPromptSubmit 在用户消息进入回合前触发，可以拒绝提交。
+	HookUserPromptSubmit HookEvent = "UserPromptSubmit"
+	// HookPreToolUse 在工具审批判定之前触发，可以把调用往严格侧收紧。
+	HookPreToolUse HookEvent = "PreToolUse"
+	// HookPermissionRequest 在即将询问用户时触发，可以代用户拒绝。
+	HookPermissionRequest HookEvent = "PermissionRequest"
+	// HookPostToolUse 在工具成功返回、写回结果之前触发，可以改写结果文本。
+	HookPostToolUse HookEvent = "PostToolUse"
+	// HookPostToolUseFailure 在工具返回错误、写回结果之前触发，可以改写错误
+	// 文本。
+	HookPostToolUseFailure HookEvent = "PostToolUseFailure"
+	// HookStop 在回合即将结束时触发，可以要求再跑一轮。
+	HookStop HookEvent = "Stop"
+)
+
+// HookEvents 是全部合法 hook 事件，顺序固定便于展示与测试。
+var HookEvents = []HookEvent{
+	HookSessionStart,
+	HookUserPromptSubmit,
+	HookPreToolUse,
+	HookPermissionRequest,
+	HookPostToolUse,
+	HookPostToolUseFailure,
+	HookStop,
+}
+
+// ValidHookEvent 报告 name 是否是一个合法的 hook 事件名。
+func ValidHookEvent(name string) bool {
+	for _, known := range HookEvents {
+		if name == string(known) {
+			return true
+		}
+	}
+	return false
+}
+
+// hookEventNames 把合法事件拼成一行，供诊断说明可选项。
+func hookEventNames() string {
+	names := make([]string, 0, len(HookEvents))
+	for _, event := range HookEvents {
+		names = append(names, string(event))
+	}
+	return strings.Join(names, "、")
+}
+
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // Diagnostic 是一条校验诊断。Field 是清单里的字段路径（如
@@ -80,6 +133,8 @@ type Manifest struct {
 	Runtime          string
 	ActivationEvents []string
 	Grants           []string
+	// Hooks 是插件要求拦截的会话事件名，已去重且按首次出现顺序排列。
+	Hooks []string
 }
 
 // rawManifest 是 plugin.json 的磁盘结构。指针字段用来区分「没写」与「写了
@@ -98,6 +153,7 @@ type rawManifest struct {
 	Runtime          string                  `json:"runtime"`
 	ActivationEvents []string                `json:"activationEvents"`
 	Grants           []string                `json:"grants"`
+	Hooks            []string                `json:"hooks"`
 }
 
 // rawMCPServer 与 config.MCPServer 同构，额外接受 MCP 配置里常见的 type
@@ -169,6 +225,21 @@ func ParseManifest(dirName, dir string, data []byte) (Manifest, State, []Diagnos
 		if !validGrant(strings.TrimSpace(grant)) {
 			add("grants", fmt.Sprintf("%q 不在白名单（%s）", grant, strings.Join(GrantList, "、")))
 		}
+	}
+
+	// hook 事件必须是白名单里的名字；去重保留首次出现顺序，重复声明不报错。
+	seenHooks := make(map[string]bool, len(raw.Hooks))
+	for _, hook := range raw.Hooks {
+		name := strings.TrimSpace(hook)
+		if !ValidHookEvent(name) {
+			add("hooks", fmt.Sprintf("%q 不是已知事件（%s）", hook, hookEventNames()))
+			continue
+		}
+		if seenHooks[name] {
+			continue
+		}
+		seenHooks[name] = true
+		m.Hooks = append(m.Hooks, name)
 	}
 
 	m.MCPServers = make(map[string]config.MCPServer, len(raw.MCPServers))

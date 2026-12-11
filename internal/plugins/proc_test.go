@@ -17,7 +17,9 @@ import (
 // 变量把它自己拉起来，它按 JAGENT_PLUGIN_HELPER 的模式扮演插件。
 //
 // 模式：echo（默认，完整协议）、silent（不应答激活）、die（应答激活后立即
-// 退出，崩溃次数由 JAGENT_PLUGIN_COUNT 文件控制，前三次退出第四次存活）。
+// 退出，崩溃次数由 JAGENT_PLUGIN_COUNT 文件控制，前三次退出第四次存活）、
+// hook（应答 hook/run；JAGENT_PLUGIN_HOOK_DECISION 指定决策，JAGENT_PLUGIN_HOOK_ECHO=1
+// 时把载荷原样放进 text）。
 func TestPluginHelperProcess(t *testing.T) {
 	mode := os.Getenv("JAGENT_PLUGIN_HELPER")
 	if mode == "" {
@@ -136,6 +138,29 @@ func TestPluginHelperProcess(t *testing.T) {
 			}
 			answer(message.ID, map[string]any{})
 			os.Exit(0)
+		case "hook/run":
+			logf("hook=%s", strings.TrimSpace(string(message.Params)))
+			switch mode {
+			case "hook-echo":
+				// 原样回显收到的载荷，供测试断言载荷没被改写。
+				answer(message.ID, map[string]any{
+					"decision": "allow",
+					"text":     string(message.Params),
+				})
+			case "hook-silent":
+				// 不应答，让调用方走到超时。
+				continue
+			default:
+				decision := os.Getenv("JAGENT_PLUGIN_HOOK_DECISION")
+				if decision == "" {
+					decision = HookDecisionAllow
+				}
+				answer(message.ID, map[string]any{
+					"decision": decision,
+					"text":     os.Getenv("JAGENT_PLUGIN_HOOK_TEXT"),
+					"continue": os.Getenv("JAGENT_PLUGIN_HOOK_CONTINUE") == "1",
+				})
+			}
 		case "notifications/cancelled":
 			logf("cancelled=%s", strings.TrimSpace(string(message.Params)))
 		default:

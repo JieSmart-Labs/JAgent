@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"strings"
 
 	"jagent/internal/logx"
+	"jagent/internal/plugins"
 	"jagent/internal/textutil"
 
 	"github.com/egoist/mygo/ui"
@@ -62,9 +64,9 @@ func (a *App) Send() bool {
 	if text == "" {
 		text = attachmentMessage(a.Attachments)
 	}
-	a.Doc.SetText(richtext.NewText(""))
-	a.Completion = Completion{}
 	if name, arg, ok := ParseCommand(text); ok {
+		a.Doc.SetText(richtext.NewText(""))
+		a.Completion = Completion{}
 		a.syncSidebarTab()
 		a.FocusComposer = true
 		a.RunCommand(name, arg)
@@ -72,11 +74,26 @@ func (a *App) Send() bool {
 	}
 	// 开头的 @子代理名 是一次手动委派：不进入主回合，直接交给子代理跑。
 	if def, task, ok := a.parseAgentMention(text); ok {
+		a.Doc.SetText(richtext.NewText(""))
+		a.Completion = Completion{}
 		a.Attachments = nil
 		a.syncSidebarTab()
 		a.FocusComposer = true
 		return a.StartAgentFromComposer(def, task)
 	}
+	// UserPromptSubmit 在消息进入回合之前跑；deny 时消息不发出，草稿与
+	// 附件都留着，用户可以改完再发。
+	if outcome := a.runHooks(context.Background(), plugins.HookUserPromptSubmit, plugins.HookDecisionAllow, a.promptHookPayload(text)); outcome.Decision == plugins.HookDecisionDeny {
+		reason := strings.TrimSpace(outcome.Text)
+		if reason == "" {
+			reason = "插件拒绝了这次提交。"
+		}
+		logx.Noticef("chat", "send blocked by UserPromptSubmit hook")
+		a.addLocalMessage("消息没有发出：" + reason)
+		return true
+	}
+	a.Doc.SetText(richtext.NewText(""))
+	a.Completion = Completion{}
 	a.Attachments = nil
 	a.syncSidebarTab()
 	a.startExchange(text, named, refs, images)

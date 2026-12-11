@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"jagent/internal/logx"
+	"jagent/internal/plugins"
 
 	"github.com/egoist/mygo"
 )
@@ -68,10 +69,18 @@ func (a *App) newTurn(namedSkills []string, refs []SessionRef) (turnContext, boo
 
 // runExchange 驱动一轮助手回合：流式输出一轮回复、执行其中的工具调用、
 // 回传结果，直到模型不再调用工具作答。
+//
+// SessionStart 在第一个请求之前触发一次；Stop 在模型不再调用工具、即将收尾
+// 时触发，插件可以要求再跑一轮，最多 hookStopContinueLimit 次。
 func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn turnContext) {
 	logx.Eventf("agent", "turn start Conversation=%s provider=%s model=%s level=%d permission=%d plan=%v tools=%d",
 		turn.conversationID, DisplayProviderName(turn.provider), turn.model.ID, turn.level, turn.permission, turn.planMode, len(turn.tools))
+	// SessionStart 只能观察，不能阻断这一轮；拒绝决策在这里没有意义。
+	if outcome := a.runHooks(ctx, plugins.HookSessionStart, plugins.HookDecisionAllow, a.sessionHookPayload(turn.conversationID)); outcome.Decision == plugins.HookDecisionDeny {
+		logx.Verbosef("plugin", "SessionStart deny ignored: session start cannot be blocked")
+	}
 	totalCalls := 0
+	stopContinues := 0
 	for round := 0; round < maxToolRounds; round++ {
 		if ctx.Err() != nil {
 			a.finishOnMain(epoch, msg, ctx.Err())
@@ -135,6 +144,14 @@ func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn
 			pending = append(pending, call)
 		}
 		if len(pending) == 0 {
+			if outcome := a.runHooks(ctx, plugins.HookStop, plugins.HookDecisionAllow, a.sessionHookPayload(turn.conversationID)); outcome.Continue {
+				if stopContinues < hookStopContinueLimit {
+					stopContinues++
+					logx.Noticef("plugin", "Stop hook requested another round (%d/%d)", stopContinues, hookStopContinueLimit)
+					continue
+				}
+				logx.Warnf("plugin", "Stop hook continued %d times, further continue requests ignored", hookStopContinueLimit)
+			}
 			a.finishOnMain(epoch, msg, nil)
 			return
 		}
@@ -315,7 +332,28 @@ func (a *App) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 	}
 	risk := a.ToolRiskOf(call, spec)
 	key := ApprovalKey(call)
-	if NeedsApproval(turn.permission, risk, spec, call) && !a.toolAlwaysAllowed(key) {
+	needs := NeedsApproval(turn.permission, risk, spec, call) && !a.toolAlwaysAllowed(key)
+	// PreToolUse 在审批判定之前跑：初始决策是「本来要不要问」，插件只能把
+	// 它往 ask / deny 收紧，不能把需要审批的调用改成免审批。
+	if outcome := a.runHooks(ctx, plugins.HookPreToolUse, hookInitialDecision(needs), a.toolHookPayload(call, "")); outcome.Decision != plugins.HookDecisionAllow {
+		if outcome.Decision == plugins.HookDecisionDeny {
+			logx.Noticef("plugin", "%s denied by PreToolUse hook", call.Name)
+			a.rejectToolByPlugin(epoch, msgKey, round, call, outcome.Text)
+			return
+		}
+		if !needs {
+			logx.Noticef("tool", "%s escalated to ask by PreToolUse hook", call.Name)
+		}
+		needs = true
+	}
+	if needs {
+		// PermissionRequest 在即将询问用户之前跑。用户此刻本来就会被问，因此
+		// 只有 deny 有意义：插件替用户直接拒绝；allow / ask 都不改变流程。
+		if outcome := a.runHooks(ctx, plugins.HookPermissionRequest, plugins.HookDecisionAllow, a.toolHookPayload(call, "")); outcome.Decision == plugins.HookDecisionDeny {
+			logx.Noticef("plugin", "%s permission denied by PermissionRequest hook", call.Name)
+			a.rejectToolByPlugin(epoch, msgKey, round, call, outcome.Text)
+			return
+		}
 		logx.Noticef("tool", "%s asks approval risk=%s", call.Name, risk.Label())
 		approved := a.askToolApproval(ctx, epoch, msgKey, round, call, spec, risk)
 		if approved {
@@ -342,6 +380,21 @@ func (a *App) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 		cancel()
 	}()
 	res := a.executeTool(callCtx, call, turn.skills)
+	// PostToolUse / PostToolUseFailure 在写回结果之前跑：插件给出的文本替换
+	// 结果正文，IsError 保持不变。这两个事件不能阻断已经发生的调用，因此
+	// deny / ask 只记日志，不改状态。
+	postEvent := plugins.HookPostToolUse
+	if res.IsError {
+		postEvent = plugins.HookPostToolUseFailure
+	}
+	outcome := a.runHooks(ctx, postEvent, plugins.HookDecisionAllow, a.toolHookPayload(call, res.Text))
+	if outcome.Decision != plugins.HookDecisionAllow {
+		logx.Warnf("plugin", "%s %s decision %s ignored: only text can be rewritten", call.Name, postEvent, outcome.Decision)
+	}
+	if outcome.Text != "" {
+		// 插件给的是外部输入，同样走工具结果上限，不能让它绕过 32KB 约定。
+		res.Text = TruncateToolText(outcome.Text)
+	}
 	a.setToolResult(epoch, msgKey, round, call, res)
 }
 
@@ -477,6 +530,19 @@ func (a *App) rejectTool(epoch, msgKey, round int, call *ToolCall) {
 		t.IsError = true
 		t.Result = "用户拒绝了这个工具调用。"
 	})
+}
+
+// rejectToolByPlugin 把插件拒绝的调用写成一条错误结果交回模型，文案说明是
+// 插件拒绝；插件的说明为空时给一句通用中文。
+func (a *App) rejectToolByPlugin(epoch, msgKey, round int, call *ToolCall, reason string) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "插件拒绝了这个工具调用。"
+	} else {
+		reason = "插件拒绝了这个工具调用：" + reason
+	}
+	logx.Eventf("tool", "%s rejected by plugin hook", call.Name)
+	a.setToolResult(epoch, msgKey, round, call, ToolResult{Text: reason, IsError: true})
 }
 
 // messageByKey 按列表键查找消息，仅限视图线程调用。

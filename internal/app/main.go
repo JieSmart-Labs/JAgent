@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jagent/internal/appearance"
@@ -198,6 +199,14 @@ type App struct {
 	// 两者都不再重复询问，升级版本后重新询问。
 	PluginTrust    []string
 	PluginDeclined []string
+	// HookTimeout 覆盖单次 hook 的等待上限，零值用 5 秒。只给测试缩短，
+	// 生产调用点不设置。整链另有总预算（见 hooks.go 的 hookTotalBudget），
+	// 实际取两者较小值，因此缩短它也会缩短整条链。
+	HookTimeout time.Duration
+	// pluginHookMask 是当前进程表里声明过的 hook 事件位图，供 hookTargets
+	// 做「有没有插件可能关心这个事件」的快速判断。只在主线程重建（见
+	// refreshPluginHookMask），其它协程读到的可能是上一帧的快照。
+	pluginHookMask atomic.Uint32
 	// pluginToolsMu 保护 pluginToolCount：工具重建可能来自插件读取协程，
 	// 统计值只供 /plugins 与设置页读。
 	pluginToolsMu   sync.Mutex

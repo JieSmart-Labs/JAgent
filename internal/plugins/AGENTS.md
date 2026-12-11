@@ -36,6 +36,7 @@
 | `skills` / `agents` / `main` | 必须是插件根内的相对路径；绝对路径与 `..` 越界都判非法，并把该字段清空（保证调用方不会读到目录外） |
 | `runtime` | 只接受 `node` / `exec`；`main` 与 `runtime` 必须同时给出 |
 | `grants` | 只接受 `sessions.read` / `sessions.write` / `notifications` |
+| `hooks` | 只接受 7 个事件名（见「Hook 通道」）；未知事件判非法，重复项去重保留首次顺序 |
 | `engines.jagent` | 只支持 `^x.y.z`（同主版本且不低于）与精确 `x.y.z`；不符时状态是 `incompatible`，组件不加载 |
 
 诊断的 `Field` 是清单里的字段路径（如 `mcpServers.demo.command`），`Problem` 是中文原因。调用方只按 `State` 决定是否使用组件，不使用 `Manifest` 里可能残留的字段。
@@ -79,6 +80,20 @@
 - 插件向宿主的请求经 `Process.OnRequest` 路由到 app；未接线的通道返回中文错误，不返回空结果。
 - 关闭：`Shutdown` 里 `StopPlugins` 逐个 `Close`（deactivate 3s → 强杀），不阻塞退出。
 
+## Hook 通道
+
+`hooks.go` 是宿主与插件之间的第四个通道（前三个是生命周期、工具、插件→宿主请求）。插件在清单里声明要拦截的事件，宿主在对应时机发 `hook/run`。
+
+7 个事件名固定为 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`PostToolUseFailure`、`Stop`，导出为 `HookEvent` 常量与 `HookEvents` 切片（顺序即展示顺序），判定用 `ValidHookEvent`。
+
+协议：宿主发 `hook/run`，params 为 `{"event":"<事件名>","payload":<原样载荷>,"deadlineMs":<剩余毫秒>}`；插件返回 `{"decision":"allow|ask|deny","text":"...","continue":true|false}`。`HookOutcome` 收敛后只有三个字段：`Decision`（空串与未知值都按 allow）、`Text`（改写文本，PostToolUse 两个事件用）、`Continue`（Stop 要求继续）。
+
+约定：
+
+- `NewHooks(proc)` 与 `NewTools` 一样在 `Start` 之前创建；`Run` 在进程未运行或连接为空时返回中文错误，不 panic。
+- 本包只发请求与解析答复。单次 5 秒超时、整链 5 秒总预算（两者取小，防止主线程上的 `Send` 被多插件串行拖死）、串行顺序、`allow < ask < deny` 的收紧规则、Stop 最多 3 次继续全部在 `internal/app/hooks.go`，不要搬进来——那是宿主的策略，不是协议。
+- 决策只能是收紧：插件返回比当前更松的值时 app 忽略并 warn。Payload 裁剪到 8KB 与凭据隐藏也在 app 侧，本包不碰载荷内容。
+
 ## 授权与通知通道
 
 `sessions/*` 与 `notifications/show` 能不能用，由 `grants.go` 与 `notify.go` 两层共同决定；本包只做判定，不读会话、不弹窗、不调系统通知，真正执行留给 app 层。
@@ -97,12 +112,12 @@
 `go test ./internal/plugins`。表驱动覆盖清单分类（合法最小、完整、各类非法、版本不兼容）、发现顺序与重名、MCP 合并且配置胜出、组件目录统计、授权两层判定与通知限流。
 
 - 传输层用 `net.Pipe` 内存管道（`newStreamTransport`）测往返、取消、EOF、乱序响应与 panic 守卫，不起进程。
-- 进程层用测试二进制自执行做插件：`os.Args[0]` + `-test.run=TestPluginHelperProcess`，用 `JAGENT_PLUGIN_HELPER` 选择 echo / silent / die / flaky / stubborn 模式，包内 `commandLine` 字段注入。不走 `node`、不联网。
+- 进程层用测试二进制自执行做插件：`os.Args[0]` + `-test.run=TestPluginHelperProcess`，用 `JAGENT_PLUGIN_HELPER` 选择 echo / silent / die / flaky / stubborn / hook / hook-echo / hook-silent 模式，包内 `commandLine` 字段注入。hook 模式按 `JAGENT_PLUGIN_HOOK_DECISION` / `_TEXT` / `_CONTINUE` 决定答复，`hook-echo` 把 params 原样放进 `text` 供载荷断言，`hook-silent` 不应答。不走 `node`、不联网。
 - 工具名构造与拆分是纯函数，用表驱动测清洗、超长与往返。
 - 授权与通知测试全部传显式 `now`（`baseTime`），不 Sleep、不读真实时钟。
 - 所有测试 `t.Setenv("HOME", t.TempDir())`，插件目录与日志都落在 `t.TempDir()`。覆盖率门槛 80%（当前 87%+）。
-- app 层的端到端链路（起真实 `exec` 子进程、工具注册与调用）在 `internal/app/plugin_e2e_test.go`，用 `-test.run=TestAppPluginHelperProcess` 做替身。
+- app 层的端到端链路（起真实 `exec` 子进程、工具注册与调用、hook 应答）在 `internal/app/plugin_e2e_test.go` 与 `internal/app/hooks_test.go`，用 `-test.run=TestAppPluginHelperProcess` 做替身；hook 应答按插件名读 `JAGENT_APP_PLUGIN_HOOK_*_<名字大写>` 环境变量。
 
 ## 后续阶段（未实现）
 
-7 个 hook 事件、授权弹框与审计日志、会话通道执行器（`sessions/list` / `read` / `send`）、系统通知的实际发送、插件工具卡展示细节都在前期其他阶段，见 `docs/specs/plugin-platform/`。本包已有 `toolname.go` 供 B6 与 F1 共用；`grants.go` 与 `notify.go` 的判定已就位，等 app 侧接线。
+授权弹框与审计日志、会话通道执行器（`sessions/list` / `read` / `send`）、系统通知的实际发送、插件工具卡展示细节仍在其他阶段，见 `docs/specs/plugin-platform/`。本包已有 `toolname.go` 供 B6 与 F1 共用；`grants.go` 与 `notify.go` 的判定已就位，等 app 侧接线。

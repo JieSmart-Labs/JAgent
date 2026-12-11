@@ -20,6 +20,13 @@ import (
 // TestAppPluginHelperProcess 是 app 层端到端测试用的插件替身：测试二进制
 // 用 -test.run 把自己拉起来，应答 lifecycle 与 tools/*。它只实现编排测试
 // 需要的最小协议：激活、关闭、工具表、工具调用（回显工具名）。
+//
+// hook/run 的应答按插件名从环境变量读取：JAGENT_APP_PLUGIN_HOOK_DECISION_<名字>
+// 指定决策（默认 allow），JAGENT_APP_PLUGIN_HOOK_TEXT_<名字> 是改写文本，
+// JAGENT_APP_PLUGIN_HOOK_CONTINUE_<名字>=1 要求继续，
+// JAGENT_APP_PLUGIN_HOOK_SILENT_<名字>=1 时不应答（测试超时）。设了
+// JAGENT_APP_PLUGIN_HOOK_LOG 时每次调用追加一行「名字 事件」，供测试断言
+// 串行顺序。
 func TestAppPluginHelperProcess(t *testing.T) {
 	if os.Getenv("JAGENT_APP_PLUGIN_HELPER") == "" {
 		return
@@ -31,6 +38,19 @@ func TestAppPluginHelperProcess(t *testing.T) {
 		}
 		os.Stdout.Write(append(body, '\n'))
 	}
+	logHook := func(text string) {
+		path := os.Getenv("JAGENT_APP_PLUGIN_HOOK_LOG")
+		if path == "" {
+			return
+		}
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return
+		}
+		fmt.Fprintln(f, text)
+		f.Close()
+	}
+	var pluginName string
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for scanner.Scan() {
@@ -50,7 +70,14 @@ func TestAppPluginHelperProcess(t *testing.T) {
 			write(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(message.ID), "result": result})
 		}
 		switch message.Method {
-		case "lifecycle/activate", "lifecycle/deactivate":
+		case "lifecycle/activate":
+			var params struct {
+				Name string `json:"name"`
+			}
+			_ = json.Unmarshal(message.Params, &params)
+			pluginName = params.Name
+			answer(map[string]any{})
+		case "lifecycle/deactivate":
 			answer(map[string]any{})
 		case "tools/list":
 			answer(map[string]any{"tools": []map[string]any{{
@@ -68,6 +95,31 @@ func TestAppPluginHelperProcess(t *testing.T) {
 				"type": "text",
 				"text": "echo:" + params.Name,
 			}}})
+		case "hook/run":
+			var params struct {
+				Event   string `json:"event"`
+				Payload any    `json:"payload"`
+			}
+			_ = json.Unmarshal(message.Params, &params)
+			logHook(pluginName + " " + params.Event)
+			suffix := strings.ToUpper(pluginName)
+			if os.Getenv("JAGENT_APP_PLUGIN_HOOK_SILENT_"+suffix) == "1" {
+				continue
+			}
+			if os.Getenv("JAGENT_APP_PLUGIN_HOOK_ECHO_"+suffix) == "1" {
+				// 原样回显整个 params，供测试断言载荷原封到达。
+				answer(map[string]any{"decision": "allow", "text": string(message.Params)})
+				continue
+			}
+			decision := os.Getenv("JAGENT_APP_PLUGIN_HOOK_DECISION_" + suffix)
+			if decision == "" {
+				decision = "allow"
+			}
+			answer(map[string]any{
+				"decision": decision,
+				"text":     os.Getenv("JAGENT_APP_PLUGIN_HOOK_TEXT_" + suffix),
+				"continue": os.Getenv("JAGENT_APP_PLUGIN_HOOK_CONTINUE_"+suffix) == "1",
+			})
 		}
 	}
 }

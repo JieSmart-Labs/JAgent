@@ -24,11 +24,12 @@ import (
 // 挤占模型上下文。
 const pluginToolLimit = 64
 
-// pluginRuntime 是一个插件进程及其工具通道。
+// pluginRuntime 是一个插件进程及其工具通道与 hook 通道。
 type pluginRuntime struct {
 	plugin plugins.Plugin
 	proc   *plugins.Process
 	tools  *plugins.Tools
+	hooks  *plugins.Hooks
 }
 
 // PluginProcState 返回插件进程的状态；没有进程（纯声明式插件或未信任）时
@@ -81,6 +82,7 @@ func (a *App) reconcilePluginProcs() {
 		kept = append(kept, rt)
 	}
 	a.PluginProcs = kept
+	a.refreshPluginHookMask()
 	a.StartPlugins()
 	a.RestartStoppedPlugins()
 	a.syncPluginTools()
@@ -121,12 +123,13 @@ func (a *App) StartPlugins() {
 func (a *App) startPlugin(p plugins.Plugin) {
 	proc := plugins.NewProcess(p, plugins.ProcessOptions{Workspace: a.WorkspaceRoot})
 	chs := plugins.NewTools(proc)
-	rt := &pluginRuntime{plugin: p, proc: proc, tools: chs}
+	rt := &pluginRuntime{plugin: p, proc: proc, tools: chs, hooks: plugins.NewHooks(proc)}
 	chs.OnToolsChanged(func() { a.onPluginToolsChanged(p.Name) })
 	// 插件向宿主发的请求（会话通道、通知）在这里路由；未授权的通道由处理器
 	// 自己拒绝。处理器只在主线程之外被调用，因此只读 captured 状态。
 	proc.OnRequest(a.pluginRequestHandler(p))
 	a.PluginProcs = append(a.PluginProcs, rt)
+	a.refreshPluginHookMask()
 	go func() {
 		defer a.Guard("plugin", "启动 "+p.Name)()
 		ctx, cancel := context.WithTimeout(context.Background(), plugins.ActivateTimeout+plugins.DeactivateTimeout)
@@ -211,6 +214,7 @@ func (a *App) StopPlugins() {
 		logx.Noticef("plugin", "closed %d plugin processes", len(a.PluginProcs))
 	}
 	a.PluginProcs = nil
+	a.refreshPluginHookMask()
 	if a.toolReg != nil {
 		a.toolReg.ReplaceSource(tool.SourcePlugin, nil)
 	}

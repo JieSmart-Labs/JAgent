@@ -98,6 +98,7 @@ func (a *App) RevokePluginTrust(name string) {
 			}
 		}
 		a.PluginProcs = kept
+		a.refreshPluginHookMask()
 		a.syncPluginTools()
 	}
 	a.savePreferences()
