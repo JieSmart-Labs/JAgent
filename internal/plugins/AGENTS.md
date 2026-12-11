@@ -79,16 +79,30 @@
 - 插件向宿主的请求经 `Process.OnRequest` 路由到 app；未接线的通道返回中文错误，不返回空结果。
 - 关闭：`Shutdown` 里 `StopPlugins` 逐个 `Close`（deactivate 3s → 强杀），不阻塞退出。
 
+## 授权与通知通道
+
+`sessions/*` 与 `notifications/show` 能不能用，由 `grants.go` 与 `notify.go` 两层共同决定；本包只做判定，不读会话、不弹窗、不调系统通知，真正执行留给 app 层。
+
+授权是两层，顺序不能换：
+
+1. **声明层**：清单 `grants` 里没有这个名字，宿主永远不开放。清单是外部数据，解析时保留了原样，比对前先 `TrimSpace`；不在 `GrantList` 白名单里的自称通道同样按未声明拒绝。声明层不通过时 `Authorize` 返回**拒绝**而不是空结果，插件改清单后必须重新走一遍信任。
+2. **批准层**：声明了也要用户同意。运行时批准状态按「插件名 + grant」记在 `Grants` 里，`Set(plugin, grant, false)` 等于撤销，`RevokeAll` 清掉一个插件的全部记录（禁用、卸载、改名时调用）。
+
+`Authorize(m, grant)` 通过返回 nil，否则返回 `*GrantDenial`（`Plugin` / `Grant` / `Declared` 三个字段）。`Code()` 只有两个值：`grant_not_declared`（含未知通道）与 `grant_not_approved`；`Error()` 是中文原因。调用方按码分支，不匹配文案。
+
+通知通道限流（`NotifyLimiter`）按插件各自计数：`NotifyPerMinute` 1 条/分钟、`NotifyPerDay` 20 条/24 小时。窗口是滚动 24 小时而不是自然日，避免零点前后各刷一轮绕开限制。`Allow(plugin, now)` 只在放行时记录时间戳，判定时顺手清掉 24 小时前的记录，表不会无限增长；先判日上限再判分钟上限，让额度用完时的原因更准确。`FormatNotification` 给标题加「`<插件>` · 」前缀，标题为空时用正文第一个非空行兜底，仍为空则退回「通知」。
+
 ## 测试
 
-`go test ./internal/plugins`。表驱动覆盖清单分类（合法最小、完整、各类非法、版本不兼容）、发现顺序与重名、MCP 合并且配置胜出、组件目录统计。
+`go test ./internal/plugins`。表驱动覆盖清单分类（合法最小、完整、各类非法、版本不兼容）、发现顺序与重名、MCP 合并且配置胜出、组件目录统计、授权两层判定与通知限流。
 
 - 传输层用 `net.Pipe` 内存管道（`newStreamTransport`）测往返、取消、EOF、乱序响应与 panic 守卫，不起进程。
 - 进程层用测试二进制自执行做插件：`os.Args[0]` + `-test.run=TestPluginHelperProcess`，用 `JAGENT_PLUGIN_HELPER` 选择 echo / silent / die / flaky / stubborn 模式，包内 `commandLine` 字段注入。不走 `node`、不联网。
 - 工具名构造与拆分是纯函数，用表驱动测清洗、超长与往返。
+- 授权与通知测试全部传显式 `now`（`baseTime`），不 Sleep、不读真实时钟。
 - 所有测试 `t.Setenv("HOME", t.TempDir())`，插件目录与日志都落在 `t.TempDir()`。覆盖率门槛 80%（当前 87%+）。
 - app 层的端到端链路（起真实 `exec` 子进程、工具注册与调用）在 `internal/app/plugin_e2e_test.go`，用 `-test.run=TestAppPluginHelperProcess` 做替身。
 
 ## 后续阶段（未实现）
 
-7 个 hook 事件、`grants` 校验与授权弹框、会话通道与系统通知、插件工具卡展示细节在前期其他阶段，见 `docs/specs/plugin-platform/`。本包已有 `toolname.go` 供 B6 与 F1 共用。
+7 个 hook 事件、授权弹框与审计日志、会话通道执行器（`sessions/list` / `read` / `send`）、系统通知的实际发送、插件工具卡展示细节都在前期其他阶段，见 `docs/specs/plugin-platform/`。本包已有 `toolname.go` 供 B6 与 F1 共用；`grants.go` 与 `notify.go` 的判定已就位，等 app 侧接线。
