@@ -201,9 +201,13 @@ func (a *App) modelByRef(ref string) (ProviderConfig, ModelConfig, bool) {
 }
 
 // subagentSpecs 返回某个子代理可用的工具：explore 只有只读四件；general
-// 拿到除 task 外的全部内置工具，从而不能继续嵌套。计划模式强制降到只读。
+// 拿到除 task 外的全部注册工具（含 MCP 与插件工具），从而不能继续嵌套。
+// 计划模式强制降到只读。自定义白名单可以写任意注册表里的名字，写错的名字
+// 直接跳过，不报错。
 func (a *App) subagentSpecs(def Agent, planMode bool) []ToolSpec {
-	all := builtinToolSpecs()
+	reg := a.toolRegistry()
+	a.syncMCPTools(reg)
+	all := reg.Specs(false)
 	byName := make(map[string]ToolSpec, len(all))
 	for _, spec := range all {
 		byName[spec.Name] = spec
@@ -585,11 +589,19 @@ func (a *App) executeToolIn(ctx context.Context, call *ToolCall, specs []ToolSpe
 			logx.Noticef("agent", "subagent tool %s ok took=%v bytes=%d", call.Name, time.Since(start), len(res.Text))
 		}
 	}()
-	spec, _ := specNamed(specs, call.Name)
+	// 子代理只执行自己拿到的工具集里的名字：注册表里有但不在本次白名单里的
+	// 工具不下发，也不执行。
+	spec, ok := specNamed(specs, call.Name)
+	if !ok {
+		return unimplementedTool(call.Name)
+	}
+	if executed, ok := a.executeRegistered(ctx, call, skills); ok {
+		return executed
+	}
 	if strings.HasPrefix(call.Name, McpToolPrefix) {
 		return a.callMCPTool(ctx, call)
 	}
-	return a.runBuiltinTool(ctx, call, spec, skills)
+	return unimplementedTool(spec.Name)
 }
 
 // callStepLabel 把一次调用写成一行步骤，如「正在读取 main.go」。

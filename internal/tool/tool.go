@@ -14,6 +14,9 @@ import (
 // MCPPrefix 是 MCP 工具名的固定前缀：mcp__<server>__<tool>。
 const MCPPrefix = "mcp__"
 
+// PluginPrefix 是插件工具名的固定前缀：plugin__<plugin>__<tool>。
+const PluginPrefix = "plugin__"
+
 // 三档审批模式。
 const (
 	PermissionAsk  = 0
@@ -60,6 +63,9 @@ const (
 	RiskExec
 	RiskNetwork
 	RiskMCP
+	// RiskPlugin 是插件进程提供的工具。它与插件代码同权限、内容不受信任，
+	// 按「至少等于执行命令」处理：在替我审批模式下同样按 Destructive 询问。
+	RiskPlugin
 )
 
 // Label 是显示给用户的风险名称。
@@ -79,6 +85,8 @@ func (r Risk) Label() string {
 		return "访问网络"
 	case RiskMCP:
 		return "MCP 工具"
+	case RiskPlugin:
+		return "插件工具"
 	}
 	return "工具"
 }
@@ -281,15 +289,20 @@ func NeedsApproval(mode int, risk Risk, spec Spec, name, arguments string) bool 
 			return true
 		}
 		return spec.Destructive
+	case RiskPlugin:
+		// 插件工具是插件的任意代码，没办法像命令那样命中风险词表，因此
+		// 取「至少等于执行命令」的严格侧：询问与替我审批模式都要问，
+		// 完全访问模式在前面已直接放行。
+		return true
 	}
 	return true
 }
 
 // ApprovalKey 命名"总是允许"覆盖的范围：一个工具、命令首词、域名，或
-// 单个 MCP 工具。它是会话级的，宽 key 的效果在下次调用时可见。
+// 单个 MCP、插件工具。它是会话级的，宽 key 的效果在下次调用时可见。
 func ApprovalKey(name, arguments string) string {
 	switch {
-	case strings.HasPrefix(name, MCPPrefix):
+	case strings.HasPrefix(name, MCPPrefix), strings.HasPrefix(name, PluginPrefix):
 		return name
 	case name == "bash":
 		fields := strings.Fields(ArgString(arguments, "command"))

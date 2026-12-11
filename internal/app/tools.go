@@ -38,6 +38,7 @@ const (
 	RiskExec         = tool.RiskExec
 	RiskNetwork      = tool.RiskNetwork
 	RiskMCP          = tool.RiskMCP
+	RiskPlugin       = tool.RiskPlugin
 )
 
 func objectSchema(props map[string]any, required ...string) map[string]any {
@@ -50,30 +51,31 @@ func booleanProperty(description string) map[string]any { return tool.BooleanPro
 
 func builtinToolSpecs() []ToolSpec { return tool.BuiltinSpecs() }
 
-// toolSpecs 是请求携带的工具目录：内置工具加上 MCP 工具。计划模式会去掉
-// 所有可能改动机器的工具。
+// toolSpecs 是请求携带的工具目录，取自注册表：内置、MCP 与插件工具都在
+// 同一张表里，计划模式会去掉所有可能改动机器的工具。MCP 的工具在每次取表
+// 前同步一次，列表没变时是空操作。
 func (a *App) toolSpecs(planMode bool) []ToolSpec {
-	specs := builtinToolSpecs()
-	if a.Mcp != nil {
-		specs = append(specs, a.Mcp.Specs()...)
-	}
-	if !planMode {
-		return specs
-	}
-	kept := specs[:0]
-	for _, spec := range specs {
-		if !spec.Mutating {
-			kept = append(kept, spec)
-		}
-	}
-	return kept
+	reg := a.toolRegistry()
+	a.syncMCPTools(reg)
+	return reg.Specs(planMode)
 }
 
-// toolSpecNamed 按名称查找一个工具。
+// ToolSpecNamed 按名称查找一个工具。注册表里没有时依次退回内置目录与
+// MCP 快照，让「白名单里写了但当前没有注册」的名字仍能拿到 schema。
 func (a *App) ToolSpecNamed(name string) (ToolSpec, bool) {
-	for _, spec := range a.toolSpecs(false) {
+	if entry, ok := a.toolRegistry().Lookup(name); ok {
+		return entry.Spec, true
+	}
+	for _, spec := range builtinToolSpecs() {
 		if spec.Name == name {
 			return spec, true
+		}
+	}
+	if a.Mcp != nil {
+		for _, spec := range a.Mcp.Specs() {
+			if spec.Name == name {
+				return spec, true
+			}
 		}
 	}
 	return ToolSpec{}, false
@@ -85,6 +87,8 @@ func (a *App) ToolRiskOf(call *ToolCall, spec ToolSpec) ToolRisk {
 	switch {
 	case strings.HasPrefix(call.Name, McpToolPrefix):
 		return RiskMCP
+	case strings.HasPrefix(call.Name, tool.PluginPrefix):
+		return RiskPlugin
 	case spec.Name == "bash":
 		return RiskExec
 	case spec.Name == "fetch":
@@ -134,10 +138,15 @@ func (a *App) executeTool(ctx context.Context, call *ToolCall, skills []Skill) T
 				res = ToolResult{Text: fmt.Sprintf("工具崩溃：%v", r), IsError: true}
 			}
 		}()
-		if strings.HasPrefix(call.Name, McpToolPrefix) {
+		executed, ok := a.executeRegistered(ctx, call, skills)
+		if ok {
+			res = executed
+		} else if strings.HasPrefix(call.Name, McpToolPrefix) {
+			// MCP 工具被同名条目挤掉时仍按前缀交给管理器，保持前缀的原有
+			// 语义，不因为注册表里的冲突变成「没有实现」。
 			res = a.callMCPTool(ctx, call)
 		} else {
-			res = a.runBuiltinTool(ctx, call, spec, skills)
+			res = unimplementedTool(spec.Name)
 		}
 	}()
 	res.Text = TruncateToolText(res.Text)
@@ -147,41 +156,6 @@ func (a *App) executeTool(ctx context.Context, call *ToolCall, skills []Skill) T
 		logx.Noticef("tool", "%s status=ok took=%v bytes=%d", call.Name, time.Since(start), len(res.Text))
 	}
 	return res
-}
-
-// runBuiltinTool 分派应用自带的工具。
-func (a *App) runBuiltinTool(ctx context.Context, call *ToolCall, spec ToolSpec, skills []Skill) ToolResult {
-	switch spec.Name {
-	case "read_file":
-		return a.ReadFileTool(call)
-	case "write_file":
-		return a.WriteFileTool(call)
-	case "edit_file":
-		return a.EditFileTool(call)
-	case "list_dir":
-		return a.ListDirTool(call)
-	case "glob":
-		return a.GlobTool(call)
-	case "grep":
-		return a.GrepTool(call)
-	case "bash":
-		return a.BashTool(ctx, call)
-	case "fetch":
-		return a.FetchTool(ctx, call)
-	case "skill":
-		return a.SkillTool(call, skills)
-	case "task":
-		return a.TaskTool(call)
-	case "agent":
-		return a.AgentTool(call)
-	case "session":
-		return a.SessionTool(call)
-	case "session_list":
-		return a.SessionListTool(call)
-	case "todo_write":
-		return a.TodoWriteTool(call)
-	}
-	return ToolResult{Text: "这个工具还没有实现：" + spec.Name, IsError: true}
 }
 
 // TaskTool 启动一个子代理并立即返回，把会话标识写进工具卡以便界面跳转。

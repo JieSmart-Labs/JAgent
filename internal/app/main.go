@@ -9,6 +9,7 @@ import (
 	"jagent/internal/appearance"
 	"jagent/internal/asr"
 	"jagent/internal/plugins"
+	"jagent/internal/tool"
 	"jagent/internal/voice/sherpa"
 
 	"github.com/egoist/mygo"
@@ -175,6 +176,11 @@ type App struct {
 	// 配置列出的 MCP 服务器，以及连接它们的管理器。
 	Mcp        *McpManager
 	McpServers []McpServerConfig
+	// toolReg 是模型可见工具的唯一来源：首次取工具表时登记内置工具，
+	// toolRegOnce 串行化这次构造，后台回调与视图线程都可能先到。MCP 与
+	// 插件工具由各自来源在工具列表变化时整批替换。
+	toolReg     *tool.Registry
+	toolRegOnce sync.Once
 	// Plugins 是发现到的插件。McpServers 只存配置里的服务器；插件带来的
 	// 服务器由 mergedMCPServers 在内存里并进来，不写回配置文件。
 	Plugins []plugins.Plugin
