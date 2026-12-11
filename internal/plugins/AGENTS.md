@@ -1,15 +1,16 @@
 # internal/plugins
 
-插件的发现与清单校验。本包只处理**声明式组件**（技能、子代理、MCP 服务器）；可执行组件（`main` + `runtime`）在前期只做清单校验，不启动进程。
+插件的发现、清单校验与**插件进程**。声明式组件（技能、子代理、MCP 服务器）走清单；可执行组件（`main` + `runtime`）由本包的进程层启动，通过换行分隔的 JSON-RPC 2.0 over stdio 交换消息。
 
 ## 职责边界
 
 - 读 `plugin.json`、校验清单、把诊断分类成 `ok` / `invalid` / `incompatible`。
 - 扫描插件目录，同名先到先得（工作区胜过用户目录）。
 - 把清单里的组件路径交给调用方；本包不读 `SKILL.md`、不解析子代理定义、不连接 MCP。
+- 起停插件进程、收发 JSON-RPC、把 `tools/list` / `tools/call` 转成 `[]tool.Spec` 与 `tool.Result`。
 - 不 import `internal/app`、任何 `internal/ui` 包，也不 import `internal/mcp`。
 
-`internal/app/plugins.go` 是唯一调用点：它把本包的结果并进 `App.Skills`、`App.Agents` 与 MCP 服务器列表。
+`internal/app` 是唯一调用点：声明式部分并进 `App.Skills`、`App.Agents` 与 MCP 服务器列表，进程部分交给 C4 阶段的编排；本包不自己做工具名加前缀与注册表登记。
 
 ## 目录结构
 
@@ -19,7 +20,7 @@
   plugin.json
   skills/<skill>/SKILL.md
   agents/<agent>.md
-  main.js | ./bin/<binary>           # 可选，前期不运行
+  main.js | ./bin/<binary>           # 可选；runtime 为 node 或 exec 时由进程层启动
 ```
 
 发现顺序由 `Roots(workspace, home)` 给出：工作区在前，用户目录在后。`Discover` 遍历时只认目录，隐藏目录与非目录跳过；同名插件后到者被跳过并记一条 `Verbosef`。
@@ -45,10 +46,36 @@
 - `MergeMCP(configured, list)` 返回配置在前、插件在后的合并列表；同名时配置胜出，插件那条被跳过并返回一条诊断。**合并结果不写回 `config.json`**——配置是持久化契约，卸载插件后不该留孤儿条目。
 - `ComponentCount` 供 `/plugins` 与设置页统计；`NameForPath` 给某个技能或子代理路径反查所属插件。
 
+## 插件进程
+
+三个文件分工：`transport.go` 只管协议，`proc.go` 管起停与崩溃预算，`tools.go` 把工具通道接上。
+
+| 文件 | 内容 |
+|---|---|
+| `transport.go` | `Transport`：请求/响应、通知、插件→宿主的请求；待答表按 id 索引；ctx 取消发 `notifications/cancelled` 并立刻返回 |
+| `proc.go` | `Process`：`Start`/`Stop`/`Close`、`ProcState`、激活 10 秒与关闭 3 秒时限、5 分钟 3 次崩溃预算 |
+| `tools.go` | `Tools`：`List`（`tools/list` → `[]tool.Spec`）、`Call`（`tools/call` → `tool.Result`）、`OnToolsChanged` |
+
+约定：
+
+- 协议为 JSON-RPC 2.0、换行分隔；`requestHandler` / `notifyHandler` 都可以为 nil，nil 时未知请求回 `-32601`。
+- 写一侧加锁；`Close` 不抢写锁，直接关闭写端，让卡住的写入立刻出错。
+- 进程组与环境统一用 `internal/execenv`：`ConfigureProcess`、`KillProcessGroup`、`EnvironWithPath`。
+- stderr 默认丢弃，`JAGENT_LOG_MCP_STDERR=1` 才写 debug 日志（与 MCP 共用开关，不新造）。
+- 进程状态是 `ProcState`（`inactive` / `starting` / `running` / `failed` / `stopped`），与清单层面的 `State` 是两回事，不要混用。
+- 崩溃：非 `Stop`/`Close` 期间退出记 `failed`；5 分钟内累计 3 次（含自动重启失败）转 `stopped` 并停止自动重启，`Start` 手动重试可恢复并清空预算。
+- 后台读取、stderr、进程回收、监视循环与工具变更回调都有 panic 守卫（`logx.Panicf`），读取循环崩掉时等待中的请求立刻失败。
+- 工具名保持插件原名；`plugin__<插件>__` 前缀由 app 层加，本包不拼。
+- `ProcessOptions` 的 `ActivateTimeout`/`DeactivateTimeout`/`RestartDelay` 只给测试用，生产调用点传零值；`commandLine` 不导出，只有同包测试能设置，因此绕不过 `main`/`runtime` 校验。
+
 ## 测试
 
-`go test ./internal/plugins`。表驱动覆盖清单分类（合法最小、完整、各类非法、版本不兼容）、发现顺序与重名、MCP 合并且配置胜出、组件目录统计。所有涉及目录的测试用 `t.TempDir()`，不读写真实 `~/.jagent`。
+`go test ./internal/plugins`。表驱动覆盖清单分类（合法最小、完整、各类非法、版本不兼容）、发现顺序与重名、MCP 合并且配置胜出、组件目录统计。
+
+- 传输层用 `net.Pipe` 内存管道（`newStreamTransport`）测往返、取消、EOF、乱序响应与 panic 守卫，不起进程。
+- 进程层用测试二进制自执行做插件：`os.Args[0]` + `-test.run=TestPluginHelperProcess`，用 `JAGENT_PLUGIN_HELPER` 选择 echo / silent / die / flaky / stubborn 模式，包内 `commandLine` 字段注入。不走 `node`、不联网。
+- 所有测试 `t.Setenv("HOME", t.TempDir())`，插件目录与日志都落在 `t.TempDir()`。覆盖率门槛 80%（当前 86%+）。
 
 ## 后续阶段（未实现）
 
-插件进程（JSON-RPC over stdio）、`tools/list` / `tools/call`、7 个 hook 事件、`grants` 校验与授权弹框、会话通道与系统通知都在前期其他阶段，见 `docs/specs/plugin-platform/`。
+7 个 hook 事件、`grants` 校验与授权弹框、会话通道与系统通知、工具名加前缀并与注册表挂钩都在前期其他阶段，见 `docs/specs/plugin-platform/`。
