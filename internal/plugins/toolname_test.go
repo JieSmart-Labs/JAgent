@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestPluginToolName 覆盖拼接与清洗：正常、含非法字符、超长、空入参。
-func TestPluginToolName(t *testing.T) {
+// TestPluginToolNameSanitizes 覆盖拼接与清洗：正常、含非法字符、超长、空入参。
+func TestPluginToolNameSanitizes(t *testing.T) {
 	cases := []struct {
 		name   string
 		plugin string
@@ -16,6 +16,7 @@ func TestPluginToolName(t *testing.T) {
 		{name: "普通", plugin: "demo", tool: "search", want: "plugin__demo__search"},
 		{name: "连字符保留", plugin: "my-plugin", tool: "do-it", want: "plugin__my-plugin__do-it"},
 		{name: "中文工具名退回 tool", plugin: "demo", tool: "读文件", want: "plugin__demo__tool"},
+		{name: "斜杠与空格", plugin: "my plugin/v2", tool: "tools read", want: "plugin__my_plugin_v2__tools_read"},
 		{name: "点号换成下划线", plugin: "a.b", tool: "c.d", want: "plugin__a_b__c_d"},
 		{name: "插件为空", plugin: "", tool: "x", want: ""},
 		{name: "工具为空退回 tool", plugin: "demo", tool: "", want: "plugin__demo__tool"},
@@ -27,8 +28,8 @@ func TestPluginToolName(t *testing.T) {
 	}
 }
 
-// TestPluginToolNameTruncates 检查超长名字被压在上限内，且插件名不被砍掉。
-func TestPluginToolNameTruncates(t *testing.T) {
+// TestPluginToolNameLengthCap 检查超长名字被压在上限内，且插件名不被砍掉。
+func TestPluginToolNameLengthCap(t *testing.T) {
 	plugin := "demo"
 	tool := strings.Repeat("x", 200)
 	got := PluginToolName(plugin, tool)
@@ -45,8 +46,8 @@ func TestPluginToolNameTruncates(t *testing.T) {
 	}
 }
 
-// TestSplitPluginToolName 覆盖往返与非法输入。
-func TestSplitPluginToolName(t *testing.T) {
+// TestSplitPluginToolNameShape 覆盖往返与非法输入。
+func TestSplitPluginToolNameShape(t *testing.T) {
 	plugin, toolName, ok := SplitPluginToolName("plugin__demo__search")
 	if !ok || plugin != "demo" || toolName != "search" {
 		t.Fatalf("split = %q,%q,%v", plugin, toolName, ok)
@@ -59,6 +60,15 @@ func TestSplitPluginToolName(t *testing.T) {
 	for _, bad := range []string{"", "mcp__a__b", "plugin__", "plugin__demo", "plugin____x", "plugin__x__"} {
 		if _, _, ok := SplitPluginToolName(bad); ok {
 			t.Fatalf("%q should not split", bad)
+		}
+	}
+
+	// 往返：拆回来的两个名字再拼一次必须与原名相同。
+	for _, pair := range [][2]string{{"demo", "echo"}, {"my_plugin", "read_file"}, {"p1", "t2"}} {
+		built := PluginToolName(pair[0], pair[1])
+		plugin, toolName, ok := SplitPluginToolName(built)
+		if !ok || plugin != pair[0] || toolName != pair[1] {
+			t.Fatalf("round trip %q: got (%q, %q, %v)", built, plugin, toolName, ok)
 		}
 	}
 }
