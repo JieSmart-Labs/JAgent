@@ -465,6 +465,7 @@ func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context,
 	uisidebar.RenameDialog(a, c)
 	confirmDialog(a, c)
 	trustPluginDialog(a, c)
+	grantDialog(a, c)
 	savePromptDialog(a, c)
 }
 

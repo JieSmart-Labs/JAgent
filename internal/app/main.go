@@ -198,6 +198,41 @@ type App struct {
 	// 两者都不再重复询问，升级版本后重新询问。
 	PluginTrust    []string
 	PluginDeclined []string
+	// PluginGrants 与 PluginGrantDeclined 是用户对插件宿主通道（sessions.read、
+	// sessions.write、notifications）的态度，键为「插件名@grant」。批准过的
+	// 通道放行，拒绝过的保持关闭且不再询问。两者都随偏好落盘。
+	PluginGrants        []string
+	PluginGrantDeclined []string
+	// pluginGrants 是 PluginGrants 的运行时形态，供通道请求快速判定；延迟
+	// 构造，首次判定时用 PluginGrants 灌入。并发安全靠 Grants 自己的锁。
+	pluginGrants *plugins.Grants
+	// pluginGrantMu 保护 pluginGrants 的延迟构造与两份批准列表的读写：请求
+	// 来自插件读取协程，偏好字段只在主线程改，读取前先过这把锁。
+	pluginGrantMu sync.Mutex
+	// grantAskOnce、grantAskSlots 实现授权询问的串行槽位：并发询问排队，
+	// 一次只开一个框。槽位第一次使用时构造。
+	grantAskOnce  sync.Once
+	grantAskSlots chan struct{}
+	// pluginNotifyLimiter 按插件记录通知发送时间；延迟构造。
+	pluginNotifyLimiter *plugins.NotifyLimiter
+	pluginNotifyMu      sync.Mutex
+	// PluginGrantApprover 让测试代替界面回答通道授权框；非 nil 时优先于弹框。
+	PluginGrantApprover func(plugin, grant string) bool
+	// PluginNotifier 让测试替代真实系统通知；非 nil 时直接调用，不再要求
+	// 窗口。生产路径为 nil，走 mygo 的通知。
+	PluginNotifier func(plugin, id, title, body string) error
+	// pluginMainTimeout 覆盖通道等待主线程的上限，只给测试模拟「主线程被
+	// hook 占住」；零值用 pluginMainWait。
+	pluginMainTimeout time.Duration
+	// pluginMainSubmit 替代 Window.Update 投递到主线程，只给测试用；返回
+	// false 表示投递失败（等价于主线程不可达）。
+	pluginMainSubmit func(fn func()) bool
+	// GrantOpen 是通道授权框的开关；GrantPlugin 与 GrantName 是正在询问的
+	// 插件与 grant，GrantAnswer 是等待中的应答通道。只在主线程读写。
+	GrantOpen   bool
+	GrantPlugin string
+	GrantName   string
+	GrantAnswer chan bool
 	// pluginToolsMu 保护 pluginToolCount：工具重建可能来自插件读取协程，
 	// 统计值只供 /plugins 与设置页读。
 	pluginToolsMu   sync.Mutex

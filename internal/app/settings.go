@@ -10,6 +10,7 @@ import (
 	"jagent/internal/appearance"
 	"jagent/internal/config"
 	"jagent/internal/logx"
+	"jagent/internal/plugins"
 
 	"github.com/egoist/mygo"
 )
@@ -52,6 +53,8 @@ func ReadSettings(path string) AppSettings {
 	s.UIZoom = saved.UIZoom
 	s.PluginTrust = cleanKeys(saved.PluginTrust)
 	s.PluginDeclined = cleanKeys(saved.PluginDeclined)
+	s.PluginGrants = cleanKeys(saved.PluginGrants)
+	s.PluginGrantDeclined = cleanKeys(saved.PluginGrantDeclined)
 	return s
 }
 
@@ -90,6 +93,40 @@ func cleanPluginTrust(list []string) []string {
 		return nil
 	}
 	return kept
+}
+
+// cleanPluginGrants 只留下「插件名@grant」两段都非空、且 grant 在
+// plugins.GrantList 白名单里的通道键。越界或手写的键既不会放行任何通道，
+// 留着只会让下次启动的判定多一个分支。
+func cleanPluginGrants(list []string) []string {
+	out := cleanKeys(list)
+	kept := out[:0]
+	for _, key := range out {
+		i := strings.LastIndex(key, "@")
+		if i <= 0 || i == len(key)-1 {
+			continue
+		}
+		if !pluginGrantKnown(key[i+1:]) {
+			continue
+		}
+		kept = append(kept, key)
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept
+}
+
+// pluginGrantKnown 报告 grant 是否在白名单里；比对前先去掉两端空白，与
+// plugins.Authorize 的比对口径一致。
+func pluginGrantKnown(grant string) bool {
+	grant = strings.TrimSpace(grant)
+	for _, known := range plugins.GrantList {
+		if known == grant {
+			return true
+		}
+	}
+	return false
 }
 
 // writeSettings 保存偏好。
@@ -147,6 +184,10 @@ func (a *App) LoadSettings() {
 	// 缺版本的记录无法对上任何插件，留着只会让降级判断多一个分支。
 	a.PluginTrust = cleanPluginTrust(s.PluginTrust)
 	a.PluginDeclined = cleanPluginTrust(s.PluginDeclined)
+	// 通道批准记录是「插件名@grant」的集合；grant 必须在白名单里，否则
+	// 那份记录永远不会被 Authorize 认可。
+	a.PluginGrants = cleanPluginGrants(s.PluginGrants)
+	a.PluginGrantDeclined = cleanPluginGrants(s.PluginGrantDeclined)
 	// 这里只记用户选过的档位：真正的缩放要读屏幕工作区，而 mygo.Screen 只在
 	// App.Run 之后可用，所以留给窗口创建时解析（root.Run）。没有保存过档位
 	// 时保持 0，表示按屏幕自动推导。
@@ -188,18 +229,20 @@ func (a *App) savePreferences() {
 	workspace := a.WorkspaceRoot
 	suggestNext := a.SuggestNext
 	s := AppSettings{
-		Theme:            theme,
-		Model:            a.Model,
-		Workspace:        workspace,
-		SubagentProvider: a.SubagentProvider,
-		SubagentModel:    a.SubagentModel,
-		VoiceLocale:      a.VoiceLocale,
-		VoiceDevice:      a.VoiceDevice,
-		VoiceEngine:      string(a.VoiceEngine),
-		VoiceMirror:      a.VoiceMirror,
-		SuggestNext:      &suggestNext,
-		PluginTrust:      a.PluginTrust,
-		PluginDeclined:   a.PluginDeclined,
+		Theme:               theme,
+		Model:               a.Model,
+		Workspace:           workspace,
+		SubagentProvider:    a.SubagentProvider,
+		SubagentModel:       a.SubagentModel,
+		VoiceLocale:         a.VoiceLocale,
+		VoiceDevice:         a.VoiceDevice,
+		VoiceEngine:         string(a.VoiceEngine),
+		VoiceMirror:         a.VoiceMirror,
+		SuggestNext:         &suggestNext,
+		PluginTrust:         a.PluginTrust,
+		PluginDeclined:      a.PluginDeclined,
+		PluginGrants:        a.PluginGrants,
+		PluginGrantDeclined: a.PluginGrantDeclined,
 	}
 	// 自动档位不写字段，让下次启动继续按屏幕推导：写死后换屏就不会再自动适配。
 	if a.UIScaleChoice > 0 {

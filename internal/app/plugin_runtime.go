@@ -328,17 +328,17 @@ func appendUniqueKey(list []string, key string) []string {
 	return append(list, key)
 }
 
-// pluginRequestHandler 构造插件向宿主发请求时的路由。未实现的通道返回明确
-// 错误，不返回空结果——插件据此能看出「宿主不支持」而不是「没有数据」。
+// pluginRequestHandler 构造插件向宿主发请求时的路由。sessions/* 与
+// notifications/show 先过授权，再交给 plugin_channels.go 的执行器；未知方法
+// 返回明确错误，不返回空结果——插件据此能看出「宿主不支持」而不是「没有
+// 数据」。
 func (a *App) pluginRequestHandler(p plugins.Plugin) func(ctx context.Context, method string, params json.RawMessage) (any, error) {
-	return func(_ context.Context, method string, _ json.RawMessage) (any, error) {
+	return func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		logx.Verbosef("plugin", "%s requested %s", p.Name, method)
-		switch method {
-		case "sessions/list", "sessions/read", "sessions/send", "notifications/show":
-			return nil, errPluginChannelUnavailable(method)
-		default:
-			return nil, &pluginMethodError{method: method}
+		if pluginChannelMethods[method] {
+			return a.handlePluginChannel(ctx, p, method, params)
 		}
+		return nil, &pluginMethodError{method: method}
 	}
 }
 
@@ -347,18 +347,6 @@ type pluginMethodError struct{ method string }
 
 func (e *pluginMethodError) Error() string {
 	return "插件请求了宿主不支持的方法：" + e.method
-}
-
-// errPluginChannelUnavailable 是通道未接线时的错误。授权与通道本身在后续
-// 阶段实现，这里先给出可辨认的拒绝，而不是让插件以为通道可用但没数据。
-func errPluginChannelUnavailable(method string) error {
-	return &channelUnavailableError{method: method}
-}
-
-type channelUnavailableError struct{ method string }
-
-func (e *channelUnavailableError) Error() string {
-	return "宿主通道暂未开放：" + e.method
 }
 
 // pluginProcLabel 把进程状态翻成中文，供 /plugins 与设置页标注；没有进程时

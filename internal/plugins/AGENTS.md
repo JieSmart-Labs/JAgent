@@ -92,6 +92,16 @@
 
 通知通道限流（`NotifyLimiter`）按插件各自计数：`NotifyPerMinute` 1 条/分钟、`NotifyPerDay` 20 条/24 小时。窗口是滚动 24 小时而不是自然日，避免零点前后各刷一轮绕开限制。`Allow(plugin, now)` 只在放行时记录时间戳，判定时顺手清掉 24 小时前的记录，表不会无限增长；先判日上限再判分钟上限，让额度用完时的原因更准确。`FormatNotification` 给标题加「`<插件>` · 」前缀，标题为空时用正文第一个非空行兜底，仍为空则退回「通知」。
 
+## app 侧接线
+
+`internal/app/plugin_auth.go` 与 `plugin_channels.go` 把本包的两层判定接到真实通道上：
+
+- **批准持久化**：`settings.json` 的 `plugin_grants` / `plugin_grant_declined`，键为 `插件名@grant`（`config.PluginGrantKey`）。`ReadSettings` 去空串与重复，`LoadSettings` 再按 `GrantList` 白名单清洗，`savePreferences` 写出；`App.pluginGrants` 是延迟构造的运行时 `*plugins.Grants`，首次判定时用批准记录灌入。
+- **询问顺序**：未声明 → 直接回 `grant_not_declared`，不弹框；声明未批准且没拒绝过 → 弹一次授权框；批准 → `Set(true)` 并写偏好；拒绝 → `Set(false)`、写拒绝列表并落盘。拒绝记录存在时不再询问，通道保持关闭。超时（20 秒，短于 Transport 的 30 秒应答窗口）或没有窗口按「这次没批准」处理，不写拒绝列表，下次仍会问。
+- **拒绝码怎么到插件**：`Process.OnRequest` 的适配层只把 `error.Error()` 写进 JSON-RPC `error.message`，没有 data 字段，因此拒绝码以方括号前缀拼在文案开头，例如 `[grant_not_approved] 插件 demo 的 sessions.read 通道已被你拒绝…`。插件按前缀取值，不匹配后面的中文。
+- **审计**：每次批准或撤销写一条 `logx.Noticef`，只有插件名与 grant，不含会话标题、消息正文或通知正文。授权框文案在 `app.PluginGrantMessage` / `PluginGrantTitle`，按 spec 第 9 节写清「grant 只控制宿主通道，不改变插件进程已有的文件与网络权限」。
+- **来源标注**：`sessions/send` 写入的消息 `Source = "plugin:<插件名>"`；`internal/ui/chat` 对它按用户气泡渲染，并在气泡上方加一行「来自插件 <名>」。
+
 ## 测试
 
 `go test ./internal/plugins`。表驱动覆盖清单分类（合法最小、完整、各类非法、版本不兼容）、发现顺序与重名、MCP 合并且配置胜出、组件目录统计、授权两层判定与通知限流。
@@ -101,8 +111,9 @@
 - 工具名构造与拆分是纯函数，用表驱动测清洗、超长与往返。
 - 授权与通知测试全部传显式 `now`（`baseTime`），不 Sleep、不读真实时钟。
 - 所有测试 `t.Setenv("HOME", t.TempDir())`，插件目录与日志都落在 `t.TempDir()`。覆盖率门槛 80%（当前 87%+）。
-- app 层的端到端链路（起真实 `exec` 子进程、工具注册与调用）在 `internal/app/plugin_e2e_test.go`，用 `-test.run=TestAppPluginHelperProcess` 做替身。
+- app 层的端到端链路（起真实 `exec` 子进程、工具注册与调用）在 `internal/app/plugin_e2e_test.go`，用 `-test.run=TestAppPluginHelperProcess` 做替身。替身的 `JAGENT_APP_PLUGIN_HELPER` 还支持 `sessions` 与 `notify` 模式，激活后主动发通道请求，结果写进 `JAGENT_APP_PLUGIN_RESULT` 指定的文件；默认模式行为不变。
 
-## 后续阶段（未实现）
+## app 侧接线的测试
 
-7 个 hook 事件、授权弹框与审计日志、会话通道执行器（`sessions/list` / `read` / `send`）、系统通知的实际发送、插件工具卡展示细节都在前期其他阶段，见 `docs/specs/plugin-platform/`。本包已有 `toolname.go` 供 B6 与 F1 共用；`grants.go` 与 `notify.go` 的判定已就位，等 app 侧接线。
+`internal/app/plugin_auth_test.go` 覆盖未声明拒绝、拒绝后不复问、批准后可读写会话、正文 8KB 截断、来源标注、通知限流、弹框文案与持久化往返；`plugin_channels_ui_test.go` 断言 `plugin:` 来源的消息渲染出「来自插件」。授权答复用注入的 `PluginGrantApprover`，通知用注入的 `PluginNotifier`，都不碰真实系统。
+

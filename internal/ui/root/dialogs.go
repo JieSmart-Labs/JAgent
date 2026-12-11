@@ -108,6 +108,34 @@ func trustPluginDialog(a *app.App, c *ui.Context) {
 	}
 }
 
+// grantDialog 是插件宿主通道的授权确认框。默认按钮是「不允许」：没被看着
+// 的时候不该有插件读到会话。Escape 与点外部都按不允许处理，与默认按钮一致。
+// 文案由 app 层给出，按 spec 第 9 节写清 grants 只约束宿主通道。
+func grantDialog(a *app.App, c *ui.Context) {
+	if !a.GrantOpen {
+		return
+	}
+	plugin, grant := a.GrantPlugin, a.GrantName
+	if plugin == "" || grant == "" {
+		a.ResolvePluginGrantChoice(false)
+		return
+	}
+	choice := ui.AlertDialogWith(c, &a.GrantOpen,
+		app.PluginGrantTitle(plugin, grant), app.PluginGrantMessage(plugin, grant),
+		ui.AlertButton{Label: "不允许"},
+		ui.AlertButton{Label: "允许"},
+	)
+	switch choice {
+	case 1:
+		a.ResolvePluginGrantChoice(true)
+	case ui.AlertDismissed:
+		// Escape 与点外部等于不允许；清掉待答，避免弹框停在半开状态。
+		a.ResolvePluginGrantChoice(false)
+	default:
+		a.ResolvePluginGrantChoice(false)
+	}
+}
+
 // savePromptDialog 是在返回、切换提供商或关闭设置时遇到未保存输入弹出的
 // 保存询问。默认按钮是保存，Escape 等于取消，「不保存」标为危险色。
 func savePromptDialog(a *app.App, c *ui.Context) {
