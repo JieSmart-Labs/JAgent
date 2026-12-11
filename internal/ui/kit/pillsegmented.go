@@ -23,8 +23,10 @@ func PillSegmented(c *ui.Context, key string, selected *int, labels ...string) u
 	if len(labels) == 0 {
 		return track
 	}
+	// 轨道也取全圆：它的高度只比分段高两个内边距，圆角若按固定阶梯取，两端
+	// 会和胶囊、分段的圆角对不上，收口处露出一圈多余的轨道角。
 	track.Height(pillSegHeight).Padding(pillSegPad).Gap(pillSegGap).
-		Radius(RadiusControl + 4).AlignItems(ui.Stretch)
+		Radius(RadiusPill(pillSegHeight)).AlignItems(ui.Stretch)
 	// 包裹底只是薄膜与细边，不是磨砂：轨道下已经是一层磨砂玻璃，再模糊一次
 	// 会把胶囊与底的关系压平，未选中项也就看不出是在同一块控件里。
 	track.Background(pillTrackFilm(t)).Border(1, pillTrackEdge(t))
@@ -46,11 +48,14 @@ func PillSegmented(c *ui.Context, key string, selected *int, labels ...string) u
 
 	// 分段必须在 track 的构建上下文里创建，才会成为它的子元素。
 	track.Children(func() {
+		segH := pillSegHeight - 2*pillSegPad
 		for i, label := range labels {
 			seg := parts.Segment(i)
-			seg.Grow(1).Height(pillSegHeight-2*pillSegPad).
+			// 圆角与胶囊同一形状：未选中项悬停时浮出一颗浅灰胶囊，与选中项
+			// 那颗磨砂胶囊是同一个轮廓，只是没有高光描边。
+			seg.Grow(1).Height(segH).
 				Padding(0, pillSegTextPad).
-				Radius(RadiusControl + 2).Center().Cursor(ui.CursorPointer)
+				Radius(RadiusPill(segH)).Center().Cursor(ui.CursorPointer)
 			// 只有未选中的分段画悬停底：选中项那块位置属于胶囊，再画一层会
 			// 把它盖住。
 			if i != *selected {

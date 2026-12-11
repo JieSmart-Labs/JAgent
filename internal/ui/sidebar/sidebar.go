@@ -89,11 +89,7 @@ func sidebarAction(a *app.App, c *ui.Context) {
 	})
 	b = kit.PressFeedback(b)
 	if b.Clicked() {
-		if group, ok := a.NewChatProject(); ok {
-			a.NewProjectChat(group)
-		} else {
-			a.NewChat()
-		}
+		a.StartChatFromSidebar()
 		a.FocusComposer = true
 	}
 }

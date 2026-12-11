@@ -44,16 +44,31 @@ func (a *App) NewProjectChat(group ProjectGroup) {
 	logx.Noticef("project", "new Conversation in project=%s root=%s", group.ID, logx.SafePath(group.Root))
 }
 
-// NewChatProject 是侧栏动作按钮在「项目」选项卡下用的入口：有可进入的项目
-// 就在那里开一条新会话并报告该项目；一个项目都没有时返回 false，让调用方
-// 退回普通的新会话。
+// NewChatProject 返回「新建对话」该落在哪个项目：当前会话所属的项目，没有
+// 归属时退回最近一次有会话的项目（见 currentProject）。它只做选择、不开会
+// 话——开会话由调用方调 NewProjectChat 完成，免得两处都开、点一次出来两条。
+// 一个项目都没有时返回 false，调用方退回普通的新会话。
 func (a *App) NewChatProject() (ProjectGroup, bool) {
-	group, ok := a.currentProject()
-	if !ok {
-		return ProjectGroup{}, false
+	return a.currentProject()
+}
+
+// StartChatFromSidebar 是侧栏动作按钮点击后的全部后果，两个选项卡分流：
+//
+//   - 聊天选项卡先走 NewChat，让新会话落在它自己的沙箱、清掉项目归属。这里
+//     不能先试 NewChatProject：它在会话没有归属时会兜底选最近一次会话所在的
+//     项目，只要有项目就会命中，选项卡跟着跳到项目——与按钮上写的「发起聊
+//     天」相反。
+//   - 项目选项卡走 NewChatProject + NewProjectChat。NewChatProject 只挑项目、
+//     不开会话，所以这里必须显式调 NewProjectChat 一次；反过来，调用方不能再
+//     自己开一遍，否则点一次会连续开两条会话。
+func (a *App) StartChatFromSidebar() {
+	if a.Section == SidebarProject {
+		if group, ok := a.NewChatProject(); ok {
+			a.NewProjectChat(group)
+			return
+		}
 	}
-	a.NewProjectChat(group)
-	return group, true
+	a.NewChat()
 }
 
 // addProject 登记一个文件夹作为项目并展开它；同一文件夹重复选择时只展开

@@ -109,10 +109,10 @@ func TestSafeError(t *testing.T) {
 }
 
 func TestSafePath(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		t.Skip("no home directory")
-	}
+	// 读 os.UserHomeDir 就必须把 HOME 指到临时目录，否则这条断言会依赖跑测
+	// 试那台机器上真实的家目录。
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	if got := SafePath(filepath.Join(home, "x", "y")); got != "~/x/y" {
 		t.Fatalf("SafePath = %q", got)
 	}

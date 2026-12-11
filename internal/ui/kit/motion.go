@@ -39,14 +39,17 @@ func HoverTint(el ui.Element, base, hover ui.Color) ui.Color {
 	return HoverTintKey(el, "hover-tint", base, hover)
 }
 
-// HoverFilm 是磨砂面上的悬停薄膜：一层几乎看不见的白，只在指针掠过的行上
-// 提亮一两个色阶。侧栏本身已是磨砂玻璃，再叠 SurfaceHover 那种实色会读成一
-// 块贴上去的灰片，所以列表行统一用它，要的是「有反应」而不是「有底色」。
+// HoverFilm 是磨砂面上的悬停底色：一层半透明的中性浅灰，只在指针掠过的行
+// 上压出一点灰度。它刻意不带描边与高光——介质的轮廓与光泽属于当前项那颗胶
+// 囊，悬停只是「这里有反应」，两者叠在一起会读成两颗玻璃。
+//
+// 用中性灰而不是白：粉玻璃底上提白只会更亮，分不出层次；压一点灰才看得出
+// 是一块独立的底。
 func HoverFilm(t *ui.Theme) ui.Color {
 	if t.Dark {
-		return ui.RGBA(255, 255, 255, 0.09)
+		return ui.RGBA(255, 255, 255, 0.07)
 	}
-	return ui.RGBA(255, 255, 255, 0.14)
+	return ui.RGBA(120, 116, 126, 0.10)
 }
 
 // HoverFilmTint 是 HoverFilm 的补间版本：base 可以是透明，悬停时过渡到这层
