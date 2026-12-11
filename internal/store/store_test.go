@@ -678,3 +678,38 @@ func TestStoreConcurrentWrites(t *testing.T) {
 		t.Fatalf("child text contains parent writes: %q", reloadedChild.Messages[1].Text)
 	}
 }
+
+// TestStoreImagesRoundTrip 验证随消息发送的图片写进数据库再读回来仍在，并且
+// 纯图片的会话有可辨认的标题。
+func TestStoreImagesRoundTrip(t *testing.T) {
+	store := openTestStore(t)
+	conv := chat.NewConversation()
+	conv.Workspace = t.TempDir()
+	user := storeMessage(1, chat.RoleUser, "", chat.StatusDone)
+	user.Images = []chat.Image{
+		{Name: "a.png", Media: "image/png", Data: "QUJD"},
+		{Name: "b.jpg", Media: "image/jpeg", Data: "REVG"},
+	}
+	assistant := storeMessage(2, chat.RoleAssistant, "看图", chat.StatusDone)
+	if err := store.AppendExchange(conv, user, assistant); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := store.ConversationByID(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded == nil || len(loaded.Messages) != 2 {
+		t.Fatalf("loaded = %+v", loaded)
+	}
+	got := loaded.Messages[0].Images
+	if len(got) != 2 {
+		t.Fatalf("images = %+v", got)
+	}
+	if got[0].Media != "image/png" || got[0].Data != "QUJD" || got[1].Name != "b.jpg" {
+		t.Fatalf("images = %+v", got)
+	}
+	if loaded.Title != "2 张图片" {
+		t.Fatalf("title = %q", loaded.Title)
+	}
+}

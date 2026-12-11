@@ -63,6 +63,7 @@ func (a *App) NewChat() {
 	a.Permission = clampPermission(a.Permission)
 	a.Chat.Permission = a.Permission
 	a.Diffs = nil
+	a.clearMessageImages()
 	a.ChatList = ui.ListState{}
 	a.EditingKey = 0
 	a.CopiedKey = 0

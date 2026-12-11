@@ -29,10 +29,11 @@ func RequestHistory(conv *Conversation, last *Message) []Message {
 			continue
 		}
 		if m.Role == RoleUser {
-			if strings.TrimSpace(m.Text) == "" {
+			// 只有图片没有文字也能发：模型看得到图，这里不能按文本为空丢掉。
+			if strings.TrimSpace(m.Text) == "" && len(m.Images) == 0 {
 				continue
 			}
-			out = append(out, Message{Role: m.Role, Text: m.Text})
+			out = append(out, Message{Role: m.Role, Text: m.Text, Images: m.Images})
 			continue
 		}
 		if len(m.Parts) == 0 && strings.TrimSpace(m.Text) == "" {
@@ -49,6 +50,10 @@ func CloneMessage(m *Message) Message {
 	c := *m
 	c.ThinkingOpen = nil
 	c.WorkOpen = nil
+	// 图片的 Data 是只读字符串，复制切片本身即可；请求侧不修改它。
+	if len(m.Images) > 0 {
+		c.Images = append([]Image(nil), m.Images...)
+	}
 	c.Parts = make([]Part, len(m.Parts))
 	for i, part := range m.Parts {
 		c.Parts[i] = part

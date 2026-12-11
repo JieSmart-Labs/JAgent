@@ -418,8 +418,13 @@ func TestAttachments(t *testing.T) {
 	if len(a.Chat.Messages) == 0 || a.Chat.Messages[0].Role != chatUser {
 		t.Fatalf("messages %v", a.Chat.Messages)
 	}
-	if got := a.Chat.Messages[0].Text; !strings.Contains(got, "icon.png") {
-		t.Fatalf("Attachment message %q", got)
+	// 图片作为视觉内容块随消息送出，文字只剩文本附件的文件名。
+	user := a.Chat.Messages[0]
+	if strings.Contains(user.Text, "icon.png") {
+		t.Fatalf("image name should not be listed as text: %q", user.Text)
+	}
+	if len(user.Images) != 1 || user.Images[0].Media == "" || user.Images[0].Data == "" {
+		t.Fatalf("images = %+v", user.Images)
 	}
 }
 

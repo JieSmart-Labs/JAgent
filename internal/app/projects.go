@@ -304,6 +304,7 @@ func (a *App) OpenConversation(id string) {
 	a.StreamMsg = nil
 	a.Chat = conv
 	a.Diffs = nil
+	a.clearMessageImages()
 	a.ChatList = ui.ListState{}
 	a.Doc.SetText(richtext.NewText(""))
 	a.Completion = Completion{}

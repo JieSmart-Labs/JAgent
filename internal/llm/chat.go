@@ -539,6 +539,64 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 	return nil
 }
 
+// imageDataURL 把一张图片拼成 data URL：Chat Completions 与 Responses 都
+// 用这种形式传内联图片，不再额外上传。
+func imageDataURL(img chat.Image) string {
+	return "data:" + img.Media + ";base64," + img.Data
+}
+
+// openAIChatImageParts 把带图的一轮转成 Chat Completions 的内容块：先文本，
+// 后每张图片一个 image_url 块。没有文字的纯图片消息只带图片块。
+func openAIChatImageParts(m chat.Message) []map[string]any {
+	parts := make([]map[string]any, 0, len(m.Images)+1)
+	if text := strings.TrimSpace(m.Text); text != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": m.Text})
+	}
+	for _, img := range m.Images {
+		parts = append(parts, map[string]any{
+			"type":      "image_url",
+			"image_url": map[string]any{"url": imageDataURL(img)},
+		})
+	}
+	return parts
+}
+
+// responseImageParts 把带图的一轮转成 Responses 的输入内容块。Responses 把
+// 文字块叫 input_text、图片块叫 input_image，图片同样用 data URL。
+func responseImageParts(m chat.Message) []map[string]any {
+	parts := make([]map[string]any, 0, len(m.Images)+1)
+	if text := strings.TrimSpace(m.Text); text != "" {
+		parts = append(parts, map[string]any{"type": "input_text", "text": m.Text})
+	}
+	for _, img := range m.Images {
+		parts = append(parts, map[string]any{
+			"type":      "input_image",
+			"image_url": imageDataURL(img),
+		})
+	}
+	return parts
+}
+
+// anthropicImageBlocks 把带图的一轮转成 Messages 的内容块。Anthropic 的图片
+// 块用 source.base64 携带正文，与另外两个协议的 data URL 不同。
+func anthropicImageBlocks(m chat.Message) []map[string]any {
+	blocks := make([]map[string]any, 0, len(m.Images)+1)
+	if text := strings.TrimSpace(m.Text); text != "" {
+		blocks = append(blocks, map[string]any{"type": "text", "text": m.Text})
+	}
+	for _, img := range m.Images {
+		blocks = append(blocks, map[string]any{
+			"type": "image",
+			"source": map[string]any{
+				"type":       "base64",
+				"media_type": img.Media,
+				"data":       img.Data,
+			},
+		})
+	}
+	return blocks
+}
+
 // openAIChatMessages 把对话转成 Chat Completions 消息：system 轮、用户
 // 正文，以及每个助手轮次的调用和对应结果。
 func openAIChatMessages(req Request) []map[string]any {
@@ -554,6 +612,12 @@ func openAIChatMessages(req Request) []map[string]any {
 	for _, m := range req.History {
 		switch m.Role {
 		case chat.RoleUser:
+			// 带图的一轮要发成内容块数组；纯文本保持字符串，兼容只收
+			// 字符串的用户消息的端点。
+			if len(m.Images) > 0 {
+				out = append(out, map[string]any{"role": "user", "content": openAIChatImageParts(m)})
+				continue
+			}
 			out = append(out, map[string]any{"role": "user", "content": m.Text})
 		case chat.RoleAssistant:
 			for _, group := range roundGroups(&m) {
@@ -605,6 +669,10 @@ func responseInputItems(history []chat.Message) []any {
 	for _, m := range history {
 		switch m.Role {
 		case chat.RoleUser:
+			if len(m.Images) > 0 {
+				out = append(out, map[string]any{"role": "user", "content": responseImageParts(m)})
+				continue
+			}
 			out = append(out, map[string]any{"role": "user", "content": m.Text})
 		case chat.RoleAssistant:
 			for _, group := range roundGroups(&m) {
@@ -659,6 +727,10 @@ func anthropicMessages(history []chat.Message) []map[string]any {
 	for _, m := range history {
 		switch m.Role {
 		case chat.RoleUser:
+			if len(m.Images) > 0 {
+				out = append(out, map[string]any{"role": "user", "content": anthropicImageBlocks(m)})
+				continue
+			}
 			out = append(out, map[string]any{"role": "user", "content": m.Text})
 		case chat.RoleAssistant:
 			for _, group := range roundGroups(&m) {

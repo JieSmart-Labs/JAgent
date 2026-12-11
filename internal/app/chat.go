@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -25,6 +26,7 @@ type (
 	ChatPart     = chat.Part
 	ChatMessage  = chat.Message
 	Conversation = chat.Conversation
+	Image        = chat.Image
 )
 
 const (
@@ -55,8 +57,9 @@ func NewConversation() *Conversation { return chat.NewConversation() }
 
 // startExchange 追加用户消息与助手占位消息、写入存储，并运行本轮：
 // 流式回复、执行工具、再次流式回复，直到模型完成。refs 是这一轮草稿里
-// 被 # 引用的会话，随系统提示交给模型。
-func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef) {
+// 被 # 引用的会话，随系统提示交给模型。images 是这一轮随文字发来的图片，
+// 存进用户消息，模型在历史里看到它们。
+func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef, images []Image) {
 	if a.Chat == nil {
 		a.Chat = NewConversation()
 	}
@@ -81,6 +84,7 @@ func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef
 	}
 
 	user := a.Chat.Add(ChatUser, text, ChatDone)
+	user.Images = images
 	assistant := a.Chat.Add(ChatAssistant, "", ChatStreaming)
 
 	a.ChatEpoch++
@@ -267,8 +271,28 @@ func (a *App) BeginEdit(m *ChatMessage) {
 	n := len([]rune(m.Text))
 	a.Doc.SetSelection(n, n)
 	a.Completion = Completion{}
+	// 编辑带图的消息时把图带回附件行：改完再发仍带着同一批图，而不是
+	// 悄悄丢图只重发文字。
+	a.Attachments = nil
+	for _, img := range m.Images {
+		encoded, err := base64.StdEncoding.DecodeString(img.Data)
+		if err != nil {
+			logx.Warnf("chat", "edit image decode: %v", err)
+			continue
+		}
+		a.Attachments = append(a.Attachments, Attachment{
+			ID:      a.NextAttachID,
+			Name:    img.Name,
+			Kind:    AttachImage,
+			Thumb:   decodeAttachmentThumb(encoded),
+			Media:   img.Media,
+			Encoded: []byte(img.Data),
+		})
+		a.NextAttachID++
+	}
 	a.FocusComposer = true
-	logx.Noticef("chat", "edit Conversation=%s message=%d text=%d bytes", a.Chat.ID, m.Key, len([]byte(m.Text)))
+	logx.Noticef("chat", "edit Conversation=%s message=%d text=%d bytes images=%d",
+		a.Chat.ID, m.Key, len([]byte(m.Text)), len(a.Attachments))
 }
 
 // cancelEdit 取消编辑并清空载入的草稿。
@@ -464,11 +488,11 @@ func (a *App) closeChat() {
 
 // attachmentMessage 在没有文本可发送时，列出本次发送携带的文件名。文件
 // 本身尚未读取；但从代码视图挑出来的片段不用等这句，appendAttachedSnippets
-// 已经把正文带上了。
+// 已经把正文带上了。图片走视觉内容块，同样不列名字。
 func attachmentMessage(attachments []Attachment) string {
 	names := make([]string, 0, len(attachments))
 	for _, att := range attachments {
-		if att.Snippet != "" {
+		if att.Snippet != "" || att.Kind == AttachImage {
 			continue
 		}
 		names = append(names, att.Name)

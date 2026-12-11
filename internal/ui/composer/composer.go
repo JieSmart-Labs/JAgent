@@ -173,6 +173,9 @@ func composerEditor(a *app.App, c *ui.Context) {
 			Font:        ui.Font{Size: kit.TextBody, LineHeight: 1.5},
 			NoScrollbar: true,
 			OnKey:       a.OnEditorKey,
+			// 剪贴板里是图片时接管粘贴：编辑器只认文字，图要变成附件。
+			// 菜单栏的 ⌘V 走 OnCommand，快捷键走 OnKey，两条路都要拦。
+			OnCommand: a.OnEditorCommand,
 			// 引用与命令由 Spans 画成胶囊；TagStyle 只负责补上补全插入时
 			// 留下的标记，保证两条路径颜色一致。
 			Spans:        chipSpans(theme, titles),

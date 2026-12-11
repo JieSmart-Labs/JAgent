@@ -1,0 +1,36 @@
+package chat
+
+import "testing"
+
+// TestRequestHistoryKeepsImages 验证带图的用户轮次即使没有文字也进入历史，
+// 并且图片随历史一起传给请求侧。
+func TestRequestHistoryKeepsImages(t *testing.T) {
+	conv := NewConversation()
+	conv.Add(RoleUser, "第一问", StatusDone)
+	conv.Add(RoleAssistant, "第一答", StatusDone)
+	// 纯图片：没有文字，模型仍应看到它。
+	imageOnly := conv.Add(RoleUser, "", StatusDone)
+	imageOnly.Images = []Image{{Name: "a.png", Media: "image/png", Data: "QUJD"}}
+	// 既没有文字也没有图片的消息仍然跳过。
+	conv.Add(RoleUser, "   ", StatusDone)
+
+	history := RequestHistory(conv, nil)
+	if len(history) != 3 {
+		t.Fatalf("history = %d, want 3", len(history))
+	}
+	last := history[len(history)-1]
+	if last.Role != RoleUser || len(last.Images) != 1 || last.Images[0].Data != "QUJD" {
+		t.Fatalf("image turn = %+v", last)
+	}
+}
+
+// TestCloneMessageCopiesImages 验证克隆会复制图片切片：请求在后台读历史时，
+// 视图改原消息不会穿透到请求里。
+func TestCloneMessageCopiesImages(t *testing.T) {
+	m := &Message{Role: RoleUser, Images: []Image{{Media: "image/png", Data: "QUJD"}}}
+	c := CloneMessage(m)
+	c.Images[0].Data = "changed"
+	if m.Images[0].Data != "QUJD" {
+		t.Fatalf("clone shared the image slice: %+v", m.Images)
+	}
+}

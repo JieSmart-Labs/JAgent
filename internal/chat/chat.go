@@ -80,6 +80,15 @@ type ToolCall struct {
 	StreamIndex int    `json:"-"`
 }
 
+// Image 是用户随消息发来的一张图片。Data 是 base64 编码的图片正文，Media
+// 是它的 MIME 类型（image/png 或 image/jpeg）。图片与消息一起存在数据库里，
+// 会话换机器也带得走图片，模型在每次请求的历史里都能重新看到它。
+type Image struct {
+	Name  string `json:"name,omitempty"`
+	Media string `json:"media"`
+	Data  string `json:"data"`
+}
+
 // Part 是助手回合中的一个片段。Round 把一次模型请求产生的片段分组，历史
 // 编码按它还原每个协议的轮次结构。
 type Part struct {
@@ -94,12 +103,13 @@ type Part struct {
 
 // Message 是对话的一轮。Key 是列表的稳定身份；ID 是 SQLite 行号，存库前
 // 为零。Parts 是助手的结构化内容；Text 与 Thinking 是给标题、预览和思考
-// 折叠用的聚合值。
+// 折叠用的聚合值。Images 是用户这一轮发来的图片，按发送顺序排列。
 type Message struct {
 	ID        int64
 	Key       int
 	Role      Role
 	Parts     []Part
+	Images    []Image
 	Text      string
 	Thinking  string
 	Status    Status
