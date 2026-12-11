@@ -184,6 +184,28 @@ func TestVisualChatSegments(t *testing.T) {
 	saveShot(t, tt, "/tmp/jagent-activity-panel.png")
 }
 
+// TestVisualTodoPanel 展开待办面板，三态各一条：待办、进行中、已完成。
+func TestVisualTodoPanel(t *testing.T) {
+	a, tt := newTester(t)
+	tt.SetDark(true)
+	a.Chat.Add(chatUser, "把这次重做拆成四路调研，然后动手重写。", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "t1", Name: "todo_write",
+			Arguments: `{"todos":[{"content":"拆清四条调研线","status":"done"},{"content":"并行派发子代理","status":"active"},{"content":"汇总结论并重写","status":"pending"}]}`,
+			Result:    "待办：1/3 完成。", Status: toolDone, StreamIndex: 0,
+		}},
+		{Kind: partText, Round: 0, Text: "已经拆好范围，正在并行派发。"},
+	}
+	m.Aggregate()
+	tt.Frame()
+	click(t, tt, "待办进度")
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-todo-panel.png")
+}
+
 func TestVisualCompletion(t *testing.T) {
 	a := NewApp()
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)

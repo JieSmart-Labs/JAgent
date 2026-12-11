@@ -27,6 +27,9 @@ var iconNames = []struct {
 	{"hand", IconHand},
 	{"shield-half", IconShieldHalf},
 	{"circle-alert", IconCircleAlert},
+	{"circle-check", IconCircleCheck},
+	{"circle-dot-dashed", IconCircleDotDashed},
+	{"clock-fading", IconClockFading},
 	{"paperclip", IconPaperclip},
 	{"terminal", IconTerminal},
 	{"feather", IconFeather},
@@ -52,8 +55,8 @@ var iconNames = []struct {
 // TestIconNames 把变量名钉在它实际画出的图形上：改名、换构造函数或写错
 // 一行都会在图标集合升级时立刻暴露。
 func TestIconNames(t *testing.T) {
-	if len(iconNames) != 34 {
-		t.Fatalf("图标清单有 %d 项，期望 34", len(iconNames))
+	if len(iconNames) != 37 {
+		t.Fatalf("图标清单有 %d 项，期望 37", len(iconNames))
 	}
 	seen := make(map[Icon]string, len(iconNames))
 	for _, entry := range iconNames {

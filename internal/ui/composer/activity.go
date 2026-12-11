@@ -249,16 +249,16 @@ func todoPanel(a *app.App, c *ui.Context) {
 	})
 }
 
-// todoIcon 返回一条待办的图标与颜色：完成是绿勾，进行中是强调色转圈位，
-// 待办是灰点。
+// todoIcon 返回一条待办的图标与颜色：完成是绿圆勾，进行中是强调色虚线圈，
+// 待办是灰钟。
 func todoIcon(status string, t *ui.Theme) (kit.Icon, ui.Color) {
 	switch status {
 	case tools.TodoDone:
-		return kit.IconCheck, t.Success
+		return kit.IconCircleCheck, t.Success
 	case tools.TodoActive:
-		return kit.IconLoader, t.Accent
+		return kit.IconCircleDotDashed, t.Accent
 	}
-	return kit.IconLoader, t.TextMuted
+	return kit.IconClockFading, t.TextMuted
 }
 
 // filesPanel 列出改动的文件，点一行在右栏打开它这次的差异。
