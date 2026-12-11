@@ -288,8 +288,11 @@ func TestRunBuiltinToolDispatch(t *testing.T) {
 		t.Fatalf("unknown tool %+v", res)
 	}
 
-	// runBuiltinTool 收到目录里没有的名字时给出占位错误。
-	if res := a.runBuiltinTool(ctx, &ToolCall{Name: "nope"}, ToolSpec{Name: "nope"}, nil); !res.IsError || !strings.Contains(res.Text, "还没有实现") {
+	// 注册表里没有的名字给出占位错误，而不是静默成功。
+	if res := a.executeTool(ctx, &ToolCall{Name: "nope"}, nil); !res.IsError || !strings.Contains(res.Text, "未知工具") {
+		t.Fatalf("unregistered %+v", res)
+	}
+	if res := unimplementedTool("nope"); !res.IsError || !strings.Contains(res.Text, "还没有实现") {
 		t.Fatalf("unimplemented %+v", res)
 	}
 }
