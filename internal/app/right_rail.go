@@ -9,12 +9,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 右侧栏标签的种类：选择页（新建标签时的空页）、文件（左树右内容）与
-// 终端。每个标签是一个独立实例，同种标签可以并存，各自保留内容与滚动。
+// 右侧栏标签的种类：选择页（新建标签时的空页）、文件（左树右内容）、
+// 终端与子代理过程。每个标签是一个独立实例，同种标签可以并存，各自保留
+// 内容与滚动。
 const (
 	RailTabChooser = iota
 	RailTabFiles
 	RailTabTerminal
+	RailTabSubagent
 )
 
 // RailTab 是右栏的一个标签。终端标签自带一套 shell 会话，关掉这个标签只
@@ -25,10 +27,15 @@ type RailTab struct {
 	Kind int
 	Term TerminalSession
 	File *RailFile
+	// Sub 是子代理标签对应的子代理会话 ID；同一个子代理只开一个标签。
+	Sub string
 	// Tree 是这个标签左侧目录树的滚动位置，Scroll 是内容区的；切换标签
 	// 后再回来仍停在原处。
 	Tree   ui.ScrollState
 	Scroll ui.ScrollState
+	// subagentLabel 是子代理标签的标题缓存。标题来自子代理会话，读取要
+	// 走存储，标签栏每帧都重算一遍既慢又会随标题变化跳动。
+	subagentLabel string
 }
 
 // Label 返回标签标题：文件标签给文件名，其余给种类名称。
@@ -41,6 +48,11 @@ func (t *RailTab) Label() string {
 		return "文件"
 	case RailTabTerminal:
 		return "终端"
+	case RailTabSubagent:
+		if label := t.subagentLabel; label != "" {
+			return label
+		}
+		return "子代理"
 	default:
 		return "新标签页"
 	}

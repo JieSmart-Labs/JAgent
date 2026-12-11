@@ -13,6 +13,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Conversation 是右栏子代理标签画的过程视图：只有对话列表，没有头行。
+// 标签栏与栏顶已经说明了这是哪个子代理，栏内不必再重复一次返回按钮与
+// 标题。conversation 为空时画一行空态。
+func Conversation(a *app.App, c *ui.Context, conv *app.Conversation) {
+	t := c.Theme()
+	if conv == nil {
+		ui.Row(c).FillWidth().FillHeight().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "这条子代理会话已经不存在了。").FontSize(kit.TextSmall).TextColor(t.TextMuted)
+		})
+		return
+	}
+	convView(a, c, conv)
+}
+
 // View 绘制子代理页：头行加只读的对话列表。
 func View(a *app.App, c *ui.Context) {
 	t := c.Theme()
@@ -25,8 +39,13 @@ func View(a *app.App, c *ui.Context) {
 			})
 			return
 		}
-		uichat.ViewOf(a, c, conv)
+		convView(a, c, conv)
 	})
+}
+
+// convView 画只读的对话列表，两条入口共用。
+func convView(a *app.App, c *ui.Context, conv *app.Conversation) {
+	uichat.ViewOf(a, c, conv)
 }
 
 // header 是一条玻璃头行：返回、子代理名、任务、状态与停止按钮。

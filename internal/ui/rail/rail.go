@@ -9,6 +9,7 @@ import (
 	"jagent/internal/logx"
 	uiexplorer "jagent/internal/ui/explorer"
 	"jagent/internal/ui/kit"
+	uisubagent "jagent/internal/ui/subagent"
 	uiterminal "jagent/internal/ui/terminal"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -587,6 +588,65 @@ func railTerminalView(a *app.App, c *ui.Context, tab *app.RailTab) {
 	})
 }
 
+// railSubagentView 是子代理标签页：一行身份与运行状态，下面是只读过程。
+// 过程复用子代理页的对话列表，这样两处看到的内容与折叠状态完全一致。
+func railSubagentView(a *app.App, c *ui.Context, tab *app.RailTab) {
+	t := c.Theme()
+	sub := a.SubagentByID(tab.Sub)
+	// 外层 rail 是 Column：这一页要 Grow 才有剩余高度，FillHeight 在列里
+	// 只会取内容高度，过程列表会塌成一行。
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Height(railBandHeight).Gap(7).AlignItems(ui.Center).Children(func() {
+			kit.AppIcon(c, kit.IconSparkles, 13, subagentRailTint(sub, t), false)
+			ui.Text(c, subagentRailName(sub, tab)).FontSize(kit.TextMeta).FontWeight(600).
+				TextColor(t.Accent).SingleLine().Shrink(0)
+			ui.Text(c, subagentRailTask(sub)).FontSize(kit.TextMeta).TextColor(t.Text).
+				SingleLine().Ellipsis("…").Grow(1)
+			if sub != nil && sub.Active() {
+				if stop := kit.ChatAction(c, "停止", true); stop.Clicked() {
+					a.StopSubagent(tab.Sub)
+				}
+			}
+		})
+		uisubagent.Conversation(a, c, a.SubagentConversationByID(tab.Sub))
+	})
+}
+
+// subagentRailName 返回子代理名：运行状态里没有时退回标签标题里的名字段。
+func subagentRailName(sub *app.Subagent, tab *app.RailTab) string {
+	if sub != nil && sub.Name != "" {
+		return sub.Name
+	}
+	if label := tab.Label(); label != "" {
+		return label
+	}
+	return "子代理"
+}
+
+// subagentRailTask 返回任务标题；取不到时给一句说明，不留空白。
+func subagentRailTask(sub *app.Subagent) string {
+	if sub != nil && sub.Task != "" {
+		return sub.Task
+	}
+	return "过程"
+}
+
+// subagentRailTint 按子代理状态给图标上色。
+func subagentRailTint(sub *app.Subagent, t *ui.Theme) ui.Color {
+	if sub == nil {
+		return t.TextMuted
+	}
+	switch sub.Status {
+	case app.SubagentFailed:
+		return t.Danger
+	case app.SubagentDone:
+		return t.Success
+	case app.SubagentWaiting:
+		return t.Warning
+	}
+	return t.Accent
+}
+
 // isMarkdownName 判断文件名的扩展名是不是 Markdown。
 func isMarkdownName(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -611,6 +671,8 @@ func View(a *app.App, c *ui.Context, width float32) {
 		filesView(a, c, tab, width)
 	case app.RailTabTerminal:
 		railTerminalView(a, c, tab)
+	case app.RailTabSubagent:
+		railSubagentView(a, c, tab)
 	default:
 		railChooserView(a, c, width)
 	}
@@ -769,6 +831,8 @@ func railTabIcon(kind int) kit.Icon {
 		return kit.IconFolder
 	case app.RailTabTerminal:
 		return kit.IconTerminal
+	case app.RailTabSubagent:
+		return kit.IconSparkles
 	default:
 		return kit.IconFile
 	}

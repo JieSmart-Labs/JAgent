@@ -1419,13 +1419,19 @@ func TestZzCoverSubagentViewLifecycle(t *testing.T) {
 	st := zzStore(t, a)
 
 	a.OpenSubagent("")
-	if a.SubagentView != "" {
-		t.Fatalf("empty open changed view: %q", a.SubagentView)
+	if a.SubagentView != "" || len(a.RailTabs) != 0 {
+		t.Fatalf("empty open changed state: view=%q tabs=%d", a.SubagentView, len(a.RailTabs))
 	}
+	// 子代理过程开在右栏标签：主对话的 SubagentView 保持为空。
 	a.OpenSubagent("zz-view")
-	if a.SubagentView != "zz-view" {
-		t.Fatalf("view = %q", a.SubagentView)
+	if a.SubagentView != "" {
+		t.Fatalf("open subagent must not switch the main pane: view = %q", a.SubagentView)
 	}
+	if tab := a.ActiveRailTab(); tab == nil || tab.Kind != RailTabSubagent || tab.Sub != "zz-view" {
+		t.Fatalf("rail tab = %+v, want subagent zz-view", tab)
+	}
+	// CloseSubagent 只收中心式子代理页；右栏标签不经过它。
+	a.SubagentView = "zz-view"
 	a.FocusComposer = false
 	a.CloseSubagent()
 	if a.SubagentView != "" || !a.FocusComposer {

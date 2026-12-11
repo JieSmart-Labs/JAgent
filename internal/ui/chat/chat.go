@@ -210,6 +210,39 @@ func assistantMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 		case m.Status == app.ChatStopped && !m.HasVisibleContent():
 			ui.Text(c, "已停止").FontSize(kit.TextSmall).TextColor(c.Theme().TextMuted)
 		}
+		// 生成速率固定在消息最底部一行：流式中显示实时估算，结束后显示
+		// 这一轮的平均值。没有起点或内容时整行不出现。
+		streamRateLine(a, c, m)
+	})
+}
+
+// streamRateLine 画消息底部的生成速率。流式中它每帧重算并请求下一帧，
+// 数字才跟得上；结束后不再刷新，读的是这一轮的真实平均值。
+func streamRateLine(a *app.App, c *ui.Context, m *app.ChatMessage) {
+	rate, ok := m.StreamRate(a.Now)
+	if !ok {
+		return
+	}
+	t := c.Theme()
+	live := m.Status == app.ChatStreaming
+	if live {
+		// 每帧重算：速率随时间变化，靠下一帧刷新才是有生气的数字。
+		c.After(120 * time.Millisecond)
+	}
+	ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).MarginTop(2).Children(func() {
+		label := fmt.Sprintf("%.1f tok/s", rate)
+		if rate >= 100 {
+			label = fmt.Sprintf("%.0f tok/s", rate)
+		}
+		ui.Text(c, label).FontSize(kit.TextMeta).
+			TextColor(t.TextMuted.Alpha(0.75)).SingleLine()
+		ui.Text(c, "·").FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.45)).SingleLine()
+		if live {
+			ui.Text(c, "生成中").FontSize(kit.TextMeta).TextColor(t.TextMuted.Alpha(0.75)).SingleLine()
+		} else if out := m.Usage.OutputTokens; out > 0 {
+			ui.Text(c, fmt.Sprintf("%d tok", out)).FontSize(kit.TextMeta).
+				TextColor(t.TextMuted.Alpha(0.75)).SingleLine()
+		}
 	})
 }
 
@@ -440,67 +473,45 @@ func segmentSummary(m *app.ChatMessage, keys []int) string {
 	return strings.Join(parts, "，")
 }
 
-// subagentCard 是 task 工具在对话里的卡片：子代理的名字、任务标题、实时
-// 步骤与状态；运行中可查看过程或停止，等待批准时直接给出三个按钮。
-func subagentCard(a *app.App, c *ui.Context, call *app.ToolCall) {
+// subagentLine 是 task 工具在对话里的一行：子代理身份、任务标题与运行
+// 状态。它不铺卡片，也不在这里展开过程——点这一行在右栏开一个只读的
+// 子代理标签页，过程、步骤与结论都在那里看。等待批准的调用仍要在这里
+// 就地给答复，因为审批不能等用户去开标签。
+func subagentLine(a *app.App, c *ui.Context, call *app.ToolCall) {
 	t := c.Theme()
 	sub := a.SubagentByID(call.ChildID)
-	// 重启后状态表为空，卡片回落到持久化的结果，不编造进度。
 	name := agentNameOf(call)
 	title := app.ArgString(call.Arguments, "description")
 	if title == "" {
 		title = "子任务"
 	}
 	pending := sub != nil && sub.Pending != nil
-	running := sub != nil && sub.Active()
+	openable := call.ChildID != ""
 
-	card := ui.Column(c).FillWidth().Gap(5).Padding(7, 10).Radius(kit.RadiusCard)
-	if pending {
-		card.Background(t.Warning.Alpha(0.10)).Border(1, t.Warning.Alpha(0.35))
-	} else {
-		card.Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.30))
-	}
-	card.Children(func() {
-		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center)
+	ui.Column(c).FillWidth().Children(func() {
+		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Padding(2, 4).
+			Radius(kit.RadiusChip + 1).Cursor(ui.CursorPointer)
+		if openable {
+			head.Background(kit.HoverFilmTint(head, t, ui.Color{}))
+			head.Tooltip("在右栏查看子代理过程")
+		}
 		head.Children(func() {
 			kit.AppIcon(c, kit.IconSparkles, 13, subagentTint(sub, call, t), head.Hovered())
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Grow(1).Clip().Children(func() {
-				ui.Text(c, name).FontSize(kit.TextMeta).FontWeight(600).TextColor(t.Accent).SingleLine()
-				ui.Text(c, title).FontSize(kit.TextSmall).TextColor(t.Text).SingleLine().Ellipsis("…").Grow(1)
-			})
+			ui.Text(c, name).FontSize(kit.TextSmall).FontWeight(600).
+				TextColor(t.Accent).SingleLine().Shrink(0)
+			ui.Text(c, title).FontSize(kit.TextSmall).TextColor(t.Text).
+				SingleLine().Ellipsis("…").Grow(1)
 			subagentStateView(c, sub, call)
+			if openable {
+				chevron := kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, head.Hovered())
+				chevron.Rotate(-90)
+			}
 		})
-		// 实时步骤；没有运行状态时显示持久化结果的第一行。
-		if sub != nil && sub.Step != "" && sub.Active() {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Size(10, 10).Label("子代理运行中")
-				ui.Text(c, sub.Step).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1)
-			})
-		} else if summary := resultSummary(call); summary != "" {
-			ui.Text(c, summary).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		if openable && head.Clicked() {
+			a.OpenSubagent(call.ChildID)
 		}
-
-		row := ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center)
-		row.Children(func() {
-			if call.ChildID != "" {
-				label := "查看过程"
-				if running {
-					label = "查看过程"
-				}
-				if view := toolChoiceButton(c, label, false, false); view.Clicked() {
-					a.OpenSubagent(call.ChildID)
-				}
-			}
-			if running {
-				if stop := toolChoiceButton(c, "停止", false, true); stop.Clicked() {
-					a.StopSubagent(call.ChildID)
-				}
-			}
-			ui.Spacer(c)
-		})
-
 		if pending {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(3).Children(func() {
 				kit.AppIcon(c, kit.IconHand, 12, t.Warning, false)
 				ui.Text(c, "子代理需要批准："+sub.Pending.Detail).
 					FontSize(kit.TextMeta).TextColor(t.Warning).Grow(1).SingleLine().Ellipsis("…")
@@ -579,18 +590,6 @@ func subagentApprovalRow(a *app.App, c *ui.Context, sub *app.Subagent) {
 		}
 		ui.Spacer(c)
 	})
-}
-
-// resultSummary 取工具结果的第一行，作为卡片收起时的说明。
-func resultSummary(call *app.ToolCall) string {
-	text := strings.TrimSpace(call.Result)
-	if text == "" || call.Name != "task" {
-		return ""
-	}
-	if i := strings.IndexByte(text, '\n'); i > 0 {
-		text = text[:i]
-	}
-	return textutil.TruncateRunes(text, 90)
 }
 
 // agentReport 是子代理结论回到主会话后的卡片。它不是用户的气泡：用淡色
@@ -807,7 +806,7 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 		return
 	}
 	if call.Name == "task" {
-		subagentCard(a, c, call)
+		subagentLine(a, c, call)
 		return
 	}
 	t := c.Theme()

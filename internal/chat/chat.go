@@ -106,6 +106,12 @@ type Message struct {
 	Error     string
 	CreatedAt int64
 	Usage     UsageInfo
+	// StreamStartedAt、StreamEndedAt 与 StreamTokens 是流式速率的统计量：
+	// 起点是首个正文到达的时刻，终点是流结束的时刻，StreamTokens 是正文
+	// 折算的 token 数。三者只在内存里用，不落库。
+	StreamStartedAt time.Time
+	StreamEndedAt   time.Time
+	StreamTokens    int
 	// ThinkingOpen 与 WorkOpen 是视图状态，按片段下标记账（Parts 只追加，
 	// 下标在一帧内稳定），不落库。键缺失表示收起。
 	ThinkingOpen map[int]bool

@@ -308,3 +308,28 @@ func TestActivityPanelDismiss(t *testing.T) {
 		t.Fatalf("panel stayed open after an outside click: %v", a.ActivityOpen)
 	}
 }
+
+// TestChatStreamRateLine 验证消息底部的生成速率行：流式中显示 tok/s 与
+// 「生成中」，结束后显示这一轮的输出 token 数。
+func TestChatStreamRateLine(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat.Add(chatUser, "写一段", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatStreaming)
+	m.AddStreamText("你好世界")
+	m.StreamStartedAt = a.Now.Add(-2 * 1e9)
+	tt.Frame()
+	if !tt.HasText("生成中") {
+		t.Fatalf("流式中应有速率行：%q", tt.Texts())
+	}
+
+	m.Status = chatDone
+	m.MarkStreamEnd()
+	m.Usage.OutputTokens = 40
+	tt.Frame()
+	if tt.HasText("生成中") {
+		t.Fatalf("结束后不应再显示生成中：%q", tt.Texts())
+	}
+	if !tt.HasText("40 tok") {
+		t.Fatalf("结束后应显示输出 token 数：%q", tt.Texts())
+	}
+}

@@ -28,15 +28,21 @@ func subagentFixture(a *App, childID, name, desc string, status app.SubagentStat
 	return m
 }
 
-// TestSubagentCardShowsNameTaskAndStep 验证卡片同时显示子代理名、任务标题
-// 与实时步骤——这是「主会话里能看到子代理状态」的直接验收。
+// TestSubagentCardShowsNameTaskAndStep 验证消息里的子代理只占一行：身份、
+// 任务标题与运行状态。实时步骤不铺在消息里，点这一行到右栏标签去看。
 func TestSubagentCardShowsNameTaskAndStep(t *testing.T) {
 	a, tt := newTester(t)
 	subagentFixture(a, "child-1", "explore", "核对 agent 循环", app.SubagentRunning)
 	tt.Frame()
-	for _, want := range []string{"explore", "核对 agent 循环", "正在读取 agent.go", "查看过程", "停止"} {
+	for _, want := range []string{"explore", "核对 agent 循环"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
+		}
+	}
+	// 过程不进消息：既没有实时步骤，也没有「查看过程」按钮。
+	for _, gone := range []string{"正在读取 agent.go", "查看过程"} {
+		if tt.HasText(gone) {
+			t.Fatalf("%q should not be in the message: %q", gone, tt.Texts())
 		}
 	}
 }
@@ -56,9 +62,9 @@ func TestSubagentCardShowsApprovalButtons(t *testing.T) {
 	}
 }
 
-// TestSubagentCardFinishedFallsBackToResult 验证没有运行状态时（重启后）卡片
-// 回落到持久化结果，不显示假进度。
-func TestSubagentCardFinishedFallsBackToResult(t *testing.T) {
+// TestSubagentLineWithoutState 验证没有运行状态时（重启后）这一行仍能画出
+// 身份与任务，不编造进度，也不留转圈。
+func TestSubagentLineWithoutState(t *testing.T) {
 	a, tt := newTester(t)
 	a.Chat.Add(chatUser, "调研", chatDone)
 	m := a.Chat.Add(chatAssistant, "", chatDone)
@@ -71,35 +77,37 @@ func TestSubagentCardFinishedFallsBackToResult(t *testing.T) {
 	}
 	m.Aggregate()
 	tt.Frame()
-	if !tt.HasText("子代理 explore 已启动，结论会自动回来。") {
-		t.Fatalf("texts %q", tt.Texts())
+	for _, want := range []string{"explore", "核对"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in %q", want, tt.Texts())
+		}
 	}
 	if tt.HasText("子代理运行中") {
-		t.Fatalf("finished card must not show running spinner")
+		t.Fatalf("finished line must not show running spinner")
+	}
+	if tt.HasText("子代理 explore 已启动，结论会自动回来。") {
+		t.Fatalf("result text should stay out of the message line: %q", tt.Texts())
 	}
 }
 
-// TestSubagentPageHidesComposer 验证子代理页是只读的：有返回与停止，没有
-// 输入卡与发送按钮。
-func TestSubagentPageHidesComposer(t *testing.T) {
+// TestSubagentOpensRailTab 验证点对话里的子代理行会在右栏开标签页，而不是
+// 把主对话换成子代理页；主对话的输入卡始终在。
+func TestSubagentOpensRailTab(t *testing.T) {
 	a, tt := newTester(t)
 	subagentFixture(a, "child-3", "explore", "核对循环", app.SubagentRunning)
-	a.OpenSubagent("child-3")
 	tt.Frame()
-	if !tt.HasText("返回") {
-		t.Fatalf("missing back button: %q", tt.Texts())
-	}
-	if tt.HasText("消息输入") {
-		t.Fatalf("subagent page must not show the composer: %q", tt.Texts())
-	}
 
-	click(t, tt, "返回")
+	click(t, tt, "explore")
 	tt.Frame()
+
 	if a.SubagentView != "" {
-		t.Fatalf("subagent view not closed")
+		t.Fatalf("不应切走主对话，SubagentView=%q", a.SubagentView)
+	}
+	if tab := a.ActiveRailTab(); tab == nil || tab.Kind != app.RailTabSubagent || tab.Sub != "child-3" {
+		t.Fatalf("活动标签 = %+v，期望子代理标签 child-3", tab)
 	}
 	if !tt.HasText("消息输入") {
-		t.Fatalf("composer missing after returning: %q", tt.Texts())
+		t.Fatalf("主对话的输入卡应始终在：%q", tt.Texts())
 	}
 }
 

@@ -147,6 +147,7 @@ func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
 		m.Error = err.Error()
 	}
 	a.Busy, a.Stopping = false, false
+	m.MarkStreamEnd()
 	// 停止可能落在调用中途；工具卡不能永远转圈。
 	if m.InterruptedTools() {
 		m.Aggregate()

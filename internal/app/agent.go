@@ -234,6 +234,7 @@ func (a *App) applyStreamEvent(epoch int, m *ChatMessage, round int, ev StreamEv
 			}
 			part.Text += ev.Text
 			m.Text += ev.Text
+			m.AddStreamText(ev.Text)
 		case StreamThinking:
 			part := m.LastPart(round, PartThinking)
 			if part == nil {

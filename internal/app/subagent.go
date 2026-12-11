@@ -13,6 +13,7 @@ import (
 	"jagent/internal/agents"
 	"jagent/internal/logx"
 	"jagent/internal/prompt"
+	"jagent/internal/textutil"
 	"jagent/internal/tool"
 )
 
@@ -1067,14 +1068,65 @@ func (a *App) SubagentSpecs(def Agent, planMode bool) []ToolSpec {
 	return a.subagentSpecs(def, planMode)
 }
 
-// OpenSubagent 打开一个子代理会话的只读页面。它不改动主会话：主对话的
-// 消息与进行中的回合都留在原处，返回时原样恢复。
+// OpenSubagent 把子代理过程放进右栏的一个标签页。它不改动主会话：主对话
+// 的消息与进行中的回合都留在原处，关掉标签就回到原来的视图。
+//
+// 同一个子代理只开一个标签：已经开着就切过去，不再追加。标签标题在打开时
+// 定一次，之后子代理改标题也不跟着跳，用户在标签栏里点的是同一样东西。
 func (a *App) OpenSubagent(convID string) {
 	if convID == "" {
 		return
 	}
-	a.SubagentView = convID
-	logx.Noticef("agent", "open subagent view id=%s", convID)
+	for i := range a.RailTabs {
+		if a.RailTabs[i].Kind == RailTabSubagent && a.RailTabs[i].Sub == convID {
+			a.ExplorerOpen = true
+			a.RailActive = i
+			logx.Verbosef("agent", "focus subagent tab id=%s", convID)
+			return
+		}
+	}
+	a.ExplorerOpen = true
+	a.RailNextKey++
+	tab := RailTab{Key: a.RailNextKey, Kind: RailTabSubagent, Sub: convID}
+	tab.subagentLabel = a.subagentTabLabel(convID)
+	if cur := a.ActiveRailTab(); cur != nil && cur.Kind == RailTabChooser {
+		// 当前是空的选择页：它原地变成子代理标签，不留一张空页。
+		cur.Kind, cur.Sub, cur.subagentLabel = RailTabSubagent, convID, tab.subagentLabel
+		logx.Noticef("agent", "subagent tab key=%d becomes id=%s", cur.Key, convID)
+		return
+	}
+	a.RailTabs = append(a.RailTabs, tab)
+	a.RailActive = len(a.RailTabs) - 1
+	logx.Noticef("agent", "open subagent tab key=%d id=%s tabs=%d", tab.Key, convID, len(a.RailTabs))
+}
+
+// subagentTabLabel 给子代理标签起标题：优先「名字 · 任务」，取不到会话时
+// 退回运行状态里的名字，再退回通用名。
+func (a *App) subagentTabLabel(convID string) string {
+	name, task := "", ""
+	if sub := a.SubagentByID(convID); sub != nil {
+		name, task = sub.Name, sub.Task
+	}
+	if a.ChatStore != nil {
+		if conv, err := a.ChatStore.ConversationByID(convID); err == nil && conv != nil {
+			if name == "" {
+				name = conv.AgentName
+			}
+			if task == "" {
+				task = conv.AgentTask
+				if task == "" {
+					task = conv.Title
+				}
+			}
+		}
+	}
+	if name == "" {
+		name = "子代理"
+	}
+	if task == "" {
+		return name
+	}
+	return textutil.TruncateRunes(name+" · "+task, 30)
 }
 
 // CloseSubagent 关闭子代理页，回到主对话。
@@ -1087,18 +1139,24 @@ func (a *App) CloseSubagent() {
 	a.FocusComposer = true
 }
 
-// SubagentConversation 加载正在查看的子代理会话；没有打开或读取失败时返回
-// nil，由视图显示空态。
-func (a *App) SubagentConversation() *Conversation {
-	if a.SubagentView == "" || a.ChatStore == nil {
+// SubagentConversationByID 按会话标识加载子代理会话，供右栏标签使用；
+// 读不到时返回 nil，由视图显示空态。
+func (a *App) SubagentConversationByID(convID string) *Conversation {
+	if convID == "" || a.ChatStore == nil {
 		return nil
 	}
-	conv, err := a.ChatStore.ConversationByID(a.SubagentView)
+	conv, err := a.ChatStore.ConversationByID(convID)
 	if err != nil {
-		logx.Warnf("agent", "load subagent %s: %v", a.SubagentView, err)
+		logx.Warnf("agent", "load subagent %s: %v", convID, err)
 		return nil
 	}
 	return conv
+}
+
+// SubagentConversation 加载正在查看的子代理会话；没有打开或读取失败时返回
+// nil，由视图显示空态。
+func (a *App) SubagentConversation() *Conversation {
+	return a.SubagentConversationByID(a.SubagentView)
 }
 
 // DeleteSubagentConversation 删除一条子代理会话；若它正在运行，先取消再
