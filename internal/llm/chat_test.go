@@ -704,3 +704,67 @@ func TestHistoryEncoders(t *testing.T) {
 		}
 	}
 }
+
+// TestHistoryEncodersImages checks each protocol carries a user's image the
+// way its API reads it: a data URL for Chat Completions and Responses, and
+// a base64 source block for Messages. A message of images alone still
+// reaches the model.
+func TestHistoryEncodersImages(t *testing.T) {
+	history := []chat.Message{
+		{Role: chat.RoleUser, Text: "这是什么", Images: []chat.Image{
+			{Name: "a.png", Media: "image/png", Data: "QUJD"},
+		}},
+		{Role: chat.RoleUser, Images: []chat.Image{
+			{Media: "image/jpeg", Data: "REVG"},
+		}},
+	}
+
+	chat := openAIChatMessages(Request{History: history})
+	blocks, ok := chat[0]["content"].([]map[string]any)
+	if !ok || len(blocks) != 2 {
+		t.Fatalf("chat content %+v", chat[0])
+	}
+	if blocks[0]["type"] != "text" || blocks[0]["text"] != "这是什么" {
+		t.Fatalf("chat text block %+v", blocks[0])
+	}
+	imageURL, ok := blocks[1]["image_url"].(map[string]any)
+	if !ok || imageURL["url"] != "data:image/png;base64,QUJD" {
+		t.Fatalf("chat image block %+v", blocks[1])
+	}
+	if only, ok := chat[1]["content"].([]map[string]any); !ok || len(only) != 1 || only[0]["type"] != "image_url" {
+		t.Fatalf("image-only chat turn %+v", chat[1])
+	}
+
+	responses := responseInputItems(history)
+	first, ok := responses[0].(map[string]any)
+	if !ok {
+		t.Fatalf("responses item %+v", responses[0])
+	}
+	rblocks, ok := first["content"].([]map[string]any)
+	if !ok || len(rblocks) != 2 {
+		t.Fatalf("responses content %+v", first)
+	}
+	if rblocks[0]["type"] != "input_text" || rblocks[1]["type"] != "input_image" {
+		t.Fatalf("responses blocks %+v", rblocks)
+	}
+	if rblocks[1]["image_url"] != "data:image/png;base64,QUJD" {
+		t.Fatalf("responses image %+v", rblocks[1])
+	}
+
+	anthropic := anthropicMessages(history)
+	ablocks, ok := anthropic[0]["content"].([]map[string]any)
+	if !ok || len(ablocks) != 2 {
+		t.Fatalf("anthropic content %+v", anthropic[0])
+	}
+	img := ablocks[1]
+	source, ok := img["source"].(map[string]any)
+	if img["type"] != "image" || !ok {
+		t.Fatalf("anthropic image block %+v", img)
+	}
+	if source["type"] != "base64" || source["media_type"] != "image/png" || source["data"] != "QUJD" {
+		t.Fatalf("anthropic source %+v", source)
+	}
+	if only, ok := anthropic[1]["content"].([]map[string]any); !ok || len(only) != 1 || only[0]["type"] != "image" {
+		t.Fatalf("image-only anthropic turn %+v", anthropic[1])
+	}
+}

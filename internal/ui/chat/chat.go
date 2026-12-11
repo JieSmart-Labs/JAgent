@@ -51,7 +51,23 @@ func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	ui.Row(c).FillWidth().Children(func() {
 		ui.Spacer(c)
 		ui.Column(c).MaxWidth(560).Children(func() {
-			if kit.HasMention(m.Text, titles) {
+			// 图片排在文字上方，与输入卡里附件行在前一致；气泡宽度跟着
+			// 图片走，纯图片消息不铺一整行空白。
+			if len(m.Images) > 0 {
+				ui.Row(c).Wrap().Gap(6).Justify(ui.End).Children(func() {
+					for _, img := range m.Images {
+						messageImage(a, c, img, t)
+					}
+				})
+			}
+			if text := strings.TrimSpace(m.Text); text != "" && len(m.Images) > 0 {
+				// 带图时文字是说明，单独一行铺在图片下面，用同一个气泡底。
+				ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
+					Padding(9, 14).Radius(kit.RadiusBubble).MarginTop(6).
+					Background(background.Alpha(0.94)).
+					Border(1, border).
+					Selectable()
+			} else if kit.HasMention(m.Text, titles) {
 				bubble := ui.RichText(c, kit.MentionSpans(t, m.Text, titles)...).
 					FontSize(kit.TextBody).LineHeight(1.5).
 					Padding(9, 14).Radius(kit.RadiusBubble).
@@ -63,7 +79,7 @@ func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 				bubble.DrawObjects(func(p *ui.Painter, _ int, r ui.Rect) {
 					p.Image(kit.IconImage(kit.IconMessageSquareDot, kit.MentionColor(t, textutil.TokenSession)), r, ui.Contain)
 				})
-			} else {
+			} else if text != "" {
 				ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
 					Padding(9, 14).Radius(kit.RadiusBubble).
 					Background(background.Alpha(0.94)).
@@ -75,6 +91,38 @@ func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 				editAction(a, c, m)
 			})
 		})
+	})
+}
+
+// messageImageMaxSide 是气泡里单张图片的最长边。图片按原比例缩放，但不超过
+// 这个尺寸，截图的细节仍看得清。
+const messageImageMaxSide = 320
+
+// messageImage 画气泡里的一张图：圆角裁切、细边，右上角没有移除钮——发出去
+// 的消息不可再改图。解不出位图时画一个等尺寸的占位方块并写明原因。
+func messageImage(a *app.App, c *ui.Context, img app.Image, t *ui.Theme) {
+	src := a.MessageImage(img)
+	w, h := float32(messageImageMaxSide), float32(messageImageMaxSide)
+	if src != nil {
+		iw, ih := ui.ImageSize(src)
+		if iw > 0 && ih > 0 {
+			scale := messageImageMaxSide / max(iw, ih)
+			if scale > 1 {
+				scale = 1
+			}
+			w, h = iw*scale, ih*scale
+		}
+	}
+	box := ui.Box(c).Size(w, h).Radius(kit.RadiusCard).Clip().
+		Border(1, t.Border.Alpha(0.5))
+	box.Children(func() {
+		if src == nil {
+			ui.Box(c).Fill().Background(t.SurfaceHover.Alpha(0.6)).Center().Children(func() {
+				kit.AppIcon(c, kit.IconFileImage, 20, t.TextMuted, box.Hovered())
+			})
+			return
+		}
+		ui.Image(c, src).Fill().Fit(ui.Cover)
 	})
 }
 

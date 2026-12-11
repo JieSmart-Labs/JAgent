@@ -53,10 +53,13 @@ func (a *App) Send() bool {
 	// 被 # 引用的会话要在清空草稿之前取出：系统提示需要它们的标题与 ID，
 	// 而模型随后用 session 工具去读内容。
 	refs := a.ReferencedSessions()
+	// 图片在清空附件之前取出：粘贴的图只存在内存里，清空后就没了。
+	images := attachmentImages(a.Attachments)
 	// 从代码视图挑的片段总要带上正文：用户挑它就是为了让模型看到这段代码，
-	// 而不是给个文件名让它自己去读。整份文件附件仍只列文件名。
+	// 而不是给个文件名让它自己去读。整份文件附件仍只列文件名；图片另走
+	// 视觉内容块，不再混进这句文件名清单。
 	text = appendAttachedSnippets(text, a.Attachments)
-	if text == "" && len(a.Attachments) > 0 {
+	if text == "" {
 		text = attachmentMessage(a.Attachments)
 	}
 	a.Doc.SetText(richtext.NewText(""))
@@ -76,14 +79,28 @@ func (a *App) Send() bool {
 	}
 	a.Attachments = nil
 	a.syncSidebarTab()
-	a.startExchange(text, named, refs)
+	a.startExchange(text, named, refs, images)
 	// 这一轮已经捕获 Plan 模式；徽标为下一份草稿清除。
 	a.PlanMode = false
 	return true
 }
 
+// OnEditorCommand 在编辑器执行菜单命令之前接管输入框需要的命令。粘贴图片
+// 走这里：macOS 的菜单栏在窗口之前拿到 ⌘V 并发来 "paste"，编辑器的 OnKey
+// 看不到它。
+func (a *App) OnEditorCommand(name string) bool {
+	if name != "paste" && name != "pasteAndMatchStyle" {
+		return false
+	}
+	return a.PasteAttachment()
+}
+
 // onEditorKey 在编辑器处理按键之前接管输入框需要的按键。
 func (a *App) OnEditorKey(key ui.Key, mods ui.Modifiers) bool {
+	// 快捷键路径的粘贴：剪贴板里是图片时变成附件，返回已处理。
+	if key == ui.KeyV && mods == ui.Cmd && a.PasteAttachment() {
+		return true
+	}
 	a.ScanCompletion()
 	if a.Completion.Open {
 		switch key {

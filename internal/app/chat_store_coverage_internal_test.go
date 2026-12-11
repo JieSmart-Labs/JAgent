@@ -59,7 +59,7 @@ func TestChatStartExchangeWithoutChat(t *testing.T) {
 	a := zzMoreChatApp(t)
 	a.Chat = nil
 	a.Providers = nil
-	a.startExchange("你好", nil, nil)
+	a.startExchange("你好", nil, nil, nil)
 	if a.Chat == nil || len(a.Chat.Messages) != 2 {
 		t.Fatalf("messages = %+v", a.Chat)
 	}
@@ -863,7 +863,7 @@ func TestChatStartExchangeReplacesEdit(t *testing.T) {
 		return nil
 	}
 
-	a.startExchange("新问题", nil, nil)
+	a.startExchange("新问题", nil, nil, nil)
 
 	if a.EditingKey != 0 {
 		t.Fatalf("editing key survived the send: %d", a.EditingKey)
@@ -965,7 +965,7 @@ func TestChatStartExchangeClosesOldWork(t *testing.T) {
 		return nil
 	}
 
-	a.startExchange("新问题", nil, nil)
+	a.startExchange("新问题", nil, nil, nil)
 
 	if len(old.WorkOpen) != 0 || len(old.ThinkingOpen) != 0 {
 		t.Fatalf("old work stayed open: %+v / %+v", old.WorkOpen, old.ThinkingOpen)

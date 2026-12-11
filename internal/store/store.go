@@ -108,6 +108,7 @@ func (s *Store) migrate() error {
 		"source":  "TEXT NOT NULL DEFAULT ''",
 		"agent":   "TEXT NOT NULL DEFAULT ''",
 		"agentid": "TEXT NOT NULL DEFAULT ''",
+		"images":  "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -162,6 +163,14 @@ func (s *Store) AppendExchange(conv *chat.Conversation, user, assistant *chat.Me
 		conv.CreatedAt = now
 	}
 	title := chatTitle(user.Text)
+	if title == "新对话" && len(user.Images) > 0 {
+		// 只发图片的会话：标题按张数写，侧栏不至于一排「新对话」。
+		if len(user.Images) == 1 {
+			title = "图片"
+		} else {
+			title = fmt.Sprintf("%d 张图片", len(user.Images))
+		}
+	}
 	statements := []sqlite.Statement{
 		{
 			SQL: `INSERT OR IGNORE INTO conversations(id, title, workspace, project_id, permission, created_at, updated_at, parent_id, agent_name, agent_type, agent_task)
@@ -170,11 +179,11 @@ func (s *Store) AppendExchange(conv *chat.Conversation, user, assistant *chat.Me
 				conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask},
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, user),
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, assistant),
 		},
 		{
@@ -207,7 +216,7 @@ func (s *Store) AppendMessage(conv *chat.Conversation, m *chat.Message) error {
 				conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask},
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, m),
 		},
 		{
@@ -645,7 +654,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		AgentTask:  asString(row[13]),
 	}
 	messages, err := s.db.Query(ctx,
-		`SELECT id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at FROM messages WHERE conversation_id = ? ORDER BY id`,
+		`SELECT id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images FROM messages WHERE conversation_id = ? ORDER BY id`,
 		conv.ID)
 	if err != nil {
 		return nil, fmt.Errorf("读取消息：%w", err)
@@ -672,6 +681,11 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		if raw := asString(values[7]); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &m.Usage); err != nil {
 				logx.Warnf("chat store", "message %d usage: %v", m.ID, err)
+			}
+		}
+		if raw := asString(values[12]); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &m.Images); err != nil {
+				logx.Warnf("chat store", "message %d images: %v", m.ID, err)
 			}
 		}
 		if m.Status == chat.StatusStreaming {
@@ -703,7 +717,20 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 // messageArgs 按插入列的顺序返回一条消息的值。
 func messageArgs(convID string, m *chat.Message) []any {
 	return []any{convID, string(m.Role), m.Text, m.Thinking, string(m.Status), m.Error,
-		partsJSON(m), usageJSON(m), m.Source, m.AgentName, m.AgentConvID, m.CreatedAt}
+		partsJSON(m), usageJSON(m), m.Source, m.AgentName, m.AgentConvID, m.CreatedAt, imagesJSON(m)}
+}
+
+// imagesJSON 编码消息携带的图片，没有图片或编码失败时返回空串。
+func imagesJSON(m *chat.Message) string {
+	if len(m.Images) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(m.Images)
+	if err != nil {
+		logx.Errorf("chat store", "encode images: %v", err)
+		return ""
+	}
+	return string(b)
 }
 
 // partsJSON 编码结构化分段，没有分段或编码失败时返回空串。

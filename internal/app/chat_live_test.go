@@ -3,6 +3,10 @@
 package app_test
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,4 +116,82 @@ func TestLiveToolCall(t *testing.T) {
 	if strings.TrimSpace(reply.Text) == "" {
 		t.Fatal("empty final reply")
 	}
+}
+
+// TestLiveImageExchange sends an image through the configured provider and
+// checks the model answers about it. It is opt-in like TestLiveExchange:
+//
+//	go test -tags live -run TestLiveImageExchange -v
+func TestLiveImageExchange(t *testing.T) {
+	cfg, err := readLLMConfig(llmConfigFile())
+	if err != nil {
+		t.Skipf("no provider config: %v", err)
+	}
+	if len(cfg.Providers) == 0 || len(cfg.Providers[0].Models) == 0 {
+		t.Skip("no provider or model configured")
+	}
+
+	a := NewApp()
+	a.Providers = cfg.Providers
+	a.Model = 0
+	a.Level = 0
+	a.Stream = streamProvider
+	a.SuggestNext = false
+	a.Clipboard = func(string) {}
+	a.PasteImage = func() ([]byte, string) { return liveRedSquarePNG(t), "" }
+
+	store, err := OpenChatStore(filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	a.ChatStore = store
+
+	if !a.PasteAttachment() {
+		t.Fatal("paste refused the image")
+	}
+	// 只看请求是否送达、回复是否成文；模型对图的描述本身不作断言，
+	// 同一张图它偶发会答「看不到」。
+	a.Doc.SetText(richtext.NewText("这张图是什么颜色？只回答颜色。"))
+	start := time.Now()
+	if !a.Send() {
+		t.Fatal("send refused")
+	}
+	reply := a.Chat.Messages[1]
+	t.Logf("reply in %v: status=%s text=%q", time.Since(start), reply.Status, reply.Text)
+	if reply.Status != chatDone {
+		t.Fatalf("status %q error %q", reply.Status, reply.Error)
+	}
+	if strings.TrimSpace(reply.Text) == "" {
+		t.Fatal("empty reply to an image")
+	}
+	t.Logf("model answered: %q", reply.Text)
+
+	user := a.Chat.Messages[0]
+	if len(user.Images) != 1 {
+		t.Fatalf("user images = %+v", user.Images)
+	}
+	loaded, err := store.LatestConversation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded == nil || len(loaded.Messages) == 0 || len(loaded.Messages[0].Images) != 1 {
+		t.Fatalf("stored messages = %+v", loaded)
+	}
+}
+
+// liveRedSquarePNG makes a solid red PNG for the live image test.
+func liveRedSquarePNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 96, 96))
+	for y := 0; y < 96; y++ {
+		for x := 0; x < 96; x++ {
+			img.Set(x, y, color.RGBA{R: 220, G: 30, B: 30, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

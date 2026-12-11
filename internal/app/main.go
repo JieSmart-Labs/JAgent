@@ -121,6 +121,13 @@ type App struct {
 	CopiedKey  int
 	CopiedAt   time.Time
 	Clipboard  func(string)
+	// PasteImage 读系统剪贴板：image 是 PNG 正文（没有图片时为空），text 是
+	// 纯文本。图片只在剪贴板没有文字时才变成附件，免得盖掉正常的文字粘贴。
+	// 测试替换它，不碰真实剪贴板。
+	PasteImage func() (image []byte, text string)
+	// MessageImages 缓存消息里图片解码后的位图，键是媒体类型加正文的哈希。
+	// 视图每帧重建，不能每帧解码 base64；切会话时整表清掉。
+	MessageImages map[string]ui.ImageSource
 
 	// WorkLine 与 WorkLineAt 驱动发送后、首个片段到达前的工作文案轮播：
 	// WorkLine 是当前句子下标，WorkLineAt 是它开始显示的时间。
@@ -472,6 +479,7 @@ func NewApp() *App {
 		SuggestNext:      true,
 		Predict:          CollectSuggestion,
 		Clipboard:        mygo.Clipboard.WriteText,
+		PasteImage:       pasteImageFromSystem,
 		PendingApprovals: map[string]chan ApprovalChoice{},
 		ToolAlways:       map[string]bool{},
 		ToolCancels:      map[string]context.CancelFunc{},
@@ -488,6 +496,7 @@ func NewApp() *App {
 		TermHeight:       DefaultTerminalHeight,
 		RailOpenCache:    map[string]*RailOpeners{},
 		RailIconCache:    map[string]RailOpenerIconImage{},
+		MessageImages:    map[string]ui.ImageSource{},
 		RailIconPNG:      map[string][]byte{},
 		Term:             TerminalSession{name: "bottom"},
 	}
