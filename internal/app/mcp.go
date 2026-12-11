@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"jagent/internal/mcp"
+	"jagent/internal/plugins"
 	"jagent/internal/tool"
 )
 
@@ -37,6 +38,16 @@ func McpTransportLabel(transport string) string { return mcp.TransportLabel(tran
 
 // SplitMCPToolName 把 mcp__<server>__<tool> 拆成服务器与工具名。
 func SplitMCPToolName(name string) (string, string, bool) { return mcp.SplitToolName(name) }
+
+// SplitPluginToolName 把 plugin__<插件>__<工具> 拆成插件与工具名。界面层只
+// 依赖 app，构造与清洗在 internal/plugins，这里只转出拆分。
+func SplitPluginToolName(name string) (string, string, bool) {
+	return plugins.SplitPluginToolName(name)
+}
+
+// PluginToolPrefix 是插件工具名的固定前缀，与 SplitPluginToolName 配套，
+// 让界面层按前缀分支时不必 import internal/tool。
+const PluginToolPrefix = tool.PluginPrefix
 
 // callMCPTool routes a prefixed call to its server.
 func (a *App) callMCPTool(ctx context.Context, call *ToolCall) ToolResult {

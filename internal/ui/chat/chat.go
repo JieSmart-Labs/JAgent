@@ -1111,6 +1111,8 @@ func toolTitle(call *app.ToolCall) string {
 	switch {
 	case strings.HasPrefix(call.Name, app.McpToolPrefix):
 		return "MCP"
+	case strings.HasPrefix(call.Name, app.PluginToolPrefix):
+		return "插件"
 	case call.Name == "read_file":
 		return "读取"
 	case call.Name == "write_file":
@@ -1174,6 +1176,11 @@ func toolHeadline(call *app.ToolCall) string {
 			return "MCP " + server + " · " + tool
 		}
 	}
+	if strings.HasPrefix(call.Name, app.PluginToolPrefix) {
+		if plugin, tool, ok := app.SplitPluginToolName(call.Name); ok {
+			return "插件 " + plugin + " · " + tool
+		}
+	}
 	return action
 }
 
@@ -1221,6 +1228,8 @@ func toolIcon(call *app.ToolCall) kit.Icon {
 	switch {
 	case strings.HasPrefix(call.Name, app.McpToolPrefix):
 		return kit.IconBlocks
+	case strings.HasPrefix(call.Name, app.PluginToolPrefix):
+		return kit.IconPuzzle
 	case call.Name == "bash":
 		return kit.IconTerminal
 	case call.Name == "skill":
