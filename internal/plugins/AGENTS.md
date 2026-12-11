@@ -55,6 +55,7 @@
 | `transport.go` | `Transport`：请求/响应、通知、插件→宿主的请求；待答表按 id 索引；ctx 取消发 `notifications/cancelled` 并立刻返回 |
 | `proc.go` | `Process`：`Start`/`Stop`/`Close`、`ProcState`、激活 10 秒与关闭 3 秒时限、5 分钟 3 次崩溃预算 |
 | `tools.go` | `Tools`：`List`（`tools/list` → `[]tool.Spec`）、`Call`（`tools/call` → `tool.Result`）、`OnToolsChanged` |
+| `toolname.go` | `PluginToolName` / `SplitPluginToolName`：拼出与拆回 `plugin__<插件>__<工具>`，清洗非法字符并压到 64 字符内 |
 
 约定：
 
@@ -65,8 +66,18 @@
 - 进程状态是 `ProcState`（`inactive` / `starting` / `running` / `failed` / `stopped`），与清单层面的 `State` 是两回事，不要混用。
 - 崩溃：非 `Stop`/`Close` 期间退出记 `failed`；5 分钟内累计 3 次（含自动重启失败）转 `stopped` 并停止自动重启，`Start` 手动重试可恢复并清空预算。
 - 后台读取、stderr、进程回收、监视循环与工具变更回调都有 panic 守卫（`logx.Panicf`），读取循环崩掉时等待中的请求立刻失败。
-- 工具名保持插件原名；`plugin__<插件>__` 前缀由 app 层加，本包不拼。
+- 工具名保持插件原名；`plugin__<插件>__` 前缀由 app 层用 `PluginToolName` 拼，本包的 `Tools` 不拼。
 - `ProcessOptions` 的 `ActivateTimeout`/`DeactivateTimeout`/`RestartDelay` 只给测试用，生产调用点传零值；`commandLine` 不导出，只有同包测试能设置，因此绕不过 `main`/`runtime` 校验。
+
+## 宿主侧编排在 app
+
+本包只管进程与协议，**不起进程、不做信任判断**。C4/C5 的编排在 `internal/app/plugin_runtime.go` 与 `internal/app/plugin_trust.go`：
+
+- 启动顺序：声明式组件 → MCP → 插件进程；`Boot` 末尾与窗口就绪后各调一次 `StartPlugins`（幂等）。
+- 只对清单正常、有 `main`+`runtime`、且「插件名@版本」在信任列表里的插件起进程；其余降级为仅声明式组件。
+- 工具加 `plugin__` 前缀后整批 `ReplaceSource(SourcePlugin)` 进注册表，总数上限 64，超出按名字排序截断并 warn。
+- 插件向宿主的请求经 `Process.OnRequest` 路由到 app；未接线的通道返回中文错误，不返回空结果。
+- 关闭：`Shutdown` 里 `StopPlugins` 逐个 `Close`（deactivate 3s → 强杀），不阻塞退出。
 
 ## 测试
 
@@ -74,8 +85,10 @@
 
 - 传输层用 `net.Pipe` 内存管道（`newStreamTransport`）测往返、取消、EOF、乱序响应与 panic 守卫，不起进程。
 - 进程层用测试二进制自执行做插件：`os.Args[0]` + `-test.run=TestPluginHelperProcess`，用 `JAGENT_PLUGIN_HELPER` 选择 echo / silent / die / flaky / stubborn 模式，包内 `commandLine` 字段注入。不走 `node`、不联网。
-- 所有测试 `t.Setenv("HOME", t.TempDir())`，插件目录与日志都落在 `t.TempDir()`。覆盖率门槛 80%（当前 86%+）。
+- 工具名构造与拆分是纯函数，用表驱动测清洗、超长与往返。
+- 所有测试 `t.Setenv("HOME", t.TempDir())`，插件目录与日志都落在 `t.TempDir()`。覆盖率门槛 80%（当前 87%+）。
+- app 层的端到端链路（起真实 `exec` 子进程、工具注册与调用）在 `internal/app/plugin_e2e_test.go`，用 `-test.run=TestAppPluginHelperProcess` 做替身。
 
 ## 后续阶段（未实现）
 
-7 个 hook 事件、`grants` 校验与授权弹框、会话通道与系统通知、工具名加前缀并与注册表挂钩都在前期其他阶段，见 `docs/specs/plugin-platform/`。
+7 个 hook 事件、`grants` 校验与授权弹框、会话通道与系统通知、插件工具卡展示细节在前期其他阶段，见 `docs/specs/plugin-platform/`。本包已有 `toolname.go` 供 B6 与 F1 共用。

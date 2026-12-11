@@ -50,7 +50,46 @@ func ReadSettings(path string) AppSettings {
 	s.VoiceMirror = strings.TrimSpace(saved.VoiceMirror)
 	s.SuggestNext = saved.SuggestNext
 	s.UIZoom = saved.UIZoom
+	s.PluginTrust = cleanKeys(saved.PluginTrust)
+	s.PluginDeclined = cleanKeys(saved.PluginDeclined)
 	return s
+}
+
+// cleanKeys 去掉列表里的空串与重复项，保留首次出现的顺序。插件信任与通道
+// 授权都是字符串集合，读盘时顺手清一遍，避免坏文件带进空键。
+func cleanKeys(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for _, key := range list {
+		key = strings.TrimSpace(key)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, key)
+	}
+	return out
+}
+
+// cleanPluginTrust 只留下「名字@版本」两段都非空的信任键。缺版本的记录既
+// 对不上插件也判断不了升级，留着没有意义。
+func cleanPluginTrust(list []string) []string {
+	out := cleanKeys(list)
+	kept := out[:0]
+	for _, key := range out {
+		i := strings.LastIndex(key, "@")
+		if i <= 0 || i == len(key)-1 {
+			continue
+		}
+		kept = append(kept, key)
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept
 }
 
 // writeSettings 保存偏好。
@@ -104,6 +143,10 @@ func (a *App) LoadSettings() {
 	}
 	a.VoiceMirror = s.VoiceMirror
 	a.SuggestNext = s.SuggestNextEnabled()
+	// 插件信任记录是「插件名@版本」的集合，只保留格式完整的键：坏文件里
+	// 缺版本的记录无法对上任何插件，留着只会让降级判断多一个分支。
+	a.PluginTrust = cleanPluginTrust(s.PluginTrust)
+	a.PluginDeclined = cleanPluginTrust(s.PluginDeclined)
 	// 这里只记用户选过的档位：真正的缩放要读屏幕工作区，而 mygo.Screen 只在
 	// App.Run 之后可用，所以留给窗口创建时解析（root.Run）。没有保存过档位
 	// 时保持 0，表示按屏幕自动推导。
@@ -155,6 +198,8 @@ func (a *App) savePreferences() {
 		VoiceEngine:      string(a.VoiceEngine),
 		VoiceMirror:      a.VoiceMirror,
 		SuggestNext:      &suggestNext,
+		PluginTrust:      a.PluginTrust,
+		PluginDeclined:   a.PluginDeclined,
 	}
 	// 自动档位不写字段，让下次启动继续按屏幕推导：写死后换屏就不会再自动适配。
 	if a.UIScaleChoice > 0 {

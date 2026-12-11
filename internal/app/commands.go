@@ -180,10 +180,20 @@ func (a *App) reloadContext() {
 		a.Mcp.Reload(merged)
 		servers = len(merged)
 	}
-	logx.Noticef("Skill", "reloaded %d plugins, %d skills, %d agents, %d instruction files, %d mcp servers",
-		len(a.Plugins), len(a.Skills), len(a.Agents), len(a.Instructions), servers)
-	a.addLocalMessage(fmt.Sprintf("已重新加载：%d 个插件、%d 个技能、%d 个子代理、%d 份 AGENTS.md、%d 个 MCP 服务器。",
-		len(a.Plugins), len(a.Skills), len(a.Agents), len(a.Instructions), servers))
+	// 插件进程跟着重扫：新增的已信任插件起进程，崩溃到 stopped 的重新尝试，
+	// 从发现结果里消失的进程关掉。
+	a.reconcilePluginProcs()
+	procCount := len(a.PluginProcs)
+	// 新放进来的带代码插件要在这里问一次信任。
+	a.RequestPluginTrust()
+	logx.Noticef("Skill", "reloaded %d plugins (%d processes), %d skills, %d agents, %d instruction files, %d mcp servers",
+		len(a.Plugins), procCount, len(a.Skills), len(a.Agents), len(a.Instructions), servers)
+	pluginPart := fmt.Sprintf("%d 个插件", len(a.Plugins))
+	if procCount > 0 {
+		pluginPart = fmt.Sprintf("%d 个插件（%d 个进程）", len(a.Plugins), procCount)
+	}
+	a.addLocalMessage(fmt.Sprintf("已重新加载：%s、%d 个技能、%d 个子代理、%d 份 AGENTS.md、%d 个 MCP 服务器。",
+		pluginPart, len(a.Skills), len(a.Agents), len(a.Instructions), servers))
 }
 
 // commandPlugins 处理 /plugins：无参数时列出插件；reload 时重扫并重载。

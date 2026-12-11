@@ -438,6 +438,10 @@ func Run() {
 		a.StartExplorerWatch()
 		// MCP 服务器在后台连接；没有它们输入卡也能工作。
 		a.StartMCP()
+		// 插件进程已由 Boot 起过，这里只补一次：SetWorkspace 可能换过插件，
+		// StartPlugins 幂等。信任弹框要等窗口存在才问，放在这里。
+		a.StartPlugins()
+		a.RequestPluginTrust()
 		// 拖到窗口上的文件会加入下一条消息，与参考输入卡的行为一致。
 		w.OnFileDrop(func(e *mygo.FileDropEvent) {
 			w.Update(func() { a.AddAttachmentPaths(e.Paths) })
@@ -460,6 +464,7 @@ func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context,
 	uisettings.View(a, c)
 	uisidebar.RenameDialog(a, c)
 	confirmDialog(a, c)
+	trustPluginDialog(a, c)
 	savePromptDialog(a, c)
 }
 

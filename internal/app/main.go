@@ -191,6 +191,17 @@ type App struct {
 	// Plugins 是发现到的插件。McpServers 只存配置里的服务器；插件带来的
 	// 服务器由 mergedMCPServers 在内存里并进来，不写回配置文件。
 	Plugins []plugins.Plugin
+	// PluginProcs 是已起的插件进程与工具通道，按发现顺序；只在主线程增删。
+	PluginProcs []*pluginRuntime
+	// PluginTrust 与 PluginDeclined 是用户对插件代码运行的态度，键为
+	// 「插件名@版本」。信任的插件会起进程；拒绝的降级为仅声明式组件，
+	// 两者都不再重复询问，升级版本后重新询问。
+	PluginTrust    []string
+	PluginDeclined []string
+	// pluginToolsMu 保护 pluginToolCount：工具重建可能来自插件读取协程，
+	// 统计值只供 /plugins 与设置页读。
+	pluginToolsMu   sync.Mutex
+	pluginToolCount int
 
 	// MCP 设置页：当前打开的服务器、格式化/JSON 两个视图、传输方式、
 	// 参数草稿、环境变量与 Headers 的键值行与 JSON 提示。
@@ -437,6 +448,11 @@ type App struct {
 	ConfirmID    string
 	ConfirmName  string
 	ConfirmIndex int
+
+	// TrustOpen 是插件代码执行确认框的开关；TrustPlugin 是正在询问的插件名。
+	// 一次只问一个，答完由对话框再次读取 PendingTrustPlugin 继续下一个。
+	TrustOpen   bool
+	TrustPlugin string
 
 	Completion Completion
 

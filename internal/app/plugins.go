@@ -23,6 +23,8 @@ type PluginInfo struct {
 	Skills      int
 	Agents      int
 	Servers     int
+	// ProcState 是插件进程状态；没有代码组件或用户没信任时为空串。
+	ProcState   string
 	Diagnostics []string
 }
 
@@ -125,6 +127,7 @@ func (a *App) PluginList() []PluginInfo {
 			Skills:      skills,
 			Agents:      agents,
 			Servers:     servers,
+			ProcState:   a.PluginProcState(p.Name),
 		}
 		for _, diag := range p.Diagnostics {
 			info.Diagnostics = append(info.Diagnostics, diag.String())
@@ -158,6 +161,12 @@ func (a *App) pluginsText() string {
 		}
 		if len(parts) > 0 {
 			b.WriteString("：" + strings.Join(parts, "、"))
+		}
+		if label := pluginProcLabel(info.ProcState); label != "" {
+			b.WriteString("；" + label)
+		}
+		if info.ProcState == string(plugins.ProcRunning) && a.PluginToolCount() > 0 {
+			fmt.Fprintf(&b, "（%d 个插件工具）", a.PluginToolCount())
 		}
 		if info.Description != "" {
 			b.WriteString(" — " + info.Description)

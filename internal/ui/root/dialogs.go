@@ -80,6 +80,34 @@ func confirmCopy(a *app.App) (string, string) {
 	}
 }
 
+// trustPluginDialog 是插件代码执行的信任确认框。默认按钮是「不运行」：
+// 没被看着的时候不该有代码跑起来。Escape 与点外部都按不运行处理，与默认
+// 按钮一致。答完由 app 推进到下一个待确认插件。
+func trustPluginDialog(a *app.App, c *ui.Context) {
+	if !a.TrustOpen {
+		return
+	}
+	name, version := a.PluginTrustTarget()
+	if name == "" {
+		a.ResolvePluginTrustChoice(false)
+		return
+	}
+	choice := ui.AlertDialogWith(c, &a.TrustOpen, "运行「"+name+"」的代码？",
+		app.PluginTrustMessage(name, version),
+		ui.AlertButton{Label: "不运行"},
+		ui.AlertButton{Label: "运行"},
+	)
+	switch choice {
+	case 1:
+		a.ResolvePluginTrustChoice(true)
+	case ui.AlertDismissed:
+		// Escape 与点外部等于不运行；清掉待答，避免弹框停在半开状态。
+		a.ResolvePluginTrustChoice(false)
+	default:
+		a.ResolvePluginTrustChoice(false)
+	}
+}
+
 // savePromptDialog 是在返回、切换提供商或关闭设置时遇到未保存输入弹出的
 // 保存询问。默认按钮是保存，Escape 等于取消，「不保存」标为危险色。
 func savePromptDialog(a *app.App, c *ui.Context) {

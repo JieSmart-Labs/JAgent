@@ -7,10 +7,15 @@ func (a *App) Boot() {
 	// 插件先于偏好加载：偏好里的工作区会在 SetWorkspace 里重新扫描插件，
 	// 而插件带来的技能、子代理与 MCP 服务器要在第一次请求前就位。
 	a.LoadPlugins()
+	// 偏好在插件之后加载：信任记录与工作区都在偏好里，SetWorkspace 会再扫
+	// 一遍插件，重扫后进程表由 StartPlugins 对齐。
 	a.LoadSettings()
 	a.loadChat()
 	a.InitVoice()
 	a.WarmRailOpenerIcons()
+	// 已信任且带代码的插件在这里起进程。信任弹框要等窗口就绪后再问，
+	// 因此放在 Run 的 WhenReady 里，见 RequestPluginTrust。
+	a.StartPlugins()
 }
 
 // railWarmExtensions 是启动时预热的扩展名。挑的是常见开发工具会注册的
@@ -71,6 +76,8 @@ func (a *App) Shutdown() {
 	if a.Mcp != nil {
 		a.Mcp.Close()
 	}
+	// 插件进程在 MCP 之后收尾：先 deactivate 再强杀，不阻塞退出流程。
+	a.StopPlugins()
 }
 
 // StartMCP 在后台连接配置中的 MCP 服务器，以及插件声明的服务器；两者都

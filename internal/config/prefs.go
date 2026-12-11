@@ -31,6 +31,23 @@ type Preferences struct {
 	// UIZoom 是界面缩放档位，1 为设计尺寸。指针用来区分「没有这个字段」
 	// （按屏幕自动推导）与用户显式选过的档位。
 	UIZoom *float32 `json:"ui_zoom,omitempty"`
+	// PluginTrust 记住用户同意运行哪些插件的代码，键是「插件名@版本」。
+	// 版本升级后键随之变化，用户会被重新询问一次，避免用旧版本的信任去
+	// 放行新下载的代码。
+	PluginTrust []string `json:"plugin_trust,omitempty"`
+	// PluginDeclined 记住用户拒绝运行哪些插件的代码。与 PluginTrust 一起
+	// 保证同一次询问只出现一遍：拒绝过的插件降级为仅声明式组件，升级版本
+	// 后重新询问。
+	PluginDeclined []string `json:"plugin_declined,omitempty"`
+}
+
+// PluginTrustKey 返回信任记录的键：插件名与版本。版本缺省时用 0.0.0，
+// 与清单解析的默认值保持一致。
+func PluginTrustKey(name, version string) string {
+	if version == "" {
+		version = "0.0.0"
+	}
+	return name + "@" + version
 }
 
 // SuggestNextEnabled 报告下一条消息预测是否开启。没有保存过这个字段时
