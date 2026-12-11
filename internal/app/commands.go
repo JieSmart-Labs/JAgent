@@ -61,6 +61,8 @@ func (a *App) RunCommand(name, arg string) bool {
 		a.addLocalMessage(a.mcpStatusText())
 	case "/skills":
 		a.addLocalMessage(a.skillsText())
+	case "/plugins":
+		a.commandPlugins(arg)
 	case "/reload":
 		a.reloadContext()
 	case "/agent":
@@ -165,20 +167,35 @@ func (a *App) setThinkingLevel(i int) {
 	a.addLocalMessage(fmt.Sprintf("推理强度已切换到 **%s**。", a.LevelName()))
 }
 
-// reloadContext 重新扫描技能、AGENTS.md 与 MCP 工具。
+// reloadContext 重新扫描插件、技能、AGENTS.md 与 MCP 工具。
 func (a *App) reloadContext() {
+	// 插件先重扫：技能与子代理的目录列表里包含插件目录。
+	a.LoadPlugins()
 	a.LoadSkills()
 	a.LoadAgentDefs()
 	a.loadInstructions()
 	servers := 0
 	if a.Mcp != nil {
-		a.Mcp.Reload(a.McpServers)
-		servers = len(a.McpServers)
+		merged := a.mcpServersForReload()
+		a.Mcp.Reload(merged)
+		servers = len(merged)
 	}
-	logx.Noticef("Skill", "reloaded %d skills, %d agents, %d instruction files, %d mcp servers",
-		len(a.Skills), len(a.Agents), len(a.Instructions), servers)
-	a.addLocalMessage(fmt.Sprintf("已重新加载：%d 个技能、%d 个子代理、%d 份 AGENTS.md、%d 个 MCP 服务器。",
-		len(a.Skills), len(a.Agents), len(a.Instructions), servers))
+	logx.Noticef("Skill", "reloaded %d plugins, %d skills, %d agents, %d instruction files, %d mcp servers",
+		len(a.Plugins), len(a.Skills), len(a.Agents), len(a.Instructions), servers)
+	a.addLocalMessage(fmt.Sprintf("已重新加载：%d 个插件、%d 个技能、%d 个子代理、%d 份 AGENTS.md、%d 个 MCP 服务器。",
+		len(a.Plugins), len(a.Skills), len(a.Agents), len(a.Instructions), servers))
+}
+
+// commandPlugins 处理 /plugins：无参数时列出插件；reload 时重扫并重载。
+func (a *App) commandPlugins(arg string) {
+	switch strings.ToLower(strings.TrimSpace(arg)) {
+	case "":
+		a.addLocalMessage(a.pluginsText())
+	case "reload":
+		a.reloadContext()
+	default:
+		a.addLocalMessage("用法：`/plugins` 列出插件，`/plugins reload` 重新扫描并重载。")
+	}
 }
 
 // addLocalMessage 把应用自己的提示追加到会话并存储；它永远不会发送给
@@ -227,7 +244,8 @@ func (a *App) toolsText() string {
 	return b.String()
 }
 
-// skillsText 列出发现的技能与说明文件。
+// skillsText 列出发现的技能与说明文件。来自插件的技能与子代理在名字后
+// 标注插件名，便于区分来源。
 func (a *App) skillsText() string {
 	var b strings.Builder
 	b.WriteString("## 技能\n\n")
@@ -235,7 +253,7 @@ func (a *App) skillsText() string {
 		b.WriteString("没有找到技能。把 `<技能名>/SKILL.md` 放进项目的 `.agents/skills` 或 `~/.agent/skills`。\n")
 	} else {
 		for _, s := range a.Skills {
-			fmt.Fprintf(&b, "- `%s`：%s\n", s.Name, s.Description)
+			fmt.Fprintf(&b, "- `%s`%s：%s\n", s.Name, a.pluginTag(s.Path), s.Description)
 		}
 	}
 	b.WriteString("\n## 子代理\n\n")
@@ -243,7 +261,7 @@ func (a *App) skillsText() string {
 		b.WriteString("没有找到子代理。把 `<名字>.md` 放进项目的 `.agents/agents` 或 `~/.jagent/agents`。\n")
 	} else {
 		for _, def := range a.Agents {
-			fmt.Fprintf(&b, "- `%s`（%s）：%s\n", def.Name, def.Type, def.Description)
+			fmt.Fprintf(&b, "- `%s`%s（%s）：%s\n", def.Name, a.pluginTag(def.Path), def.Type, def.Description)
 		}
 	}
 	b.WriteString("\n## AGENTS.md\n\n")
@@ -257,9 +275,11 @@ func (a *App) skillsText() string {
 	return b.String()
 }
 
-// mcpStatusText 是 /mcp 输出的 Markdown；管理器自行格式化状态。
+// mcpStatusText 是 /mcp 输出的 Markdown；管理器自行格式化状态。插件带来的
+// 服务器也在管理器里，因此判断空表时要看合并后的列表。
 func (a *App) mcpStatusText() string {
-	if a.Mcp == nil || len(a.McpServers) == 0 {
+	servers, _ := a.mergedMCPServers()
+	if a.Mcp == nil || len(servers) == 0 {
 		return "## MCP\n\n没有配置 MCP 服务器。在设置 → MCP 里添加。\n"
 	}
 	return a.Mcp.StatusText()

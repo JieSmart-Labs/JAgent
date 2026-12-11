@@ -227,6 +227,7 @@ const (
 	SettingsAppearance = iota
 	SettingsWorkspace
 	SettingsSkills
+	SettingsPlugins
 	SettingsModels
 	SettingsVoice
 	SettingsMCP
@@ -269,6 +270,9 @@ func (a *App) SetWorkspace(root string, reconnect bool) bool {
 	}
 	a.WorkspaceRoot = root
 	a.Files = LoadWorkspaceFiles(root)
+	// 工作区换了，工作区级插件也跟着换；插件必须先重扫，下面的技能与子代理
+	// 发现才能拿到新的插件目录。
+	a.LoadPlugins()
 	a.LoadSkills()
 	a.LoadAgentDefs()
 	a.loadInstructions()

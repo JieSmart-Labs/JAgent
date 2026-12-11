@@ -232,6 +232,7 @@ const (
 	riskWriteOutside          = app.RiskWriteOutside
 	settingsArchived          = app.SettingsArchived
 	settingsMCP               = app.SettingsMCP
+	settingsPlugins           = app.SettingsPlugins
 	settingsWorkspace         = app.SettingsWorkspace
 	settingsSkills            = app.SettingsSkills
 	toolAwaiting              = app.ToolAwaiting

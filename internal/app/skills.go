@@ -43,9 +43,10 @@ func SplitFrontmatter(text string) (map[string]string, string) {
 }
 
 // skillDirs 是发现顺序：先项目目录，再用户的 ~/.jagent 与 ~/.agents，
-// 同名技能由先出现者胜出。
+// 最后是插件带来的技能目录；同名技能由先出现者胜出，插件最弱。
 func (a *App) skillDirs() []string {
-	return SkillRoots(a.WorkspaceRoot, a.HomeDir)
+	dirs := SkillRoots(a.WorkspaceRoot, a.HomeDir)
+	return append(dirs, a.pluginSkills()...)
 }
 
 // loadSkills 扫描技能目录；目录不存在是正常情况。

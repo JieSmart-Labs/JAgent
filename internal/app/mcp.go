@@ -55,9 +55,10 @@ func (a *App) McpStatuses() []McpServerStatus {
 	return a.Mcp.Statuses()
 }
 
-// ReloadMCP applies the configured servers to the manager.
+// ReloadMCP 把配置里的服务器连同插件声明的服务器一起交给管理器。插件服务器
+// 只存在于内存，不会写进配置文件。
 func (a *App) ReloadMCP() {
 	if a.Mcp != nil {
-		a.Mcp.Reload(a.McpServers)
+		a.Mcp.Reload(a.mcpServersForReload())
 	}
 }

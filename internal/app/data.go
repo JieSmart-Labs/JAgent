@@ -67,8 +67,9 @@ var commandList = []commandInfo{
 	{Name: "/tools", Description: "查看可用工具"},
 	{Name: "/mcp", Description: "查看 MCP 服务器与工具"},
 	{Name: "/skills", Description: "查看技能与 AGENTS.md"},
+	{Name: "/plugins", Description: "查看插件与它们带来的组件，/plugins reload 重新扫描"},
 	{Name: "/agent", Description: "把任务交给子代理，如 /agent explore 查一下"},
-	{Name: "/reload", Description: "重新扫描技能、AGENTS.md 与 MCP"},
+	{Name: "/reload", Description: "重新扫描插件、技能、AGENTS.md 与 MCP"},
 	{Name: "/help", Description: "查看帮助"},
 }
 

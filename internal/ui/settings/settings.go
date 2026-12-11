@@ -58,6 +58,8 @@ func View(a *app.App, c *ui.Context) {
 							workspaceSettings(a, c)
 						case app.SettingsSkills:
 							skillsSettings(a, c)
+						case app.SettingsPlugins:
+							pluginsSettings(a, c)
 						case app.SettingsModels:
 							providerSettings(a, c, wide)
 						case app.SettingsVoice:
@@ -114,6 +116,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 			{Label: "外观", Icon: kit.IconSun},
 			{Label: "工作区", Icon: kit.IconFolder},
 			{Label: "技能", Icon: kit.IconSparkles},
+			{Label: "插件", Icon: kit.IconPuzzle},
 			{Label: "模型", Icon: kit.IconLightbulb},
 			{Label: "语音", Icon: kit.IconMic},
 			{Label: "MCP", Icon: kit.IconBlocks},
@@ -1310,7 +1313,8 @@ func mcpServerList(a *app.App, c *ui.Context) {
 	mcpConfigFoot(a, c)
 }
 
-// mcpConfigFoot 是列表底部的配置文件说明。
+// mcpConfigFoot 是列表底部的配置文件说明。插件带来的服务器不在这里，只
+// 在「插件」分区只读展示，因此有插件服务器时多一行指路。
 func mcpConfigFoot(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	path := a.ConfigFile
@@ -1320,6 +1324,10 @@ func mcpConfigFoot(a *app.App, c *ui.Context) {
 	ui.Text(c, "配置文件："+path+"（明文保存 Headers 与环境变量）").
 		FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(10).
 		SingleLine().Ellipsis("…").Tooltip(path)
+	if servers := a.PluginServers(); len(servers) > 0 {
+		ui.Text(c, fmt.Sprintf("另有 %d 个插件带来的服务器，见「插件」分区；它们只在本进程内连接，不写进配置文件。", len(servers))).
+			FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(4)
+	}
 }
 
 // mcpServerRow 是列表中的一个服务器：状态点、名称与传输、单行状态、行内

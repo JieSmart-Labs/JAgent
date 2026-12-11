@@ -150,15 +150,16 @@ func TestCommandThinkingBranches(t *testing.T) {
 	}
 }
 
-// TestCommandReload 检查 /reload 重新扫描技能、子代理与 AGENTS.md，
-// 并把四类数量写进提示；MCP 管理器缺失时服务器数按 0 计。
+// TestCommandReload 检查 /reload 重新扫描插件、技能、子代理与 AGENTS.md，
+// 并把五类数量写进提示；MCP 管理器缺失时服务器数按 0 计。
 func TestCommandReload(t *testing.T) {
 	a, _ := newTester(t)
 	writeTestFile(t, a.WorkspaceRoot, "AGENTS.md", "# 规则\n")
 	a.McpServers = []McpServerConfig{{Name: "off", Enabled: false}}
 	a.RunCommand("/reload", "")
 	last := a.Chat.Messages[len(a.Chat.Messages)-1]
-	want := "已重新加载：" + itoa(len(a.Skills)) + " 个技能、2 个子代理、1 份 AGENTS.md、1 个 MCP 服务器。"
+	want := "已重新加载：" + itoa(len(a.Plugins)) + " 个插件、" + itoa(len(a.Skills)) +
+		" 个技能、2 个子代理、1 份 AGENTS.md、1 个 MCP 服务器。"
 	if last.Text != want {
 		t.Fatalf("reload note = %q, want %q", last.Text, want)
 	}

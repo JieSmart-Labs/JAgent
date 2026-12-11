@@ -4,6 +4,9 @@ package app
 // 常见开发工具的打开方式图标，首次点开文件时不必再等系统查询。
 func (a *App) Boot() {
 	a.loadConfig()
+	// 插件先于偏好加载：偏好里的工作区会在 SetWorkspace 里重新扫描插件，
+	// 而插件带来的技能、子代理与 MCP 服务器要在第一次请求前就位。
+	a.LoadPlugins()
 	a.LoadSettings()
 	a.loadChat()
 	a.InitVoice()
@@ -70,9 +73,10 @@ func (a *App) Shutdown() {
 	}
 }
 
-// StartMCP 在后台连接配置中的 MCP 服务器；没有配置时不做任何事。
+// StartMCP 在后台连接配置中的 MCP 服务器，以及插件声明的服务器；两者都
+// 没有时不做任何事。
 func (a *App) StartMCP() {
 	if a.Mcp != nil {
-		a.Mcp.Start(a.McpServers)
+		a.Mcp.Start(a.mcpServersForReload())
 	}
 }

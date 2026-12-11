@@ -117,9 +117,12 @@ func (s *Subagent) step(text string) {
 	}
 }
 
-// LoadAgentDefs 重新扫描子代理定义：内置的两个加上项目与用户目录里的。
+// LoadAgentDefs 重新扫描子代理定义：内置的两个加上项目、用户目录与插件
+// 带来的定义。插件目录追加在最后，同名时先出现者胜出。
 func (a *App) LoadAgentDefs() {
-	a.Agents = agents.LoadAgents(agents.AgentRoots(a.WorkspaceRoot, a.HomeDir))
+	dirs := agents.AgentRoots(a.WorkspaceRoot, a.HomeDir)
+	dirs = append(dirs, a.pluginAgents()...)
+	a.Agents = agents.LoadAgents(dirs)
 	logx.Infof("agent", "loaded %d agents", len(a.Agents))
 }
 

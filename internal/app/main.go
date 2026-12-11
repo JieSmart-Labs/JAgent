@@ -8,6 +8,7 @@ import (
 
 	"jagent/internal/appearance"
 	"jagent/internal/asr"
+	"jagent/internal/plugins"
 	"jagent/internal/voice/sherpa"
 
 	"github.com/egoist/mygo"
@@ -174,6 +175,9 @@ type App struct {
 	// 配置列出的 MCP 服务器，以及连接它们的管理器。
 	Mcp        *McpManager
 	McpServers []McpServerConfig
+	// Plugins 是发现到的插件。McpServers 只存配置里的服务器；插件带来的
+	// 服务器由 mergedMCPServers 在内存里并进来，不写回配置文件。
+	Plugins []plugins.Plugin
 
 	// MCP 设置页：当前打开的服务器、格式化/JSON 两个视图、传输方式、
 	// 参数草稿、环境变量与 Headers 的键值行与 JSON 提示。
@@ -499,6 +503,9 @@ func NewApp() *App {
 	if home, err := os.UserHomeDir(); err == nil {
 		a.HomeDir = home
 	}
+	// 插件先于技能与子代理发现：两者都会把插件目录追加到自己的扫描列表
+	// 末尾，顺序反过来就会漏掉插件带来的组件。
+	a.LoadPlugins()
 	a.LoadSkills()
 	a.LoadAgentDefs()
 	a.loadInstructions()

@@ -53,6 +53,8 @@ var (
 	IconArchive          = line.Archive()
 	IconTrash            = line.Trash()
 	IconMic              = line.Mic()
+	// IconPuzzle 用于插件分区：拼图块是插件最通用的视觉约定。
+	IconPuzzle = line.Puzzle()
 )
 
 // PermissionIcon 返回审批模式 i 的图标。
