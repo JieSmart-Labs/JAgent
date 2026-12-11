@@ -1,73 +1,59 @@
 package kit
 
 import (
-	"embed"
-	"fmt"
-
-	"github.com/egoist/mygo/ui"
+	"github.com/JieSmart/mygo-kubai-icons/line"
 )
 
-// iconFiles 保存图标集的静止 SVG，一图一文件，目录内文件名即图标名。
-//
-// 用 go:embed 编进二进制而不是运行时读 PathResources：图标是编译期常量，
-// 视图测试不启动窗口也要能解析它们。
-//
-//go:embed icons/*.svg
-var iconFiles embed.FS
+// Icon 是 line 图标的句柄。别名让调用方不必直接依赖图标库的包名，
+// 也把「图标是哪种风格」收在这一处。
+type Icon = *line.Icon
 
-// mustIcon 读取并解析一个图标文件。文件名写错属于编程错误，与文件缺失
-// 一样在包初始化时炸掉，不要静默退回空图标。
-func mustIcon(name string) *ui.SVG {
-	data, err := iconFiles.ReadFile("icons/" + name + ".svg")
-	if err != nil {
-		panic(fmt.Sprintf("kit: 读取图标 %s 失败: %v", name, err))
-	}
-	return ui.MustParseSVG(data)
-}
-
-// 这些图标采用 Kubai Icons 的 line 风格（github.com/kubai087/kubai-icons），
-// 由 Kubai087 与 Kubai Icons 贡献者以 MIT 许可授权；见 licenses/kubai-icons.txt。
-// 每个 SVG 为 24 单位见方、1.2 描边并使用 currentColor，因此 TextColor 可以
-// 像普通 Text 元素一样给它着色。
+// 图标来自 github.com/JieSmart/mygo-kubai-icons 的 line 模式：24 单位画布，
+// 上游美术资源由 Kubai087 与 Kubai Icons 贡献者以 MIT 许可授权（见
+// licenses/kubai-icons.txt）。图标、几何与悬停动效都由该库提供，这里只保留
+// 项目用到的这一份名单，变量名即上游 id 的驼峰写法。
+//
+// 变量只是句柄：line 的构造函数每次都返回同一个 *Icon，所以调用点可以用 ==
+// 判断当前是哪颗图标（composer 依此在运行中切换图标尺寸）。
 var (
-	IconPlus            = mustIcon("plus")
-	IconChevronDown     = mustIcon("chevron-down")
-	IconSend            = mustIcon("send")
-	IconCheck           = mustIcon("check")
-	IconX               = mustIcon("x")
-	IconStop            = mustIcon("stop")
-	IconLoader          = mustIcon("loader")
-	IconMessage         = mustIcon("message")
-	IconFolder          = mustIcon("folder")
-	IconSparkles        = mustIcon("sparkles")
-	IconGear            = mustIcon("gear")
-	IconHand            = mustIcon("hand")
-	IconShieldHalf      = mustIcon("shield-half")
-	IconCircleAlert     = mustIcon("circle-alert")
-	IconPaperclip       = mustIcon("paperclip")
-	IconTerminal        = mustIcon("terminal")
-	IconFeather         = mustIcon("feather")
-	IconBrain           = mustIcon("brain")
-	IconFileLines       = mustIcon("file-lines")
-	IconBlocks          = mustIcon("blocks")
-	IconFile            = mustIcon("file")
-	IconFileImage       = mustIcon("file-image")
-	IconBulb            = mustIcon("bulb")
-	IconListCheck       = mustIcon("list-check")
-	IconSun             = mustIcon("sun")
-	IconPanelLeftClose  = mustIcon("panel-left-close")
-	IconPanelLeftOpen   = mustIcon("panel-left-open")
-	IconPanelRightClose = mustIcon("panel-right-close")
-	IconPanelRightOpen  = mustIcon("panel-right-open")
-	IconCopy            = mustIcon("copy")
-	IconPencil          = mustIcon("pencil")
-	IconArchive         = mustIcon("archive")
-	IconTrash           = mustIcon("trash")
-	IconMicrophone      = mustIcon("microphone")
+	IconPlus             = line.Plus()
+	IconChevronDown      = line.ChevronDown()
+	IconSend             = line.Send()
+	IconCheck            = line.Check()
+	IconX                = line.X()
+	IconStop             = line.Stop()
+	IconLoader           = line.Loader()
+	IconMessageSquareDot = line.MessageSquareDot()
+	IconFolder           = line.Folder()
+	IconSparkles         = line.Sparkles()
+	IconSettings         = line.Settings()
+	IconHand             = line.Hand()
+	IconShieldHalf       = line.ShieldHalf()
+	IconCircleAlert      = line.CircleAlert()
+	IconPaperclip        = line.Paperclip()
+	IconTerminal         = line.Terminal()
+	IconFeather          = line.Feather()
+	IconBrain            = line.Brain()
+	IconFileText         = line.FileText()
+	IconBlocks           = line.Blocks()
+	IconFile             = line.File()
+	IconFileImage        = line.FileImage()
+	IconLightbulb        = line.Lightbulb()
+	IconListCheck        = line.ListCheck()
+	IconSun              = line.Sun()
+	IconPanelLeftClose   = line.PanelLeftClose()
+	IconPanelLeftOpen    = line.PanelLeftOpen()
+	IconPanelRightClose  = line.PanelRightClose()
+	IconPanelRightOpen   = line.PanelRightOpen()
+	IconCopy             = line.Copy()
+	IconPencil           = line.Pencil()
+	IconArchive          = line.Archive()
+	IconTrash            = line.Trash()
+	IconMic              = line.Mic()
 )
 
 // PermissionIcon 返回审批模式 i 的图标。
-func PermissionIcon(i int) *ui.SVG {
+func PermissionIcon(i int) Icon {
 	switch i {
 	case 0:
 		return IconHand

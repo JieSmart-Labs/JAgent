@@ -19,7 +19,7 @@ func skillsSettings(a *app.App, c *ui.Context) {
 		ui.Column(c).FillWidth().Gap(5).MarginTop(12).Children(func() {
 			for _, file := range a.Instructions {
 				ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-					kit.AppIcon(c, kit.IconFileLines, 13, t.Success, false)
+					kit.AppIcon(c, kit.IconFileText, 13, t.Success, false)
 					ui.Text(c, "已加载 "+a.ToolDisplayPath(file.Path)).FontSize(kit.TextMeta).
 						TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 				})

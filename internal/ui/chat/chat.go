@@ -121,7 +121,7 @@ func editAction(a *app.App, c *ui.Context, m *app.ChatMessage) {
 }
 
 // chatIconAction 是气泡下方安静的图标按钮；label 同时用于提示与无障碍。
-func chatIconAction(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.Element {
+func chatIconAction(c *ui.Context, icon kit.Icon, label string, enabled bool) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
 		AlignItems(ui.Center).Label(label).Tooltip(label).Cursor(ui.CursorPointer).Disabled(!enabled)
@@ -346,7 +346,7 @@ func segmentLabel(m *app.ChatMessage, keys []int) (string, bool) {
 }
 
 // segmentStatusIcon 选择段头左侧的图标与颜色。
-func segmentStatusIcon(m *app.ChatMessage, keys []int, t *ui.Theme) (*ui.SVG, ui.Color) {
+func segmentStatusIcon(m *app.ChatMessage, keys []int, t *ui.Theme) (kit.Icon, ui.Color) {
 	switch {
 	case segmentAwaiting(m, keys):
 		return kit.IconHand, t.Warning
@@ -1153,7 +1153,7 @@ func toolHeadlineRow(a *app.App, c *ui.Context, call *app.ToolCall, hovered bool
 }
 
 // toolIcon 选择表示这类工作的图标。
-func toolIcon(call *app.ToolCall) *ui.SVG {
+func toolIcon(call *app.ToolCall) kit.Icon {
 	switch {
 	case strings.HasPrefix(call.Name, app.McpToolPrefix):
 		return kit.IconBlocks
@@ -1166,7 +1166,7 @@ func toolIcon(call *app.ToolCall) *ui.SVG {
 	case call.Name == "list_dir":
 		return kit.IconFolder
 	case call.Name == "write_file", call.Name == "edit_file":
-		return kit.IconFileLines
+		return kit.IconFileText
 	}
 	return kit.IconFile
 }

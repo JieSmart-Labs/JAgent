@@ -80,7 +80,7 @@ func FilesPill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	tip := fmt.Sprintf("%d 个文件改动，新增 %d 行、删除 %d 行", act.Files, act.FilesAdded, act.FilesRemoved)
 	pill, hovered := activityPillBase(a, c, "files-pill", "文件变更", tip, app.ActivityPaneFiles)
 	pill.Children(func() {
-		kit.AppIcon(c, kit.IconFileLines, 12, t.TextMuted, hovered).Label("文件变更")
+		kit.AppIcon(c, kit.IconFileText, 12, t.TextMuted, hovered).Label("文件变更")
 		ui.Text(c, fmt.Sprintf("%d 个文件变更", act.Files)).FontSize(kit.TextSmall).TextColor(t.Text).SingleLine()
 		if act.FilesAdded > 0 || act.FilesRemoved > 0 {
 			ui.Text(c, fmt.Sprintf("+%d", act.FilesAdded)).FontSize(kit.TextSmall).
@@ -251,7 +251,7 @@ func todoPanel(a *app.App, c *ui.Context) {
 
 // todoIcon 返回一条待办的图标与颜色：完成是绿勾，进行中是强调色转圈位，
 // 待办是灰点。
-func todoIcon(status string, t *ui.Theme) (*ui.SVG, ui.Color) {
+func todoIcon(status string, t *ui.Theme) (kit.Icon, ui.Color) {
 	switch status {
 	case tools.TodoDone:
 		return kit.IconCheck, t.Success
@@ -360,7 +360,7 @@ func activityRow(a *app.App, c *ui.Context, i int, item app.ActivityItem) {
 }
 
 // activityIcon 返回一项的图标与颜色。
-func activityIcon(item app.ActivityItem, t *ui.Theme) (*ui.SVG, ui.Color) {
+func activityIcon(item app.ActivityItem, t *ui.Theme) (kit.Icon, ui.Color) {
 	switch item.Kind {
 	case app.ActivityCommand:
 		if item.Detail == "失败" {
@@ -373,6 +373,6 @@ func activityIcon(item app.ActivityItem, t *ui.Theme) (*ui.SVG, ui.Color) {
 		}
 		return kit.IconSparkles, t.TextMuted
 	default:
-		return kit.IconFileLines, t.TextMuted
+		return kit.IconFileText, t.TextMuted
 	}
 }

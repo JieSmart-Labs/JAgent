@@ -1,92 +1,108 @@
 package kit
 
 import (
-	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// TestIconsHaveMotion keeps every icon on the Kubai hover engine: a new
-// icon needs its iconMotionDef, and a missing one would quietly fall back
-// to a still glyph.
-func TestIconsHaveMotion(t *testing.T) {
-	icons := []struct {
-		name string
-		icon *ui.SVG
-	}{
-		{"plus", IconPlus},
-		{"chevron-down", IconChevronDown},
-		{"send", IconSend},
-		{"check", IconCheck},
-		{"x", IconX},
-		{"stop", IconStop},
-		{"loader", IconLoader},
-		{"message", IconMessage},
-		{"folder", IconFolder},
-		{"sparkles", IconSparkles},
-		{"gear", IconGear},
-		{"hand", IconHand},
-		{"shield-half", IconShieldHalf},
-		{"circle-alert", IconCircleAlert},
-		{"paperclip", IconPaperclip},
-		{"terminal", IconTerminal},
-		{"feather", IconFeather},
-		{"brain", IconBrain},
-		{"file-lines", IconFileLines},
-		{"blocks", IconBlocks},
-		{"file", IconFile},
-		{"file-image", IconFileImage},
-		{"bulb", IconBulb},
-		{"list-check", IconListCheck},
-		{"sun", IconSun},
-		{"panel-left-close", IconPanelLeftClose},
-		{"panel-left-open", IconPanelLeftOpen},
-		{"panel-right-close", IconPanelRightClose},
-		{"panel-right-open", IconPanelRightOpen},
-		{"copy", IconCopy},
-		{"pencil", IconPencil},
-		{"archive", IconArchive},
-		{"microphone", IconMicrophone},
+// iconNames 是每个导出图标变量与它应当画出的上游 id。变量名按上游 id 的
+// 驼峰写法定，所以两串名字应当对得上；把它写下来是为了让「变量名 ↔ 实际
+// 图形」的错位在测试里立刻失败，而不是等到界面上才发现。
+var iconNames = []struct {
+	name string // 期望的上游 id
+	icon Icon
+}{
+	{"plus", IconPlus},
+	{"chevron-down", IconChevronDown},
+	{"send", IconSend},
+	{"check", IconCheck},
+	{"x", IconX},
+	{"stop", IconStop},
+	{"loader", IconLoader},
+	{"message-square-dot", IconMessageSquareDot},
+	{"folder", IconFolder},
+	{"sparkles", IconSparkles},
+	{"settings", IconSettings},
+	{"hand", IconHand},
+	{"shield-half", IconShieldHalf},
+	{"circle-alert", IconCircleAlert},
+	{"paperclip", IconPaperclip},
+	{"terminal", IconTerminal},
+	{"feather", IconFeather},
+	{"brain", IconBrain},
+	{"file-text", IconFileText},
+	{"blocks", IconBlocks},
+	{"file", IconFile},
+	{"file-image", IconFileImage},
+	{"lightbulb", IconLightbulb},
+	{"list-check", IconListCheck},
+	{"sun", IconSun},
+	{"panel-left-close", IconPanelLeftClose},
+	{"panel-left-open", IconPanelLeftOpen},
+	{"panel-right-close", IconPanelRightClose},
+	{"panel-right-open", IconPanelRightOpen},
+	{"copy", IconCopy},
+	{"pencil", IconPencil},
+	{"archive", IconArchive},
+	{"trash", IconTrash},
+	{"mic", IconMic},
+}
+
+// TestIconNames 把变量名钉在它实际画出的图形上：改名、换构造函数或写错
+// 一行都会在图标集合升级时立刻暴露。
+func TestIconNames(t *testing.T) {
+	if len(iconNames) != 34 {
+		t.Fatalf("图标清单有 %d 项，期望 34", len(iconNames))
 	}
-	for _, entry := range icons {
-		def := iconMotionDefs[entry.icon]
-		if def == nil {
-			t.Errorf("%s: no hover motion", entry.name)
-			continue
+	seen := make(map[Icon]string, len(iconNames))
+	for _, entry := range iconNames {
+		if got := entry.icon.Name(); got != entry.name {
+			t.Errorf("图标画的是 %q，期望 %q", got, entry.name)
 		}
-		if def.span <= 0 {
-			t.Errorf("%s: motion has no length", entry.name)
+		if prev, ok := seen[entry.icon]; ok {
+			t.Errorf("%q 与 %q 指向同一颗图标", entry.name, prev)
+		}
+		seen[entry.icon] = entry.name
+	}
+}
+
+// TestPermissionIcon 验证三档审批模式各画什么，越界落回请求批准。
+func TestPermissionIcon(t *testing.T) {
+	cases := []struct {
+		mode int
+		want Icon
+	}{
+		{0, IconHand},
+		{1, IconShieldHalf},
+		{2, IconCircleAlert},
+		{3, IconHand},
+	}
+	for _, c := range cases {
+		if got := PermissionIcon(c.mode); got != c.want {
+			t.Errorf("PermissionIcon(%d) = %v，期望 %v", c.mode, got, c.want)
 		}
 	}
 }
 
-// TestOrbitMotionSettles 检查铅笔的轨道效果从静止点出发、跑完一圈回到
-// 原点，且整段动画里不产生 NaN。
-func TestOrbitMotionSettles(t *testing.T) {
-	def := iconMotionDefs[IconPencil]
-	if def == nil {
-		t.Fatal("pencil has no motion")
-	}
-	var fx iconFx
-	for _, f := range def.fxs {
-		if f.kind == "orbit" {
-			fx = f
+// TestAppIconRenders 走一遍真实的视图构建：静止与悬停两条路径都要能画出
+// 元素，且盒子边长等于请求的尺寸。
+func TestAppIconRenders(t *testing.T) {
+	var widths []float32
+	tt := ui.NewTester(func(c *ui.Context) {
+		widths = widths[:0]
+		for _, hovered := range []bool{false, true} {
+			r := AppIcon(c, IconPlus, 16, ui.Hex("#a63d66"), hovered).Bounds()
+			widths = append(widths, r.W)
 		}
+	}, 200, 200)
+	tt.Frame()
+	if len(widths) != 2 {
+		t.Fatalf("渲染了 %d 个图标，期望 2 个", len(widths))
 	}
-	if fx.kind != "orbit" {
-		t.Fatalf("pencil motion %+v", def.fxs)
-	}
-	for _, at := range []float64{0, def.span / 4, def.span / 2, def.span} {
-		p := fxPose(fx, at, 0, 1)
-		if math.IsNaN(p.x) || math.IsNaN(p.y) {
-			t.Fatalf("pose at %.0f is NaN", at)
+	for i, w := range widths {
+		if w != 16 {
+			t.Errorf("第 %d 个图标宽 = %v，期望 16", i, w)
 		}
-	}
-	if p := fxPose(fx, 0, 0, 1); p.x != 0 || p.y != 0 {
-		t.Fatalf("starts at %v,%v", p.x, p.y)
-	}
-	if p := fxPose(fx, def.span, 0, 1); math.Abs(p.x) > 1e-9 || math.Abs(p.y) > 1e-9 {
-		t.Fatalf("ends at %v,%v", p.x, p.y)
 	}
 }

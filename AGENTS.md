@@ -4,7 +4,7 @@
 
 - Go 1.27+（`go.mod` 固定 1.27.4），MyGo v0.11.1，原生 UI（`github.com/egoist/mygo/ui`）
 - 毛玻璃：`github.com/egoist/mygo/plugins/glass`
-- 图标：Kubai Icons 的 line 模式（1.2 描边）；`internal/ui/kit/icons_motion.go` 按上游 `fx` 逐帧播放悬停动效，数据在 `icons_motion_gen.go`
+- 图标：`github.com/JieSmart/mygo-kubai-icons` 的 line 模式（1.2 描边，见 `kit.IconStroke`）；`kit.AppIcon` 是唯一绘制入口，`kit/icons.go` 用 `IconXxx = line.Xxx()` 一行映射到上游 id，悬停动效由库自己播
 - SQLite：MyGo 自带 `plugins/sqlite`（无 cgo）
 - 原生模块：`internal/asr` 是 MyGo native module，平台实现、生成文件与检查命令见 `internal/asr/AGENTS.md`
 - 外挂语音引擎：`internal/voice` 管录音与外挂引擎的下载运行，细则见 `internal/voice/AGENTS.md`
@@ -59,7 +59,7 @@ internal/
 - 不在别人的工作树里写文件、跑生成器或切分支。跨会话读代码用 `git show <分支>:<路径>`，不要 checkout 对方的分支。
 - 不改共享的 git 引用：不 `stash` 别人的改动、不 `reset --hard`、不 `checkout -- .`、不用 `branch -D` / `branch -f` / `update-ref` 动别人的分支。自己的分支怎么折腾都行。
 - 动手前先看对方动过什么：`git log --oneline <基线>..<对方分支> -- <路径>`、`git diff <基线> <对方分支> -- <路径>`。两边都要改同一文件时，写前重读磁盘当前内容，只改自己负责的片段，不整段重写。
-- 机械性大范围改动单独占一个会话、单独先合：`gofmt -w .`、跨包重命名、`go mod tidy`、重跑生成器。生成文件（`*_native.go`、`icons_motion_gen.go`）只能由来源工具生成，两个会话同时改必然冲突，必须串行。
+- 机械性大范围改动单独占一个会话、单独先合：`gofmt -w .`、跨包重命名、`go mod tidy`、重跑生成器。生成文件（`*_native.go` 与 `icons/*_gen.go`）只能由来源工具生成，两个会话同时改必然冲突，必须串行。
 
 ## 改动意图档案
 

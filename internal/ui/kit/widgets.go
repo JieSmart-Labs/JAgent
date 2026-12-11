@@ -35,13 +35,13 @@ func ToneColor(t *ui.Theme, tone Tone) ui.Color {
 // IconButton 是只有图标的小方钮：悬停铺一层薄底、按下回缩，图标播放自己
 // 的悬停动效。label 同时作为提示与无障碍名称；size 是按钮边长，radius 是
 // 圆角，图标取边长的一半。方形与圆形按钮都靠这两个数决定。
-func IconButton(c *ui.Context, icon *ui.SVG, size, radius float32, label string) ui.Element {
+func IconButton(c *ui.Context, icon Icon, size, radius float32, label string) ui.Element {
 	return IconButtonKeyed(c, "", icon, size, radius, label)
 }
 
 // IconButtonKeyed 是带稳定键的 IconButton，供列表里并排出现的同类按钮使用：
 // 同一帧内多个按钮共用一个空键会让它们抢同一段动效状态。key 为空时不设键。
-func IconButtonKeyed(c *ui.Context, key string, icon *ui.SVG, size, radius float32, label string) ui.Element {
+func IconButtonKeyed(c *ui.Context, key string, icon Icon, size, radius float32, label string) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c)
 	if key != "" {
@@ -58,13 +58,13 @@ func IconButtonKeyed(c *ui.Context, key string, icon *ui.SVG, size, radius float
 
 // NavRow 是带图标的导航行：选中时铺一层强调色染过的磨砂，未选中悬停铺一层
 // 薄底。侧栏的对话、项目、技能、设置入口与设置左列都是这一种行。
-func NavRow(c *ui.Context, icon *ui.SVG, label string, selected bool) ui.Element {
+func NavRow(c *ui.Context, icon Icon, label string, selected bool) ui.Element {
 	return NavRowHover(c, icon, label, selected, 0.38)
 }
 
 // NavRowHover 是 NavRow 的可调版本：hover 是未选中时悬停薄层的不透明度，
 // 侧栏用淡一些的 0.38，设置左列这类面板内部用 0.6。
-func NavRowHover(c *ui.Context, icon *ui.SVG, label string, selected bool, hover float32) ui.Element {
+func NavRowHover(c *ui.Context, icon Icon, label string, selected bool, hover float32) ui.Element {
 	t := c.Theme()
 	row := ui.ButtonBase(c).FillWidth().Height(34).
 		Padding(0, 10).Gap(10).Radius(RadiusControl).
@@ -88,7 +88,7 @@ func NavRowHover(c *ui.Context, icon *ui.SVG, label string, selected bool, hover
 // MenuRow 是弹出菜单里的一行：图标、标题与可选说明，悬停提亮。tint 给图标
 // 上色，用于需要突出的一组（例如完全访问权限的琥珀色）；传零值时用次要
 // 文字色。detail 为空时只排一行，行高随之变矮。
-func MenuRow(c *ui.Context, icon *ui.SVG, title, detail string, tint ui.Color) ui.Element {
+func MenuRow(c *ui.Context, icon Icon, title, detail string, tint ui.Color) ui.Element {
 	t := c.Theme()
 	if tint.A == 0 {
 		tint = t.TextMuted
@@ -120,7 +120,7 @@ func MenuRow(c *ui.Context, icon *ui.SVG, title, detail string, tint ui.Color) u
 // Callout 是带色调底色的提示卡：图标加一段正文，用于空状态、错误说明与
 // 连接失败等需要整块读的地方。底色是语义色的一成，细边半透明；调用方可以
 // 再挂 Padding 或 Background 覆盖成更宽或更窄的形态。
-func Callout(c *ui.Context, tone Tone, icon *ui.SVG, text string) ui.Element {
+func Callout(c *ui.Context, tone Tone, icon Icon, text string) ui.Element {
 	t := c.Theme()
 	color := ToneColor(t, tone)
 	box := ui.Row(c).FillWidth().Padding(10, 12).Gap(8).
