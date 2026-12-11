@@ -174,6 +174,10 @@ func (a *App) runBuiltinTool(ctx context.Context, call *ToolCall, spec ToolSpec,
 		return a.TaskTool(call)
 	case "agent":
 		return a.AgentTool(call)
+	case "session":
+		return a.SessionTool(call)
+	case "session_list":
+		return a.SessionListTool(call)
 	case "todo_write":
 		return a.TodoWriteTool(call)
 	}

@@ -156,7 +156,7 @@ func TestChatRunExchangeCanceled(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -182,7 +182,7 @@ func TestChatRunExchangeCancelDuringTools(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -214,7 +214,7 @@ func TestChatRunExchangeToolCallLimit(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -241,7 +241,7 @@ func TestChatRunExchangeRoundLimit(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -266,7 +266,7 @@ func TestChatRunExchangeSkipsNamelessCalls(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -294,7 +294,7 @@ func TestChatRunExchangeSkipsNamelessCalls(t *testing.T) {
 // zzMoreChatTurn 建一个带消息的回合上下文，供 executeToolCall 直接调用。
 func zzMoreChatTurn(t *testing.T, a *App) turnContext {
 	t.Helper()
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -550,7 +550,7 @@ func TestChatRunExchangeUsageAndError(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}
@@ -579,7 +579,7 @@ func TestChatRunExchangeEmptyArguments(t *testing.T) {
 	a := zzMoreChatApp(t)
 	zzMoreChatProvider(a)
 	_, m := zzMoreChatStreaming(t, a)
-	turn, ok := a.newTurn(nil)
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		t.Fatal("turn context missing")
 	}

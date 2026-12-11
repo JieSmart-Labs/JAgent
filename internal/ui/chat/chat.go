@@ -36,7 +36,9 @@ func ChatRow(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	})
 }
 
-// userMessage 是右侧的气泡，下方带有复制与编辑操作。
+// userMessage 是右侧的气泡，下方带有复制与编辑操作。带 @文件、$技能、
+// #会话、/命令 的消息用富文本渲染，让引用保持与输入框一致的胶囊；其余
+// 消息仍走普通文本，行高与换行行为不变。
 func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	t := c.Theme()
 	background := ui.Hex("#f2e3ea")
@@ -45,14 +47,29 @@ func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 		background = ui.Hex("#452c38")
 		border = t.Accent.Alpha(0.16)
 	}
+	titles := a.SessionTitles()
 	ui.Row(c).FillWidth().Children(func() {
 		ui.Spacer(c)
 		ui.Column(c).MaxWidth(560).Children(func() {
-			ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
-				Padding(9, 14).Radius(kit.RadiusBubble).
-				Background(background.Alpha(0.94)).
-				Border(1, border).
-				Selectable()
+			if kit.HasMention(m.Text, titles) {
+				bubble := ui.RichText(c, kit.MentionSpans(t, m.Text, titles)...).
+					FontSize(kit.TextBody).LineHeight(1.5).
+					Padding(9, 14).Radius(kit.RadiusBubble).
+					Background(background.Alpha(0.94)).
+					Border(1, border).
+					Selectable()
+				// 会话引用画成「气泡 + 标题」：文本里那格是占位空格，图标
+				// 由内联对象的位置画上去，与输入框里看到的一致。
+				bubble.DrawObjects(func(p *ui.Painter, _ int, r ui.Rect) {
+					p.Image(kit.IconImage(kit.IconMessageSquareDot, kit.MentionColor(t, textutil.TokenSession)), r, ui.Contain)
+				})
+			} else {
+				ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
+					Padding(9, 14).Radius(kit.RadiusBubble).
+					Background(background.Alpha(0.94)).
+					Border(1, border).
+					Selectable()
+			}
 			ui.Row(c).FillWidth().Justify(ui.End).Gap(2).MarginTop(2).Children(func() {
 				copyAction(a, c, m)
 				editAction(a, c, m)

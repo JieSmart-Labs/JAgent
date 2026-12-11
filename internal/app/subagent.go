@@ -932,7 +932,7 @@ func (a *App) startFollowup() {
 		if a.Busy || a.Chat == nil || a.Chat.IsSubagent() {
 			return
 		}
-		turn, ok := a.newTurn(nil)
+		turn, ok := a.newTurn(nil, nil)
 		if !ok {
 			return
 		}

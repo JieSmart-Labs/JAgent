@@ -20,6 +20,9 @@ type Input struct {
 	Instructions []skills.Instruction
 	Skills       []skills.Skill
 	NamedSkills  []skills.Skill
+	// Referenced 是用户用 # 引用的其它会话；只给标题与 ID，正文由模型按
+	// 需要调用 session 工具读取。
+	Referenced []SessionMeta
 	// Agents 是可委派的子代理，注入为一段清单。
 	Agents []AgentMeta
 	// DisplayPath 把绝对路径显示成工作区相对路径；为空时原样输出。
@@ -76,6 +79,19 @@ func Build(in Input) string {
 		}
 	}
 
+	if len(in.Referenced) > 0 {
+		b.WriteString("## 用户本轮引用的会话\n")
+		b.WriteString("用户用 # 引用了下面这些会话。你只拿到标题，没有正文；要引用其中的内容时，先调用 session 工具（给 id，或用 title 兜底）读取它的消息，再回答。\n")
+		for _, s := range in.Referenced {
+			if s.Project != "" {
+				fmt.Fprintf(&b, "- 《%s》 id=%s 项目：%s\n", s.Title, s.ID, s.Project)
+				continue
+			}
+			fmt.Fprintf(&b, "- 《%s》 id=%s\n", s.Title, s.ID)
+		}
+		b.WriteString("\n")
+	}
+
 	if len(in.Agents) > 0 {
 		b.WriteString("## 可用的子代理\n")
 		b.WriteString("把一个独立、会污染上下文的调研或多步任务交给子代理：调用 task，它立即返回，在自己的会话里跑完，结论会自动回到本对话并触发新一轮。任务说明必须写全它需要的信息，因为它看不到本对话。\n")
@@ -93,6 +109,14 @@ type AgentMeta struct {
 	Name        string
 	Type        string
 	Description string
+}
+
+// SessionMeta 是注入系统提示的一条会话引用：用户看到的标题，加上模型随后
+// 用 session 工具读取正文时需要的 ID。
+type SessionMeta struct {
+	ID      string
+	Title   string
+	Project string
 }
 
 // AgentInput 是子代理系统提示需要的状态。

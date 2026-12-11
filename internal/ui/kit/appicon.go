@@ -31,3 +31,13 @@ func AppIcon(c *ui.Context, icon Icon, size float32, color ui.Color, hovered boo
 
 // IconStroke 是应用里所有图标的描边宽度，单位与图标画布一致。
 const IconStroke float32 = 1.2
+
+// IconImage 把图标取成静止 SVG，供 `ui.Painter.Image` 这类只能吃图片源
+// 的地方使用（编辑器覆盖层、消息气泡的内联对象）。颜色直接写进标记，
+// 不走 currentColor，所以调用方给的颜色就是画出来的颜色。
+//
+// 能放 View 的地方用 AppIcon，悬停动效与减少动态支持都在那里；这个函数
+// 只用于必须自己画一帧像素的场景。
+func IconImage(icon Icon, color ui.Color) *ui.SVG {
+	return icon.SVG(line.Options{Color: color, Stroke: IconStroke}, false)
+}
