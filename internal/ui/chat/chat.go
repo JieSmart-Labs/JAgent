@@ -25,6 +25,8 @@ func ChatRow(a *app.App, c *ui.Context, m *app.ChatMessage) {
 				agentReport(a, c, m)
 			case m.Role == app.ChatUser && m.Source == "agent-intervention":
 				localMessage(a, c, m)
+			case m.Role == app.ChatUser && strings.HasPrefix(m.Source, "plugin:"):
+				pluginMessage(a, c, m)
 			case m.Role == app.ChatUser:
 				userMessage(a, c, m)
 			case m.Role == app.ChatLocal:
@@ -40,6 +42,32 @@ func ChatRow(a *app.App, c *ui.Context, m *app.ChatMessage) {
 // #会话、/命令 的消息用富文本渲染，让引用保持与输入框一致的胶囊；其余
 // 消息仍走普通文本，行高与换行行为不变。
 func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
+	ui.Row(c).FillWidth().Children(func() {
+		ui.Spacer(c)
+		ui.Column(c).MaxWidth(560).Children(func() {
+			userBubble(a, c, m)
+		})
+	})
+}
+
+// pluginMessage 是插件经 sessions/send 写进会话的消息。气泡与用户自己写的
+// 完全一致，只在气泡上方加一行来源标注，让用户知道这句话不是自己说的。
+func pluginMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
+	t := c.Theme()
+	name := strings.TrimPrefix(m.Source, "plugin:")
+	ui.Row(c).FillWidth().Children(func() {
+		ui.Spacer(c)
+		ui.Column(c).MaxWidth(560).Children(func() {
+			ui.Row(c).FillWidth().Justify(ui.End).MarginBottom(3).Children(func() {
+				ui.Text(c, "来自插件 "+name).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+			})
+			userBubble(a, c, m)
+		})
+	})
+}
+
+// userBubble 画用户消息的气泡本体：图片、文字与下方的复制/编辑操作。
+func userBubble(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	t := c.Theme()
 	background := ui.Hex("#f2e3ea")
 	border := t.Accent.Alpha(0.12)
@@ -48,49 +76,42 @@ func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 		border = t.Accent.Alpha(0.16)
 	}
 	titles := a.SessionTitles()
-	ui.Row(c).FillWidth().Children(func() {
-		ui.Spacer(c)
-		ui.Column(c).MaxWidth(560).Children(func() {
-			// 图片排在文字上方，与输入卡里附件行在前一致；气泡宽度跟着
-			// 图片走，纯图片消息不铺一整行空白。
-			if len(m.Images) > 0 {
-				ui.Row(c).Wrap().Gap(6).Justify(ui.End).Children(func() {
-					for _, img := range m.Images {
-						messageImage(a, c, img, t)
-					}
-				})
+	if len(m.Images) > 0 {
+		ui.Row(c).Wrap().Gap(6).Justify(ui.End).Children(func() {
+			for _, img := range m.Images {
+				messageImage(a, c, img, t)
 			}
-			if text := strings.TrimSpace(m.Text); text != "" && len(m.Images) > 0 {
-				// 带图时文字是说明，单独一行铺在图片下面，用同一个气泡底。
-				ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
-					Padding(9, 14).Radius(kit.RadiusBubble).MarginTop(6).
-					Background(background.Alpha(0.94)).
-					Border(1, border).
-					Selectable()
-			} else if kit.HasMention(m.Text, titles) {
-				bubble := ui.RichText(c, kit.MentionSpans(t, m.Text, titles)...).
-					FontSize(kit.TextBody).LineHeight(1.5).
-					Padding(9, 14).Radius(kit.RadiusBubble).
-					Background(background.Alpha(0.94)).
-					Border(1, border).
-					Selectable()
-				// 会话引用画成「气泡 + 标题」：文本里那格是占位空格，图标
-				// 由内联对象的位置画上去，与输入框里看到的一致。
-				bubble.DrawObjects(func(p *ui.Painter, _ int, r ui.Rect) {
-					p.Image(kit.IconImage(kit.IconMessageSquareDot, kit.MentionColor(t, textutil.TokenSession)), r, ui.Contain)
-				})
-			} else if text != "" {
-				ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
-					Padding(9, 14).Radius(kit.RadiusBubble).
-					Background(background.Alpha(0.94)).
-					Border(1, border).
-					Selectable()
-			}
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(2).MarginTop(2).Children(func() {
-				copyAction(a, c, m)
-				editAction(a, c, m)
-			})
 		})
+	}
+	if text := strings.TrimSpace(m.Text); text != "" && len(m.Images) > 0 {
+		// 带图时文字是说明，单独一行铺在图片下面，用同一个气泡底。
+		ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
+			Padding(9, 14).Radius(kit.RadiusBubble).MarginTop(6).
+			Background(background.Alpha(0.94)).
+			Border(1, border).
+			Selectable()
+	} else if kit.HasMention(m.Text, titles) {
+		bubble := ui.RichText(c, kit.MentionSpans(t, m.Text, titles)...).
+			FontSize(kit.TextBody).LineHeight(1.5).
+			Padding(9, 14).Radius(kit.RadiusBubble).
+			Background(background.Alpha(0.94)).
+			Border(1, border).
+			Selectable()
+		// 会话引用画成「气泡 + 标题」：文本里那格是占位空格，图标
+		// 由内联对象的位置画上去，与输入框里看到的一致。
+		bubble.DrawObjects(func(p *ui.Painter, _ int, r ui.Rect) {
+			p.Image(kit.IconImage(kit.IconMessageSquareDot, kit.MentionColor(t, textutil.TokenSession)), r, ui.Contain)
+		})
+	} else if text != "" {
+		ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
+			Padding(9, 14).Radius(kit.RadiusBubble).
+			Background(background.Alpha(0.94)).
+			Border(1, border).
+			Selectable()
+	}
+	ui.Row(c).FillWidth().Justify(ui.End).Gap(2).MarginTop(2).Children(func() {
+		copyAction(a, c, m)
+		editAction(a, c, m)
 	})
 }
 

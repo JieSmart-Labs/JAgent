@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Preferences 是应用在启动之间记住的偏好。
@@ -39,6 +40,14 @@ type Preferences struct {
 	// 保证同一次询问只出现一遍：拒绝过的插件降级为仅声明式组件，升级版本
 	// 后重新询问。
 	PluginDeclined []string `json:"plugin_declined,omitempty"`
+	// PluginGrants 记住用户批准过哪些宿主通道，键是「插件名@grant」，如
+	// demo-hook@sessions.read。它只约束宿主通道，不改变插件进程已有的文件
+	// 与网络权限。
+	PluginGrants []string `json:"plugin_grants,omitempty"`
+	// PluginGrantDeclined 记住用户拒绝过哪些宿主通道。与 PluginGrants 一起
+	// 保证同一个通道只询问一次：拒绝过的通道保持关闭且不再弹框，卸载或改名
+	// 后记录随之失去意义。
+	PluginGrantDeclined []string `json:"plugin_grant_declined,omitempty"`
 }
 
 // PluginTrustKey 返回信任记录的键：插件名与版本。版本缺省时用 0.0.0，
@@ -48,6 +57,18 @@ func PluginTrustKey(name, version string) string {
 		version = "0.0.0"
 	}
 	return name + "@" + version
+}
+
+// PluginGrantKey 返回通道批准记录的键：插件名与 grant，如
+// demo-hook@sessions.read。grant 先去掉两端空白；插件名或 grant 为空时返回
+// 空串，调用方据此跳过，不写一条对不上任何通道的记录。
+func PluginGrantKey(name, grant string) string {
+	name = strings.TrimSpace(name)
+	grant = strings.TrimSpace(grant)
+	if name == "" || grant == "" {
+		return ""
+	}
+	return name + "@" + grant
 }
 
 // SuggestNextEnabled 报告下一条消息预测是否开启。没有保存过这个字段时

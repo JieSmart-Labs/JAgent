@@ -196,6 +196,12 @@ func ChatWorkspace(id string) string { return app.ChatWorkspace(id) }
 
 func NewConversation() *Conversation { return app.NewConversation() }
 
+// PluginGrantTitle 与 PluginGrantMessage 是授权框文案，测试断言它们的诚实
+// 口径；生产代码在 app 包，界面直接调用。
+func PluginGrantTitle(plugin, grant string) string { return app.PluginGrantTitle(plugin, grant) }
+
+func PluginGrantMessage(plugin, grant string) string { return app.PluginGrantMessage(plugin, grant) }
+
 // view 让测试通过 root 的根视图渲染完整界面。
 func view(a *App, c *ui.Context) { root.View(a, c) }
 
