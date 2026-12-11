@@ -17,6 +17,7 @@ const (
 	TriggerCommand
 	TriggerSkill
 	TriggerFile
+	TriggerSession
 	TriggerModelArg
 	TriggerThinkingArg
 	TriggerAgentArg
@@ -77,6 +78,8 @@ func (a *App) ScanCompletion() {
 			kind = TriggerSkill
 		case '@':
 			kind = TriggerFile
+		case '#':
+			kind = TriggerSession
 		}
 	}
 	if kind == TriggerNone {
@@ -237,6 +240,8 @@ func (a *App) CompletionItems() []CompletionItem {
 			return limitItems(append(agents, a.fileItems(q)...))
 		}
 		return limitItems(a.fileItems(q))
+	case TriggerSession:
+		return limitItems(a.sessionItems(q))
 	}
 	return nil
 }
@@ -351,10 +356,18 @@ func (a *App) ChooseCompletion() bool {
 	if item.Tag != "" {
 		attrs.Tag = item.Tag
 	}
-	text := item.Insert + " "
-	n := len([]rune(text))
+	// 标记只覆盖引用本身，尾随空格不带标记：标了空格之后，删掉引用时光标落在
+	// 空格后面，编辑器会把空格的 Tag 继承给新输入的文字，于是普通正文被染成
+	// 引用色。两段分开插入即可，光标仍停在末尾。
+	ins := item.Insert
+	insRunes := len([]rune(ins))
+	n := insRunes + 1
 	a.Doc.Edit(func(e *richtext.Edit) {
-		e.ReplaceString(start, end, text, attrs)
+		// 先放整串，再用空属性覆盖末尾空格，避免一次插入把标记扩散到空格。
+		e.ReplaceString(start, end, ins+" ", attrs)
+		if attrs.Tag != "" {
+			e.ReplaceString(start+insRunes, start+n, " ", richtext.Attributes{})
+		}
 		e.Select(start+n, start+n)
 	})
 	a.Completion = Completion{}

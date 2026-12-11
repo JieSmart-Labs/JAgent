@@ -60,6 +60,8 @@ func (a *App) LoadProjects() {
 		a.ChatConversations = append(a.ChatConversations, conv)
 	}
 	a.Projects = groups
+	// 侧栏列表刚换过，# 引用的候选会话随之一并重算。
+	a.rebuildSessionRefs()
 	logx.Infof("project", "loaded conversations=%d projects=%d loose=%d", len(list), len(groups), len(a.ChatConversations))
 }
 

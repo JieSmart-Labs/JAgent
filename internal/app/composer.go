@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"jagent/internal/logx"
+	"jagent/internal/textutil"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -49,6 +50,9 @@ func (a *App) Send() bool {
 	}
 	text := strings.TrimSpace(a.Doc.Text().PlainText())
 	named := a.NamedSkillsFromDoc()
+	// 被 # 引用的会话要在清空草稿之前取出：系统提示需要它们的标题与 ID，
+	// 而模型随后用 session 工具去读内容。
+	refs := a.ReferencedSessions()
 	// 从代码视图挑的片段总要带上正文：用户挑它就是为了让模型看到这段代码，
 	// 而不是给个文件名让它自己去读。整份文件附件仍只列文件名。
 	text = appendAttachedSnippets(text, a.Attachments)
@@ -72,7 +76,7 @@ func (a *App) Send() bool {
 	}
 	a.Attachments = nil
 	a.syncSidebarTab()
-	a.startExchange(text, named)
+	a.startExchange(text, named, refs)
 	// 这一轮已经捕获 Plan 模式；徽标为下一份草稿清除。
 	a.PlanMode = false
 	return true
@@ -101,6 +105,15 @@ func (a *App) OnEditorKey(key ui.Key, mods ui.Modifiers) bool {
 	if key == ui.KeyRight && mods == 0 && a.SuggestionText() != "" {
 		return a.AcceptSuggestion()
 	}
+	// 引用与命令是一整块：退格或删除只要碰到它，就整块删掉，不必逐字删。
+	if mods == 0 && (key == ui.KeyBackspace || key == ui.KeyDelete) {
+		if a.deleteChipAtCaret(key == ui.KeyBackspace) {
+			return true
+		}
+		// 没命中整块（例如删的是引用后面的空格），也不能让光标继承引用
+		// 留下的标记：把打字属性清空，之后输入的是正常正文。
+		a.clearChipTyping()
+	}
 	if key == ui.KeyEnter && mods == 0 {
 		// 参考设计在回复进行中会吞掉 Enter，因此它既不发送也不换行。
 		if a.Busy {
@@ -109,6 +122,58 @@ func (a *App) OnEditorKey(key ui.Key, mods ui.Modifiers) bool {
 		return a.Send()
 	}
 	return false
+}
+
+// deleteChipAtCaret 在光标紧邻一个引用或命令时整块删掉它，返回是否已处理。
+// backspace 为真看光标左侧，否则看右侧。整块删除只对光标贴着引用边界、
+// 且没有选区时生效；有选区时交给编辑器自己删，符合普通编辑习惯。
+func (a *App) deleteChipAtCaret(backspace bool) bool {
+	if a.Doc == nil {
+		return false
+	}
+	anchor, caret := a.Doc.Selection()
+	if anchor != caret {
+		return false
+	}
+	plain := a.Doc.Text().PlainText()
+	titles := a.SessionTitles()
+	at := caret
+	if backspace {
+		at--
+	}
+	tok, ok := textutil.TokenAt(plain, at, titles)
+	if !ok {
+		return false
+	}
+	// 只在光标正好贴着引用的一端时才整块删：光标在引用中间时按普通字符走，
+	// 用户可以逐字改标题。
+	if backspace && caret != tok.End {
+		return false
+	}
+	if !backspace && caret != tok.Start {
+		return false
+	}
+	a.Doc.Edit(func(e *richtext.Edit) {
+		e.ReplaceString(tok.Start, tok.End, "", richtext.Attributes{})
+		e.Select(tok.Start, tok.Start)
+	})
+	// 删完要显式清掉打字属性：光标此时紧挨着前一个字符，编辑器会沿用它的
+	// 属性，而引用前后的字符可能还带着标记，下一个字会跟着被染色。
+	a.Doc.SetTypingAttributes(richtext.Attributes{})
+	logx.Verbosef("chat", "chip removed kind=%s chars=%d", textutil.TokenKindName(tok.Kind), tok.End-tok.Start)
+	return true
+}
+
+// clearChipTyping 清掉光标处继承来的标记与颜色。引用是带标记的文本段，光标
+// 贴着它时编辑器会把它的 Tag 当作打字属性，下一个字就会跟着染色；后退一步
+// 显式清空，保证引用之后输入的都是普通正文。
+func (a *App) clearChipTyping() {
+	if a.Doc == nil {
+		return
+	}
+	if attrs := a.Doc.TypingAttributes(); attrs.Tag != "" || attrs.Color.A != 0 || attrs.Background.A != 0 {
+		a.Doc.SetTypingAttributes(richtext.Attributes{})
+	}
 }
 
 // PermissionName 返回选中的审批模式，超出列表时取第一个。

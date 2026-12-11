@@ -220,6 +220,22 @@ func BuiltinSpecs() []Spec {
 			ReadOnly: true,
 		},
 		{
+			Name: "session",
+			Description: "Read another conversation the user referenced in the message, by its id or title: its title, workspace and recent messages. " +
+				"Use it when the user points at a conversation (as #title) and you need what was said there.",
+			InputSchema: ObjectSchema(map[string]any{
+				"id":    StringProperty("The conversation id, as session_list returns it. Takes precedence over title."),
+				"title": StringProperty("The conversation's title, as the user wrote it after #. Used when id is empty."),
+			}),
+			ReadOnly: true,
+		},
+		{
+			Name:        "session_list",
+			Description: "List the conversations the user can reference, with their ids, titles and projects. Use it to find the id of a conversation by title.",
+			InputSchema: ObjectSchema(map[string]any{}),
+			ReadOnly:    true,
+		},
+		{
 			Name: "todo_write",
 			Description: "Record the task checklist for a multi-step job so the user can follow along. Send the complete list every time, " +
 				"with each item's status: pending, active for the one in progress, or done. Send an empty list when the job is finished.",

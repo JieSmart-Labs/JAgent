@@ -54,8 +54,9 @@ const (
 func NewConversation() *Conversation { return chat.NewConversation() }
 
 // startExchange 追加用户消息与助手占位消息、写入存储，并运行本轮：
-// 流式回复、执行工具、再次流式回复，直到模型完成。
-func (a *App) startExchange(text string, namedSkills []string) {
+// 流式回复、执行工具、再次流式回复，直到模型完成。refs 是这一轮草稿里
+// 被 # 引用的会话，随系统提示交给模型。
+func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef) {
 	if a.Chat == nil {
 		a.Chat = NewConversation()
 	}
@@ -86,7 +87,7 @@ func (a *App) startExchange(text string, namedSkills []string) {
 	epoch := a.ChatEpoch
 	a.persistExchange(user, assistant)
 
-	turn, ok := a.newTurn(namedSkills)
+	turn, ok := a.newTurn(namedSkills, refs)
 	if !ok {
 		logx.Eventf("chat", "send Conversation=%s: no provider configured", a.Chat.ID)
 		a.failAssistant(epoch, assistant, "没有可用的模型提供商。请在设置 → 模型里添加提供商和模型。")

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"jagent/internal/app"
+	"jagent/internal/textutil"
 	"jagent/internal/ui/kit"
 
 	"github.com/egoist/mygo/ui"
@@ -161,14 +162,30 @@ func composerEditor(a *app.App, c *ui.Context) {
 		}
 	}
 	ui.Box(c).FillWidth().Children(func() {
+		// 会话标题变了要重排段落，胶囊边界才跟得上。
+		titles := chipTitleList(a)
+		// 主题在构建时捕获：编辑器的样式钩子也会在帧外被调用（辅助功能的
+		// 几何查询），那里 c.Theme() 为 nil。
+		theme := c.Theme()
 		in := richtext.EditorBase(c.Key("composer-editor"), a.Doc, richtext.EditorOptions{
 			Label:       "消息输入",
-			Placeholder: "发消息，/ 命令，$ 技能，@ 文件",
+			Placeholder: "发消息，/ 命令，$ 技能，@ 文件，# 会话",
 			Font:        ui.Font{Size: kit.TextBody, LineHeight: 1.5},
 			NoScrollbar: true,
 			OnKey:       a.OnEditorKey,
-			TagStyle:    tagStyle,
+			// 引用与命令由 Spans 画成胶囊；TagStyle 只负责补上补全插入时
+			// 留下的标记，保证两条路径颜色一致。
+			Spans:        chipSpans(theme, titles),
+			SpansVersion: sessionTitlesVersion(titles),
+			TagStyle:     func(tag string, s *ui.Span) { tagStyle(theme, tag, s) },
 		}).Bind(&a.Composer).FillWidth().Height(h)
+		// 会话引用的气泡图标：编辑器不画内联对象，按其报告的段落位置补画。
+		// 图标位置要等编辑器排完版，所以用 DrawOver，并且只在有引用时挂。
+		if kit.HasMention(a.Doc.Text().PlainText(), titles) {
+			width := in.Bounds().W
+			runs := chipIconRuns(a, width)
+			in.DrawOver(drawChipIcons(runs, kit.MentionColor(theme, textutil.TokenSession)))
+		}
 		if !a.AutoFocused {
 			in.AutoFocus()
 			a.AutoFocused = true
@@ -544,6 +561,8 @@ func completionSection(kind app.TriggerKind) string {
 		return "技能"
 	case app.TriggerFile:
 		return "文件"
+	case app.TriggerSession:
+		return "会话"
 	case app.TriggerModelArg:
 		return "模型"
 	case app.TriggerThinkingArg:
@@ -577,8 +596,12 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) {
 				Width(64).TextAlign(ui.End).SingleLine()
 			return
 		}
+		icon, tone := completionIcon(item)
+		if tone.A == 0 {
+			tone = t.TextMuted
+		}
 		ui.Box(c).Size(16, 16).Shrink(0).Center().Children(func() {
-			kit.AppIcon(c, kit.IconFile, 14, t.TextMuted, row.Hovered())
+			kit.AppIcon(c, icon, 14, tone, row.Hovered())
 		})
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
 			ui.Text(c, item.Title).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine().Ellipsis("…")
@@ -594,6 +617,19 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) {
 		a.Completion.Index = i
 		a.ChooseCompletion()
 	}
+}
+
+// completionIcon 返回非命令行补全项的图标与颜色：文件用文件图标，子代理用
+// 羽毛，会话用消息图标，后两者染品牌玫瑰，与胶囊配色一致。颜色给零值时
+// 调用方用次要文字色。
+func completionIcon(item app.CompletionItem) (*ui.SVG, ui.Color) {
+	switch item.Tag {
+	case app.SessionTag:
+		return kit.IconMessage, ui.Hex("#a63d66")
+	case "Agent":
+		return kit.IconFeather, ui.Hex("#a63d66")
+	}
+	return kit.IconFile, ui.Color{}
 }
 
 // contextRing 是模型胶囊旁的小进度环：点击显示请求估算卡片，悬停显示缓存
@@ -1231,18 +1267,4 @@ func drawLevelSlider(p *ui.Painter, r ui.Rect, ratio float32, phase float64, pre
 }
 func circleRect(x, y, r float32) ui.Rect {
 	return ui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r}
-}
-
-// tagStyle 给技能与文件标记上色，让输入卡里的引用与正文区分开。
-func tagStyle(tag string, s *ui.Span) {
-	switch tag {
-	case "Skill":
-		s.Color = ui.Hex("#38bdf8")
-	case "Agent":
-		// 子代理由品牌玫瑰色标示（固定深浅两档，与 tagStyle 无主题参数
-		// 的签名一致），与技能、文件的冷色区分开。
-		s.Color = ui.Hex("#a63d66")
-	case "file":
-		s.Color = ui.Hex("#2dd4bf")
-	}
 }

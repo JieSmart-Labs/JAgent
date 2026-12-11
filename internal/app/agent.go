@@ -46,8 +46,9 @@ type turnContext struct {
 	skills []Skill
 }
 
-// newTurn 捕获本轮的设置；没有配置提供商时返回 false。
-func (a *App) newTurn(namedSkills []string) (turnContext, bool) {
+// newTurn 捕获本轮的设置；没有配置提供商时返回 false。refs 是这一轮草稿
+// 里被 # 引用的会话，为 nil 时系统提示不带引用段。
+func (a *App) newTurn(namedSkills []string, refs []SessionRef) (turnContext, bool) {
 	provider, model, ok := a.selectedModel()
 	if !ok {
 		return turnContext{}, false
@@ -58,7 +59,7 @@ func (a *App) newTurn(namedSkills []string) (turnContext, bool) {
 		level:          a.Level,
 		permission:     a.Permission,
 		planMode:       a.PlanMode,
-		system:         a.SystemPrompt(a.Permission, a.PlanMode, namedSkills),
+		system:         a.systemPromptWith(a.Permission, a.PlanMode, namedSkills, refs),
 		tools:          a.toolSpecs(a.PlanMode),
 		conversationID: a.Chat.ID,
 		skills:         append([]Skill(nil), a.Skills...),

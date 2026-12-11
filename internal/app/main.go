@@ -393,6 +393,11 @@ type App struct {
 
 	// 不归属项目的会话列表；项目会话在 a.Projects 里按项目分组。
 	ChatConversations []ConversationSummary
+	// sessionRefs 是可被 # 引用的会话，sessionTitles 是它们的标题。两者都由
+	// LoadProjects 重算：编辑器每帧都要标题来切分胶囊，按标题查会话时也不必
+	// 再扫一遍列表。
+	sessionRefs   []SessionRef
+	sessionTitles []string
 	// SidebarQuery 是侧栏搜索框里的文字，按标题过滤当前列表。它只影响显示，
 	// 不改 a.ChatConversations 与 a.Projects 本身。
 	SidebarQuery string
