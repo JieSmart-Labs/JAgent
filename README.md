@@ -49,6 +49,7 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 | `internal/store` | SQLite 会话库 |
 | `internal/llm` | 三协议流式、SSE、历史编码、模型列表与测试 |
 | `internal/mcp` | MCP 管理器、stdio 与 Streamable HTTP 传输 |
+| `internal/plugins` | 插件发现与清单校验、子进程协议（JSON-RPC over stdio）、工具与 hook 通道、授权与通知判定 |
 | `internal/skills` | 技能与 AGENTS.md 的发现和解析 |
 | `internal/tools` | 文件、命令与网页执行器 |
 | `internal/tool` | 工具类型、风险分类与审批策略 |
@@ -130,6 +131,32 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 
 工作区默认是应用启动目录；从 Finder 打开打包版时可以到 设置 → 工作区 选择项目目录。切换后工具目录、技能、AGENTS.md、`@` 文件索引与 MCP 的 roots 一起更新，选择会记在 `settings.json`。
 
+### 插件
+
+放一个目录就能给应用加技能、子代理、MCP 服务器、工具与拦截规则，不用改源码。目录放在 `<工作区>/.jagent/plugins/<name>/` 或 `~/.jagent/plugins/<name>/`，同名时工作区版本胜出；`plugin.json` 的 `name` 必须等于目录名。
+
+```json
+{
+  "name": "demo-hook",
+  "version": "1.0.0",
+  "skills": "skills",
+  "agents": "agents",
+  "mcpServers": { "demo": { "command": "npx", "args": ["-y", "demo-mcp"] } },
+  "main": "./main.js",
+  "runtime": "node",
+  "hooks": ["PreToolUse"],
+  "grants": ["sessions.read"]
+}
+```
+
+- **声明式组件**（技能、子代理、MCP 服务器）只读清单，直接并进现有发现流程。插件带来的 MCP 服务器只在内存里连接，**不写进** `~/.jagent/config.json`；与配置同名时配置胜出。
+- **可执行组件**（`main` + `runtime`，`node` 或 `exec`）是可选的。首次加载会弹一次信任确认：插件进程以你的账号权限运行，能读写你能读写的任何文件、能访问网络，宿主不做沙箱。拒绝后插件降级为仅声明式组件——技能、子代理、MCP 照常可用，代码不运行。确认态按「插件名@版本」记住，升级版本后重新询问。
+- **工具**：插件进程通过 `tools/list` / `tools/call` 提供工具，宿主以 `plugin__<插件>__<工具>` 暴露给模型，总量上限 64。插件工具默认需要审批。
+- **hook**：清单 `hooks` 声明要拦截的事件，可选 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`PostToolUseFailure`、`Stop`。插件回 `allow` / `ask` / `deny`，宿主只接受收紧（`allow < ask < deny`）；`PostToolUse` 可以改写结果文本，`Stop` 可以要求再跑一轮（最多 3 次）。单次超时 5 秒、整链 5 秒总预算，超时按放行处理，不拖住回合。载荷只放工具名、参数、工作区与会话标识，长文本裁到 8KB，凭据字段先抹掉。
+- **宿主通道**：`sessions/list` / `read` / `send` 与 `notifications/show` 要在 `grants` 里声明，并在首次使用时由你批准。授权框默认「不允许」；批准写在 `settings.json`，拒绝后通道保持关闭且不再询问。授予会话权限等于允许插件读写你所有会话。
+
+`/plugins` 列出插件、状态与诊断，`/plugins reload` 重扫并重载；设置 → 插件分区是同一份内容的只读视图。写插件的完整说明见 `docs/development.md`，范围与未做项见 `docs/specs/plugin-platform/`。
+
 ### 命令
 
 | 命令 | 作用 |
@@ -142,6 +169,7 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 | `/tools` | 列出本轮可用的内置与 MCP 工具 |
 | `/mcp` | 查看 MCP 服务器状态与工具数 |
 | `/skills` | 查看技能与已加载的 AGENTS.md |
+| `/plugins` | 列出插件、状态与诊断；`/plugins reload` 重扫并重载 |
 | `/agent` | 列出子代理；`/agent <名字> <任务>` 把任务交给它 |
 | `/reload` | 重新扫描技能、AGENTS.md、子代理定义并重连 MCP |
 | `/help` | 查看命令与输入提示 |
