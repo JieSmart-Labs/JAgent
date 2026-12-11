@@ -295,7 +295,7 @@ func modelButton(a *app.App, c *ui.Context) ui.Element {
 	}
 	b.Background(kit.HoverTint(b, base, hover))
 	b.Children(func() {
-		kit.AppIcon(c, kit.IconBulb, 13, t.TextMuted, b.Hovered())
+		kit.AppIcon(c, kit.IconLightbulb, 13, t.TextMuted, b.Hovered())
 		ui.Text(c, a.ModelName()).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).MaxWidth(140).SingleLine().Ellipsis("…")
 		ui.Text(c, a.LevelName()).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
 		kit.AppIcon(c, kit.IconChevronDown, 10, t.TextMuted, b.Hovered())
@@ -323,7 +323,7 @@ func micButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
 	phase := a.VoicePhase()
 
-	label, icon := "语音输入", kit.IconMicrophone
+	label, icon := "语音输入", kit.IconMic
 	disabled := false
 	recording := phase == app.VoiceRecording
 	switch phase {
@@ -347,7 +347,7 @@ func micButton(a *app.App, c *ui.Context) ui.Element {
 	if phase == app.VoiceUnavailable {
 		b.Background(kit.HoverTint(b, ui.Color{}, ui.Color{}))
 		b.Children(func() {
-			kit.AppIcon(c, kit.IconMicrophone, 14, t.TextMuted.Alpha(0.4), false)
+			kit.AppIcon(c, kit.IconMic, 14, t.TextMuted.Alpha(0.4), false)
 		})
 		return b
 	}
@@ -793,7 +793,7 @@ func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 		ui.Box(c).Size(40, 40).Radius(12).Background(t.Surface).Center().Children(func() {
 			icon := kit.IconFile
 			if att.Kind == app.AttachText {
-				icon = kit.IconFileLines
+				icon = kit.IconFileText
 			}
 			kit.AppIcon(c, icon, 18, t.TextMuted, chip.Hovered())
 		})
@@ -985,7 +985,7 @@ func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 
 			rows := []struct {
 				label string
-				icon  *ui.SVG
+				icon  kit.Icon
 				kind  app.TriggerKind
 			}{
 				{label: "插入技能", icon: kit.IconSparkles, kind: app.TriggerSkill},

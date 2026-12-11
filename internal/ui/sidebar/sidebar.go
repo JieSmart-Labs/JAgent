@@ -165,7 +165,7 @@ func sidebarAddProjectRow(a *app.App, c *ui.Context) {
 
 // sidebarSettingsRow 是侧栏底部的设置入口。
 func sidebarSettingsRow(a *app.App, c *ui.Context) {
-	row := kit.NavRow(c, kit.IconGear, "设置", a.SettingsOpen)
+	row := kit.NavRow(c, kit.IconSettings, "设置", a.SettingsOpen)
 	if row.Clicked() {
 		a.OpenSettings()
 	}

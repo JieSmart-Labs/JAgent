@@ -5,6 +5,7 @@ go 1.27.4
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
+	github.com/JieSmart/mygo-kubai-icons v1.0.0
 	github.com/egoist/mygo v0.11.1
 	github.com/google/uuid v1.6.0
 )

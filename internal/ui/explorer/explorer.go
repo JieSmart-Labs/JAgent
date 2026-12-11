@@ -114,7 +114,7 @@ func activeFile(a *app.App) string {
 }
 
 // fileIcon 根据文件扩展名选择图标。
-func fileIcon(name string) *ui.SVG {
+func fileIcon(name string) kit.Icon {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".icns":
 		return kit.IconFileImage
@@ -122,7 +122,7 @@ func fileIcon(name string) *ui.SVG {
 		".js", ".ts", ".tsx", ".jsx", ".css", ".html", ".sh", ".zsh", ".bash",
 		".py", ".rs", ".c", ".h", ".cc", ".cpp", ".swift", ".kt", ".java",
 		".mod", ".sum", ".lock", ".env":
-		return kit.IconFileLines
+		return kit.IconFileText
 	default:
 		return kit.IconFile
 	}

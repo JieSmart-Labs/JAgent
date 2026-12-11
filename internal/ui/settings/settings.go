@@ -109,15 +109,15 @@ func settingsSections(a *app.App, c *ui.Context) {
 
 		sections := []struct {
 			Label string
-			Icon  *ui.SVG
+			Icon  kit.Icon
 		}{
 			{Label: "外观", Icon: kit.IconSun},
 			{Label: "工作区", Icon: kit.IconFolder},
 			{Label: "技能", Icon: kit.IconSparkles},
-			{Label: "模型", Icon: kit.IconBulb},
-			{Label: "语音", Icon: kit.IconMicrophone},
+			{Label: "模型", Icon: kit.IconLightbulb},
+			{Label: "语音", Icon: kit.IconMic},
 			{Label: "MCP", Icon: kit.IconBlocks},
-			{Label: "归档", Icon: kit.IconFileLines},
+			{Label: "归档", Icon: kit.IconFileText},
 		}
 		for i, section := range sections {
 			selected := a.SettingsTab == i
@@ -651,7 +651,7 @@ func providerEmptyState(a *app.App, c *ui.Context) {
 	ui.Column(c).FillWidth().Grow(1).Center().Padding(28, 20).Gap(6).Children(func() {
 		ui.Box(c).Size(52, 52).Radius(26).Center().MarginBottom(4).
 			Background(t.Accent.Alpha(0.12)).Children(func() {
-			kit.AppIcon(c, kit.IconBulb, 22, t.Accent, false)
+			kit.AppIcon(c, kit.IconLightbulb, 22, t.Accent, false)
 		})
 		ui.Text(c, "还没有配置提供商").FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text)
 		ui.Text(c, "支持 OpenAI Chat、OpenAI Responses 与 Claude Messages。").
@@ -1083,7 +1083,7 @@ func configDirtyStatus(a *app.App, c *ui.Context) {
 
 // configDangerLink 是保存栏里的删除入口：危险色的文字加图标，单独点击
 // 之后由确认弹框接住。
-func configDangerLink(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+func configDangerLink(c *ui.Context, icon kit.Icon, label string) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(13).Gap(5).
 		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)

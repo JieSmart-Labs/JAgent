@@ -216,7 +216,7 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 
 ## 第三方
 
-- [Kubai Icons](https://github.com/kubai087/kubai-icons) 的 line 模式：静止图标在 `internal/ui/kit/icons/*.svg`（`go:embed` 编入），`fx` 动效数据在 `icons_motion_gen.go`，MIT 许可，原文见 `licenses/kubai-icons.txt`。
+- [mygo-kubai-icons](https://github.com/JieSmart/mygo-kubai-icons) 的 line 模式：本项目全部图标、几何与悬停动效来自该模块，美术资源源自 [Kubai Icons](https://github.com/kubai087/kubai-icons)，均为 MIT 许可，原文见 `licenses/kubai-icons.txt`。
 
 ## 文档
 

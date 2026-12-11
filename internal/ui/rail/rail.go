@@ -261,7 +261,7 @@ func railChooserView(a *app.App, c *ui.Context, width float32) {
 
 // railViewCard 是一张打开视图的卡片：图标格、标题与说明、右侧「打开」
 // 胶囊。整张卡片都是按钮，点胶囊与点卡片其余部分效果一致。
-func railViewCard(a *app.App, c *ui.Context, icon *ui.SVG, title, subtitle string, compact bool, open func()) {
+func railViewCard(a *app.App, c *ui.Context, icon kit.Icon, title, subtitle string, compact bool, open func()) {
 	t := c.Theme()
 	card := ui.ButtonBase(c).Key("rail-view-"+title).FillWidth().Padding(10, 10).Gap(10).Radius(12).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.5)).
@@ -374,7 +374,7 @@ func railFileView(a *app.App, c *ui.Context, tab *app.RailTab) {
 	if file == nil {
 		ui.Box(c).Fill().Center().Children(func() {
 			ui.Column(c).MaxWidth(240).Gap(6).AlignItems(ui.Center).Children(func() {
-				kit.AppIcon(c, kit.IconFileLines, 20, t.TextMuted.Alpha(0.7), false)
+				kit.AppIcon(c, kit.IconFileText, 20, t.TextMuted.Alpha(0.7), false)
 				ui.Text(c, "从左侧选择文件").FontSize(kit.TextSmall).TextColor(t.TextMuted)
 			})
 		})
@@ -487,7 +487,7 @@ func railAddSelectionBubble(a *app.App, c *ui.Context, ed *editor.State, file *a
 	// 气泡浮在玻璃洞上，磨砂自带常态染色与悬停提亮。
 	el = kit.FrostInteractive(el, t, 20, t.Accent.Alpha(0.10), t.Accent.Alpha(0.22), t.Accent.Alpha(0.30))
 	el.Children(func() {
-		kit.AppIcon(c, kit.IconMessage, 12, t.Accent, el.Hovered())
+		kit.AppIcon(c, kit.IconMessageSquareDot, 12, t.Accent, el.Hovered())
 		ui.Text(c, "添加到对话").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Text)
 	})
 	if el.Clicked() {
@@ -763,7 +763,7 @@ func railOpenerTooltip(def *app.RailOpener, openers *app.RailOpeners) string {
 }
 
 // railTabIcon 返回标签种类对应的图标。
-func railTabIcon(kind int) *ui.SVG {
+func railTabIcon(kind int) kit.Icon {
 	switch kind {
 	case app.RailTabFiles:
 		return kit.IconFolder
