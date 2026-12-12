@@ -15,6 +15,7 @@ const (
 	ConfirmProvider
 	ConfirmModel
 	ConfirmMCPServer
+	ConfirmIMChannel
 	ConfirmSherpa
 	ConfirmSherpaRedownload
 	ConfirmSherpaInstall
@@ -123,6 +124,8 @@ func (a *App) ConfirmDelete() {
 		a.RemoveModel()
 	case ConfirmMCPServer:
 		a.RemoveMCPServer(index)
+	case ConfirmIMChannel:
+		a.DeleteIMChannel(index)
 	case ConfirmSherpa:
 		a.RemoveSherpa()
 	case ConfirmSherpaRedownload:

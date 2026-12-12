@@ -66,6 +66,8 @@ func View(a *app.App, c *ui.Context) {
 							voiceSettings(a, c)
 						case app.SettingsMCP:
 							mcpSettings(a, c)
+						case app.SettingsIM:
+							imSettings(a, c)
 						case app.SettingsArchived:
 							archivedSettings(a, c)
 						default:
@@ -120,6 +122,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 			{Label: "模型", Icon: kit.IconLightbulb},
 			{Label: "语音", Icon: kit.IconMic},
 			{Label: "MCP", Icon: kit.IconBlocks},
+			{Label: "消息通道", Icon: kit.IconMessageSquareDot},
 			{Label: "归档", Icon: kit.IconFileText},
 		}
 		for i, section := range sections {

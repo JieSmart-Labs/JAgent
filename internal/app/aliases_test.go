@@ -23,6 +23,7 @@ type (
 	ToolStatus          = app.ToolStatus
 	ToolCall            = app.ToolCall
 	Conversation        = app.Conversation
+	IMChannelConfig     = app.IMChannel
 	Attachment          = app.Attachment
 	AttachmentKind      = app.AttachmentKind
 	Completion          = app.Completion
@@ -238,6 +239,7 @@ const (
 	riskWriteOutside          = app.RiskWriteOutside
 	settingsArchived          = app.SettingsArchived
 	settingsMCP               = app.SettingsMCP
+	settingsIM                = app.SettingsIM
 	settingsPlugins           = app.SettingsPlugins
 	settingsWorkspace         = app.SettingsWorkspace
 	settingsSkills            = app.SettingsSkills

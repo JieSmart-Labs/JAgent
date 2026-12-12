@@ -14,6 +14,8 @@
 | sherpa 下载安装 | 应用全局 | `sherpaCancel` | `CancelSherpaInstall`、`Shutdown` |
 | 子代理 | 会话 | `stopAllSubagents` | 退出（`closeChat`） |
 | 文件树监听 | 工作区 | `stopExplorerWatch` | 换工作区、退出 |
+| 消息通道轮询 | 应用全局 | `IM.Close()` | `CloseIM`（重载、`Shutdown`） |
+| 消息通道回合 | 通道 + 聊天 | `imTurnCancels[会话]` | `cancelIMTurns`（`Shutdown`） |
 
 ## 规则
 
@@ -26,3 +28,4 @@
 
 - 视图每帧会调用的会话级扫描（如 `CurrentActivity`）必须用签名缓存，签名只读视图线程状态；不要在每帧解析工具参数或差异。
 - 缓存键变化要覆盖：会话指针、工作区、消息与片段数量、工具状态与参数长度、子代理数量与状态。
+

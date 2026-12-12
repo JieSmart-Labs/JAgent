@@ -76,6 +76,11 @@ func (a *App) Shutdown() {
 	if a.Mcp != nil {
 		a.Mcp.Close()
 	}
+	// 消息通道在 MCP 之后关闭：先停轮询，让游标落盘，再往下走插件收尾。
+	a.cancelWeixinLogin()
+	a.cancelFeishuLogin()
+	a.cancelIMTurns()
+	a.CloseIM()
 	// 插件进程在 MCP 之后收尾：先 deactivate 再强杀，不阻塞退出流程。
 	a.StopPlugins()
 }

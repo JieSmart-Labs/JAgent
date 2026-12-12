@@ -9,6 +9,7 @@ import (
 
 	"jagent/internal/appearance"
 	"jagent/internal/asr"
+	"jagent/internal/im"
 	"jagent/internal/plugins"
 	"jagent/internal/tool"
 	"jagent/internal/voice/sherpa"
@@ -184,6 +185,38 @@ type App struct {
 	// 配置列出的 MCP 服务器，以及连接它们的管理器。
 	Mcp        *McpManager
 	McpServers []McpServerConfig
+	// IM 是消息通道管理器（Telegram/微信等）。配置里的通道在 Boot 后由
+	// StartIM 启动，Shutdown 时关闭。
+	IM *im.Manager
+	// IMChannels 是配置里的通道列表，随 config.json 读写。
+	IMChannels []IMChannel
+	// imBridge 把通道收到的消息变成回合。只在主线程创建与使用。
+	imBridge *imBridge
+	// IMEditIndex 是设置页正在编辑的通道下标，-1 表示没有。
+	IMEditIndex int
+	// IMPlatformLabel 是设置页平台下拉框当前显示的文本，跨帧保留。
+	IMPlatformLabel string
+	// IMFeishuDomain 是飞书版本下拉框当前显示的文本，跨帧保留。
+	IMFeishuDomain string
+	// 微信扫码登录的界面状态。QR 是待渲染的二维码内容（URL），由视图
+	// 现场编码成图片；不在这里存解码结果，避免每帧重建。
+	WeixinLoginState   WeixinLoginState
+	WeixinLoginMessage string
+	WeixinLoginQR      string
+	WeixinLoginIndex   int
+	// IMQR 是二维码位图缓存的内容键与结果，由 IMQRBitmap 维护。
+	// weixinLoginCancel 取消进行中的登录协程。
+	weixinLoginCancel context.CancelFunc
+	// 飞书扫码创建应用的状态，与微信登录同一套形态。
+	FeishuLoginState   FeishuLoginState
+	FeishuLoginMessage string
+	FeishuLoginQR      string
+	FeishuLoginIndex   int
+	// feishuLoginCancel 取消进行中的创建协程。
+	feishuLoginCancel context.CancelFunc
+	// imTurnCancels 记录在跑的 IM 回合的取消函数，按会话 id 索引。应用退出
+	// 或切走通道时统一取消，避免进程收尾时还有协程在写库。
+	imTurnCancels map[string]context.CancelFunc
 	// toolReg 是模型可见工具的唯一来源：首次取工具表时登记内置工具，
 	// toolRegOnce 串行化这次构造，后台回调与视图线程都可能先到。MCP 与
 	// 插件工具由各自来源在工具列表变化时整批替换。
@@ -542,6 +575,7 @@ func NewApp() *App {
 		UIScale:          1,
 		ConfigProvider:   -1,
 		ConfigModel:      -1,
+		IMEditIndex:      -1,
 		ConfigNotes:      map[string]ProviderNote{},
 		ConfigRunning:    map[string]bool{},
 		Chat:             NewConversation(),

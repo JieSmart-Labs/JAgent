@@ -319,6 +319,7 @@ const (
 	SettingsModels
 	SettingsVoice
 	SettingsMCP
+	SettingsIM
 	SettingsArchived
 )
 

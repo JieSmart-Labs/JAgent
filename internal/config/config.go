@@ -108,10 +108,30 @@ type MCPServer struct {
 	Headers   map[string]string `json:"headers,omitempty"`
 }
 
+// IMChannel 是一条消息通道的配置。与 MCPServer 同族：带凭据、可开关，
+// 因此和它一起放在 0600 的 config.json，而不是 0644 的 settings.json。
+type IMChannel struct {
+	// Name 是通道显示名，同时作为运行时的唯一键。
+	Name string `json:"name"`
+	// Kind 是平台：telegram | weixin | feishu。
+	Kind string `json:"kind"`
+	// Enabled 控制是否在启动时连接。
+	Enabled bool `json:"enabled"`
+	// Telegram 用 Token。
+	Token string `json:"token,omitempty"`
+	// 微信 iLink 用扫码得到的 Token，SelfUserID 是机器人自己的 id。
+	SelfUserID string `json:"self_user_id,omitempty"`
+	// 飞书用 AppID 与 Secret。Domain 是 feishu 或 lark，空表示飞书。
+	AppID  string `json:"app_id,omitempty"`
+	Secret string `json:"secret,omitempty"`
+	Domain string `json:"domain,omitempty"`
+}
+
 // LLMConfig 是 ~/.jagent/config.json 的整个文件。
 type LLMConfig struct {
 	Providers  []Provider  `json:"providers"`
 	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
+	IMChannels []IMChannel `json:"im_channels,omitempty"`
 }
 
 // FilePath 返回提供商设置所在的位置。密钥原样保存在文件里，不加密。

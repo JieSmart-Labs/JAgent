@@ -19,6 +19,7 @@ main.go                     启动入口
 internal/
   app/      App 状态、agent 循环、工具、命令、MCP 编排、持久化、配置
   asr/      原生语音识别模块（MyGo native；细则见 asr/AGENTS.md）
+  im/       消息通道：统一类型、Telegram/微信适配器、通道运行时
   voice/    语音支撑包：recorder 用 ffmpeg 录音，sherpa 管外挂引擎的下载与运行（细则见 voice/AGENTS.md）
   ui/
     kit/        字号/圆角 token、主题、毛玻璃、图标与动效、场景、通用控件
@@ -38,6 +39,8 @@ internal/
 依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`rail` 可单向 import `explorer`/`terminal`，`subagent` 可 import `chat`；`app → 逻辑包`，`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
 
 `asr`、`voice` 是 app 调用的适配层：只允许 `internal/app`（以及 `internal/asr/cmd/asrsmoke`）引用，UI 不得直接 import。各自的平台差异、生成文件与命令细则见包级 `AGENTS.md`。
+
+`im` 同理：`internal/app` 用它的 `Manager` 与 `Adapter`，设置页只 import 它的 `Platform`/`Status` 等展示类型，UI 不得直接驱动通道。设置页的「消息通道」分区在 `internal/ui/settings/im.go`，由 `app.ReloadIM` 触发重建。
 
 **视图签名**：视图是普通函数 `func View(a *app.App, c *ui.Context)`（Go 无法跨包定义方法）。跨域动作走 `app.App` 的导出方法，通用控件放 `kit`，`root` 是唯一组合全部功能包的地方。
 
