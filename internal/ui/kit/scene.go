@@ -2,10 +2,42 @@ package kit
 
 import "github.com/egoist/mygo/ui"
 
+// meshFocus 是弥散底色里的一团焦点：颜色、核心处的不透明度、圆心按窗口
+// 宽高的比例位置，以及半径按短边 s 的倍数。半径在到达之前淡出到透明，因此
+// 焦点不会留下圆形边界。
+type meshFocus struct {
+	color  ui.Color
+	alpha  float32
+	cx, cy float32
+	reach  float32
+}
+
+// meshFalloff 是三团焦点共用的衰减曲线：at 是半径内的位置，keep 是该处
+// 保留的不透明度比例（乘在 meshFocus.alpha 上）。曲线在 1 处归零，焦点
+// 因此不会在半径上留下可见的边缘；前段收得慢、后段收得快，混合区才够宽。
+var meshFalloff = [...]struct {
+	at, keep float32
+}{
+	{0, 1},
+	{0.34, 0.72},
+	{0.64, 0.40},
+	{0.86, 0.14},
+	{1, 0},
+}
+
 // SceneColors 描述页面背景：底色、玻璃透出的色域、巨大的失焦圆盘和三个
 // 气泡。浅色组是粉色壁纸；深色组是同一场景的夜景，两种外观共用一套构图。
+//
+// 底色不是两端色标的方向渐变，而是实色铺底再叠三团大半径焦点：三团颜色
+// 取自相邻的品牌色系（玫瑰粉 / 冰青 / 淡紫），彼此大面积重叠，页面上任何
+// 一点都是几团颜色混合的结果，看不出从哪到哪的轴，也没有色带边界。
 type SceneColors struct {
-	top, bottom ui.Color
+	base ui.Color
+	mesh [3]meshFocus
+	// fieldGain 是色场光雾的不透明度增益。色场画在弥散底色之上，原值最高
+	// 到 1.0，会把三团焦点盖成一块纯色；亮色用它给底色留出对比空间，暗色
+	// 取 1 保持夜景原有的层次。
+	fieldGain float32
 
 	hot, midPink, violet, paleTopRight ui.Color
 	lavender, cyan, cyanEdge, cream    ui.Color
@@ -23,8 +55,18 @@ type SceneColors struct {
 
 // SceneLight 是亮色外观下的场景配色。
 var SceneLight = SceneColors{
-	top:    ui.Hex("#f6c2da"),
-	bottom: ui.Hex("#f9dae4"),
+	// 实色底接近白粉，焦点在它上面全额叠加、不被色场稀释；底色本身不参与
+	// 构图，只保证焦点没覆盖到的地方也是同一色系。
+	base:      ui.Hex("#fce8f2"),
+	fieldGain: 0.45,
+	mesh: [3]meshFocus{
+		// 色相顺序刻意折返：粉（330°）— 青（205°）— 紫（265°）。青夹在
+		// 粉与紫之间，色相的数值不再单调，等色线因此弯曲成三团，读不出
+		// 从一端到另一端的轴。
+		{color: ui.Hex("#ef2f8f"), alpha: 0.78, cx: 0.20, cy: 0.16, reach: 0.62}, // 玫瑰粉：左上
+		{color: ui.Hex("#00a0e4"), alpha: 0.58, cx: 0.56, cy: 0.54, reach: 0.42}, // 冰青：中部
+		{color: ui.Hex("#7b3ae8"), alpha: 0.60, cx: 0.78, cy: 0.82, reach: 0.80}, // 淡紫：右下
+	},
 
 	hot:          ui.Hex("#f278b8"),
 	midPink:      ui.Hex("#f396c5"),
@@ -64,8 +106,15 @@ var SceneLight = SceneColors{
 
 // SceneDark 是暗色外观下的场景配色。
 var SceneDark = SceneColors{
-	top:    ui.Hex("#2b1036"),
-	bottom: ui.Hex("#0b0c1a"),
+	// 夜色底是偏紫的近黑；三团焦点沿用亮色的位置，取深玫、暗紫与深青，
+	// 不透明度比亮色低一档，暗底上仍分得清冷暖，又不会糊成一片。
+	base:      ui.Hex("#150b22"),
+	fieldGain: 1,
+	mesh: [3]meshFocus{
+		{color: ui.Hex("#a02a68"), alpha: 0.44, cx: 0.16, cy: 0.00, reach: 1.14}, // 深玫：左上
+		{color: ui.Hex("#3f3390"), alpha: 0.40, cx: 0.48, cy: 1.06, reach: 1.02}, // 暗紫：底边中部
+		{color: ui.Hex("#17698f"), alpha: 0.40, cx: 1.00, cy: 0.52, reach: 1.06}, // 深青：右侧
+	},
 
 	hot:          ui.Hex("#b3226a"),
 	midPink:      ui.Hex("#8f2d5a"),
@@ -122,28 +171,35 @@ func ScenePaletteFor(appearance int) SceneColors {
 // PageScene 在父元素上绘制背景：底色、色域、巨大圆盘和三个气泡，全部使用
 // 父元素的坐标。应在父元素的子元素中最先调用，并传入父元素将要采用的尺寸。
 func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
-	parent.Gradient(p.top, p.bottom, 170)
+	parent.Background(p.base)
 	s := min(w, h)
 	ref := s / 736
 
 	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Cache().PassThrough().Children(func() {
+		// 弥散底色：三团大半径焦点叠在实色底上。圆心按窗口宽高比例放在三
+		// 个角，半径取短边的倍数，彼此大面积重叠；每团都在半径处淡出到
+		// 透明，没有圆形边界，也没有从一端到另一端的轴。
+		for _, f := range p.mesh {
+			field(c, 1, f.cx*w, f.cy*h, f.reach*s, meshFade(f))
+		}
+
 		// 色域，按 CSS 稿的叠放顺序绘制。
-		field(c, w*-0.05, h*0.62, 0.50*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*-0.05, h*0.62, 0.50*s, []ui.GradientStop{
 			{Color: p.warmLeft.Alpha(0.56), At: 0},
 			{Color: p.warmLeft.Alpha(0), At: 1},
 		})
-		field(c, w*-0.02, h*1.00, 0.52*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*-0.02, h*1.00, 0.52*s, []ui.GradientStop{
 			{Color: p.cream.Alpha(1), At: 0},
 			{Color: p.cream.Alpha(0.88), At: 0.30},
 			{Color: p.cream.Alpha(0.48), At: 0.62},
 			{Color: p.cream.Alpha(0), At: 1},
 		})
-		field(c, w*0.96, h*0.46, 0.36*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.96, h*0.46, 0.36*s, []ui.GradientStop{
 			{Color: p.lavender.Alpha(0.50), At: 0},
 			{Color: p.lavender.Alpha(0.28), At: 0.60},
 			{Color: p.lavender.Alpha(0), At: 1},
 		})
-		field(c, w*1.05, h*1.00, 0.72*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*1.05, h*1.00, 0.72*s, []ui.GradientStop{
 			{Color: p.cyan.Alpha(1.0), At: 0},
 			{Color: p.cyan.Alpha(0.96), At: 0.14},
 			{Color: p.cyan.Alpha(0.85), At: 0.30},
@@ -152,40 +208,40 @@ func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
 			{Color: p.cyan.Alpha(0.18), At: 0.84},
 			{Color: p.cyan.Alpha(0), At: 1},
 		})
-		field(c, w*1.03, h*0.68, 0.26*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*1.03, h*0.68, 0.26*s, []ui.GradientStop{
 			{Color: p.cyanEdge.Alpha(0.55), At: 0},
 			{Color: p.cyanEdge.Alpha(0), At: 1},
 		})
-		field(c, w*-0.02, h*0.06, 0.38*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*-0.02, h*0.06, 0.38*s, []ui.GradientStop{
 			{Color: p.violet.Alpha(0.45), At: 0},
 			{Color: p.violet.Alpha(0.25), At: 0.55},
 			{Color: p.violet.Alpha(0), At: 1},
 		})
-		field(c, w*0.45, h*0.30, 0.40*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.45, h*0.30, 0.40*s, []ui.GradientStop{
 			{Color: p.midPink.Alpha(0.26), At: 0},
 			{Color: p.midPink.Alpha(0.20), At: 0.55},
 			{Color: p.midPink.Alpha(0), At: 1},
 		})
-		field(c, w*0.53, h*-0.02, 0.38*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.53, h*-0.02, 0.38*s, []ui.GradientStop{
 			{Color: p.hot.Alpha(1.0), At: 0},
 			{Color: p.hot.Alpha(0.84), At: 0.35},
 			{Color: p.hot.Alpha(0.50), At: 0.65},
 			{Color: p.hot.Alpha(0.15), At: 0.85},
 			{Color: p.hot.Alpha(0), At: 1},
 		})
-		field(c, w*1.00, h*0.24, 0.30*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*1.00, h*0.24, 0.30*s, []ui.GradientStop{
 			{Color: p.paleTopRight.Alpha(0.35), At: 0},
 			{Color: p.paleTopRight.Alpha(0), At: 1},
 		})
-		field(c, w*0.62, h*0.76, 0.24*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.62, h*0.76, 0.24*s, []ui.GradientStop{
 			{Color: p.mist.Alpha(0.40), At: 0},
 			{Color: p.mist.Alpha(0), At: 1},
 		})
-		field(c, w*0.42, h*1.00, 0.30*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.42, h*1.00, 0.30*s, []ui.GradientStop{
 			{Color: p.bottomWarm.Alpha(0.35), At: 0},
 			{Color: p.bottomWarm.Alpha(0), At: 1},
 		})
-		field(c, w*0.52, h*1.00, 0.38*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.52, h*1.00, 0.38*s, []ui.GradientStop{
 			{Color: p.bottomPale.Alpha(0.55), At: 0},
 			{Color: p.bottomPale.Alpha(0), At: 1},
 		})
@@ -322,9 +378,26 @@ func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
 		Material(FrostMaterial{blur: 3, films: []ui.Color{p.veil}})
 }
 
+// meshFade 把一团焦点的颜色与不透明度铺成径向渐变的色标。
+func meshFade(f meshFocus) []ui.GradientStop {
+	stops := make([]ui.GradientStop, len(meshFalloff))
+	for i, s := range meshFalloff {
+		stops[i] = ui.GradientStop{Color: f.color.Alpha(f.alpha * s.keep), At: s.at}
+	}
+	return stops
+}
+
 // field 是一个柔和的色域：圆形光晕在盒子边缘之前淡出，因此盒子边界不会
-// 显现。
-func field(c *ui.Context, cx, cy, r float32, stops []ui.GradientStop) {
+// 显现。gain 缩放色标的不透明度，用来让画在弥散底色之上的光雾退一档，
+// 底下的三团焦点才透得出来；1 表示保持原浓度。
+func field(c *ui.Context, gain, cx, cy, r float32, stops []ui.GradientStop) {
+	if gain != 1 {
+		scaled := make([]ui.GradientStop, len(stops))
+		for i, s := range stops {
+			scaled[i] = ui.GradientStop{Color: s.Color.Alpha(gain), At: s.At}
+		}
+		stops = scaled
+	}
 	ui.Box(c).Absolute().Left(cx-r).Top(cy-r).Size(2*r, 2*r).PassThrough().
 		RadialGradient(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.5}, Radius: r, Stops: stops})
 }
