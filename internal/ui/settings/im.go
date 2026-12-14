@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"fmt"
+
 	"jagent/internal/app"
 	"jagent/internal/im"
 	"jagent/internal/ui/kit"
@@ -39,7 +41,7 @@ func imChannelList(a *app.App, c *ui.Context, t *ui.Theme) {
 			for i := range a.IMChannels {
 				channel := &a.IMChannels[i]
 				imChannelRow(a, c, t, i, channel)
-				ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+				settingsDivider(c, 0.4)
 			}
 			imAddChannelRow(a, c, t)
 		})
@@ -65,8 +67,11 @@ func imChannelRow(a *app.App, c *ui.Context, t *ui.Theme, index int, channel *ap
 					TextColor(t.Danger).SingleLine().Ellipsis("…")
 			}
 		})
-		// 开关变了立刻保存并重建运行时，与 MCP 分区一致。
-		if ui.Switch(c.Key("im-enabled-"+channel.Name), &channel.Enabled).Changed() {
+		// 开关变了立刻保存并重建运行时，与 MCP 分区一致。键用行下标而不是
+		// 通道名：名称可编辑，改名会让键跟着变、开关状态在下一帧丢失；下标
+		// 与列表动作（编辑、删除）用的是同一个身份。
+		if ui.Switch(c.Key(fmt.Sprintf("im-enabled-%d", index)), &channel.Enabled).
+			Label("启用 " + channel.Name).Changed() {
 			a.SaveConfig()
 			a.ReloadIM()
 		}
@@ -108,9 +113,10 @@ func imChannelEditor(a *app.App, c *ui.Context, t *ui.Theme) {
 		Children(func() {
 			ui.Text(c, "编辑通道").FontSize(kit.TextSmall).FontWeight(600).TextColor(t.Text)
 
-			// 名称。
+			// 名称。输入框的读屏名用固定字段名，不拿当前值充当名字：值一变
+			// 名字也跟着变，读屏念出来的是内容而不是这个字段是什么。
 			kit.ConfigLabel(c, "名称")
-			kit.ConfigInput(c, "im-name", channel.Name, "这个通道的显示名", &channel.Name).FillWidth()
+			kit.ConfigInput(c, "im-name", "名称", "这个通道的显示名", &channel.Name).FillWidth()
 
 			// 平台。下拉框用平台显示名作选中值，写回时换算成 kind。
 			kit.ConfigLabel(c, "平台")
@@ -126,11 +132,13 @@ func imChannelEditor(a *app.App, c *ui.Context, t *ui.Theme) {
 			switch platform {
 			case im.PlatformTelegram:
 				kit.ConfigLabel(c, "Bot Token")
-				key := kit.ConfigInput(c, "im-token", "", "从 @BotFather 获取", &channel.Token).Grow(1)
-				if !a.ConfigReveal {
-					key.Password()
-				}
-				revealIM(a, c)
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					key := kit.ConfigInput(c, "im-token", "Bot Token", "从 @BotFather 获取", &channel.Token).Grow(1)
+					if !a.ConfigReveal {
+						key.Password()
+					}
+					revealIM(a, c)
+				})
 				ui.Text(c, "明文保存在 ~/.jagent/config.json。").
 					FontSize(kit.TextMeta).TextColor(t.TextMuted)
 			case im.PlatformWeixin:
@@ -144,17 +152,18 @@ func imChannelEditor(a *app.App, c *ui.Context, t *ui.Theme) {
 					FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(6)
 			}
 
+			// 与模型页、MCP 页一致：危险动作在最左，主动作靠右。
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).MarginTop(12).Children(func() {
-				if kit.ConfigButton(c, "保存", kit.ConfigPrimary, false).Clicked() {
-					a.SaveConfig()
-					a.ReloadIM()
+				if kit.ConfigButton(c, "删除通道", kit.ConfigDanger, false).Clicked() {
+					a.BeginDeleteIMChannel(a.IMEditIndex)
 				}
+				ui.Spacer(c)
 				if kit.ConfigButton(c, "关闭", kit.ConfigNeutral, false).Clicked() {
 					a.IMEditIndex = -1
 				}
-				ui.Spacer(c)
-				if kit.ConfigButton(c, "删除通道", kit.ConfigDanger, false).Clicked() {
-					a.BeginDeleteIMChannel(a.IMEditIndex)
+				if kit.ConfigButton(c, "保存", kit.ConfigPrimary, false).Clicked() {
+					a.SaveConfig()
+					a.ReloadIM()
 				}
 			})
 		})
@@ -239,7 +248,7 @@ func imWeixinLoginBlock(a *app.App, c *ui.Context, t *ui.Theme, index int) {
 	// 手动填 token：给已经拿到 token 或需要覆盖的情况留一条路。
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).MarginTop(12).Children(func() {
 		kit.ConfigLabel(c, "或手动填 Token")
-		key := kit.ConfigInput(c, "im-wxtoken", "", "已有 token 可直接粘贴", &a.IMChannels[index].Token).Grow(1)
+		key := kit.ConfigInput(c, "im-wxtoken", "Token", "已有 token 可直接粘贴", &a.IMChannels[index].Token).Grow(1)
 		if !a.ConfigReveal {
 			key.Password()
 		}
@@ -292,9 +301,9 @@ func imFeishuBlock(a *app.App, c *ui.Context, t *ui.Theme, index int) {
 
 	// 已有应用的手填路径。
 	ui.Text(c, "或手动填写已建好的应用").FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(12)
-	kit.ConfigInput(c, "im-fs-appid", "", "App ID（cli_ 开头）", &channel.AppID).FillWidth()
+	kit.ConfigInput(c, "im-fs-appid", "App ID", "App ID（cli_ 开头）", &channel.AppID).FillWidth()
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		key := kit.ConfigInput(c, "im-fs-secret", "", "App Secret", &channel.Secret).Grow(1)
+		key := kit.ConfigInput(c, "im-fs-secret", "App Secret", "App Secret", &channel.Secret).Grow(1)
 		if !a.ConfigReveal {
 			key.Password()
 		}
@@ -338,10 +347,10 @@ func imQQBlock(a *app.App, c *ui.Context, t *ui.Theme, index int) {
 	channel := &a.IMChannels[index]
 
 	kit.ConfigLabel(c, "AppID")
-	kit.ConfigInput(c, "im-qq-appid", channel.AppID, "开放平台管理端里的机器人 AppID", &channel.AppID).FillWidth()
+	kit.ConfigInput(c, "im-qq-appid", "AppID", "开放平台管理端里的机器人 AppID", &channel.AppID).FillWidth()
 	kit.ConfigLabel(c, "AppSecret")
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		key := kit.ConfigInput(c, "im-qq-secret", "", "机器人 AppSecret", &channel.Secret).Grow(1)
+		key := kit.ConfigInput(c, "im-qq-secret", "AppSecret", "机器人 AppSecret", &channel.Secret).Grow(1)
 		if !a.ConfigReveal {
 			key.Password()
 		}

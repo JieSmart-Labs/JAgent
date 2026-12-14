@@ -11,7 +11,7 @@ import (
 
 // terminalCloseButton 隐藏底部面板；shell 继续运行。
 func terminalCloseButton(a *app.App, c *ui.Context) {
-	b := kit.IconButton(c, kit.IconX, 22, 6, "关闭终端")
+	b := kit.IconButton(c, kit.IconX, 22, 6 /* TODO(kit): 换 kit.RadiusMicro(6) */, "关闭终端")
 	if b.Clicked() {
 		a.TermOpen = false
 		a.FocusComposer = true

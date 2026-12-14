@@ -28,11 +28,8 @@ func skillsSettings(a *app.App, c *ui.Context) {
 	}
 
 	if len(a.Skills) == 0 {
-		ui.Box(c).FillWidth().Padding(16, 14).Radius(kit.RadiusCard).MarginTop(12).
-			Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.22)).Children(func() {
-			ui.Text(c, "没有找到技能。把 <技能名>/SKILL.md 放进项目的 .agents/skills、~/.jagent/skills 或 ~/.agents/skills。").
-				FontSize(kit.TextSmall).TextColor(t.TextMuted)
-		})
+		emptyState(c, t, kit.IconSparkles, "没有找到技能",
+			"把 <技能名>/SKILL.md 放进项目的 .agents/skills、~/.jagent/skills 或 ~/.agents/skills。", nil)
 		return
 	}
 	ui.Column(c).FillWidth().Gap(8).MarginTop(12).Children(func() {
@@ -46,10 +43,13 @@ func skillsSettings(a *app.App, c *ui.Context) {
 // 行是按钮，名字取技能名与描述，读屏能读出点它会发生什么。
 func skillSettingRow(a *app.App, c *ui.Context, s app.Skill) {
 	t := c.Theme()
-	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(10).Radius(12).AlignItems(ui.Start).
-		Cursor(ui.CursorPointer).Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.18)).
+	// 常态那层淡底必须作为 HoverTint 的 base 传进去：HoverTint 返回的颜色
+	// 就是最终底色，先 Background 再 Background 会把常态色整个盖掉。
+	base := t.Surface.Alpha(0.18)
+	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(10).Radius(12 /* TODO(kit): 换 kit.RadiusRow(12) */).AlignItems(ui.Start).
+		Cursor(ui.CursorPointer).Border(1, t.Border.Alpha(0.45)).
 		Role(ui.RoleButton).Label("插入技能 " + s.Name + "：" + s.Description)
-	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	row.Background(kit.HoverTint(row, base, t.SurfaceHover.Alpha(0.45)))
 	row.Children(func() {
 		kit.AppIcon(c, kit.IconSparkles, 15, t.TextMuted, row.Hovered()).MarginTop(1)
 		ui.Column(c).Grow(1).Gap(2).Children(func() {

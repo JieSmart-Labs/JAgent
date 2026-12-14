@@ -21,17 +21,8 @@ func pluginsSettings(a *app.App, c *ui.Context) {
 		FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(2).LineHeight(1.4)
 
 	if len(a.Plugins) == 0 {
-		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).
-			Gap(8).Children(func() {
-			ui.Box(c).Size(52, 52).Radius(26).Center().
-				Background(t.Accent.Alpha(0.12)).Children(func() {
-				kit.AppIcon(c, kit.IconPuzzle, 22, t.Accent, false)
-			})
-			ui.Text(c, "还没有插件").FontSize(kit.TextBody).FontWeight(500).
-				TextColor(t.Text).MarginTop(2).Center()
-			ui.Text(c, "把一个带 plugin.json 的目录放进 ~/.jagent/plugins 即可。").
-				FontSize(kit.TextMeta).TextColor(t.TextMuted).MaxWidth(320).Center()
-		})
+		emptyState(c, t, kit.IconPuzzle, "还没有插件",
+			"把一个带 plugin.json 的目录放进 ~/.jagent/plugins 即可。", nil)
 		return
 	}
 
@@ -61,12 +52,12 @@ func pluginRow(a *app.App, c *ui.Context, info app.PluginInfo) {
 				dot = t.TextMuted.Alpha(0.45)
 				nameColor = t.TextMuted
 			}
-			ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(dot)
+			ui.Box(c).Size(8, 8).Radius(kit.RadiusPill(8)).Shrink(0).Background(dot)
 			ui.Text(c, info.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(nameColor).
 				SingleLine().Ellipsis("…")
 			ui.Text(c, info.Version).FontSize(kit.TextMeta).TextColor(t.TextMuted).Shrink(0)
 			ui.Text(c, app.PluginScopeLabel(info.Scope)).FontSize(kit.TextMeta).
-				TextColor(t.TextMuted).Padding(2, 6).Radius(5).
+				TextColor(t.TextMuted).Padding(2, 6).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).
 				Background(t.SurfaceHover.Alpha(0.45)).Shrink(0)
 			ui.Box(c).Grow(1)
 			pluginTrustChip(a, c, info)
@@ -117,7 +108,7 @@ func pluginTrustChip(a *app.App, c *ui.Context, info app.PluginInfo) {
 	}
 	t := c.Theme()
 	chip := ui.ButtonBase(c.Key("plugin-trust-"+info.Name)).
-		Height(20).Padding(0, 8).Radius(10).Gap(4).AlignItems(ui.Center).
+		Height(20).Padding(0, 8).Radius(kit.RadiusPill(20)).Gap(4).AlignItems(ui.Center).
 		Label("信任「" + info.Name + "」").Cursor(ui.CursorPointer)
 	chip.Background(kit.HoverTint(chip, ui.Color{}, t.Warning.Alpha(0.14)))
 	chip.Children(func() {
@@ -133,7 +124,6 @@ func pluginTrustChip(a *app.App, c *ui.Context, info app.PluginInfo) {
 // pluginRowActions 是行内的两个操作：停用/启用与卸载。用文字胶囊而不是
 // 主题开关：停用状态是派生值，开关要绑定持久指针，每帧重建时不可靠。
 func pluginRowActions(a *app.App, c *ui.Context, info app.PluginInfo) {
-	t := c.Theme()
 	if info.Disabled {
 		if kit.ConfigButton(c, "启用", kit.ConfigPrimary, false).Clicked() {
 			a.SetPluginDisabled(info.Name, false)
@@ -143,15 +133,8 @@ func pluginRowActions(a *app.App, c *ui.Context, info app.PluginInfo) {
 			a.SetPluginDisabled(info.Name, true)
 		}
 	}
-	uninstall := ui.ButtonBase(c.Key("plugin-uninstall-"+info.Name)).
-		Height(26).Padding(0, 9).Radius(13).Label("卸载「" + info.Name + "」").
-		Cursor(ui.CursorPointer)
-	uninstall.Background(kit.HoverTint(uninstall, ui.Color{}, t.Danger.Alpha(0.10)))
-	uninstall.Children(func() {
-		ui.Text(c, "卸载").FontSize(kit.TextSmall).FontWeight(500).
-			TextColor(t.Danger).SingleLine()
-	})
-	if uninstall.Clicked() {
+	// 卸载走与保存栏删除同一套危险胶囊：文字、底色与按压回缩都不再各自写。
+	if configDangerLink(c, nil, "卸载「"+info.Name+"」", "").Clicked() {
 		a.BeginUninstallPlugin(info.Name)
 	}
 }

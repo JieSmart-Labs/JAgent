@@ -66,7 +66,7 @@ func sidebarTabs(a *app.App, c *ui.Context) {
 func sidebarSearch(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	field := ui.SearchField(c, &a.SidebarQuery).
-		Key("sidebar-search").Height(28).Padding(0, 9).Radius(14)
+		Key("sidebar-search").Height(28).Padding(0, 9).Radius(kit.RadiusPill(28))
 	kit.FrostSurface(field, t, 20)
 	field.Label("搜索会话").Tooltip("按标题搜索当前列表")
 }
@@ -178,7 +178,7 @@ func SidebarToggle(a *app.App, c *ui.Context) {
 	if a.SidebarCollapsed {
 		label, icon = "展开侧边栏", kit.IconPanelLeftOpen
 	}
-	b := kit.IconButtonKeyed(c, "sidebar-toggle", icon, size, 7, label)
+	b := kit.IconButtonKeyed(c, "sidebar-toggle", icon, size, kit.RadiusChip, label)
 	b.Absolute().Left(bar.Left + 8).Top((band - size) / 2)
 	if b.Clicked() {
 		a.SidebarCollapsed = !a.SidebarCollapsed
@@ -224,7 +224,8 @@ func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSumm
 			a.OpenConversation(conv.ID)
 		}
 		if row.Hovered() {
-			archive := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
+			archive := ui.ButtonBase(c).Height(22).Padding(0, 6).
+				Radius(6 /* TODO(kit): 换 kit.RadiusMicro(6) */).
 				Label("归档会话：" + title).Tooltip("归档会话").Cursor(ui.CursorPointer)
 			archive.Background(kit.HoverFilmTint(archive, t, ui.Color{}))
 			archive.Children(func() {
@@ -286,8 +287,8 @@ func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) ui.Ele
 		if head.Clicked() {
 			a.ProjectsOpen[group.Root] = !open
 		}
-		plus := kit.IconButtonKeyed(c, "project-plus-"+group.Root, kit.IconPlus, 22, 6,
-			"在 "+name+" 中新建会话")
+		plus := kit.IconButtonKeyed(c, "project-plus-"+group.Root, kit.IconPlus, 22,
+			6 /* TODO(kit): 换 kit.RadiusMicro(6) */, "在 "+name+" 中新建会话")
 		if plus.Clicked() {
 			a.NewProjectChat(group)
 		}
@@ -329,7 +330,7 @@ func RenameDialog(a *app.App, c *ui.Context) {
 	}
 	t := c.Theme()
 	ui.DialogBase(c, &a.RenameOpen, func(_, panel ui.Element) {
-		kit.FrostDialog(panel, t, 30).Width(380).Padding(20).Gap(12).Radius(18)
+		kit.FrostDialog(panel, t, 30).Width(380).Padding(20).Gap(12).Radius(kit.RadiusDialog)
 		panel.Children(func() {
 			ui.Text(c, "重命名会话").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)
 			in := kit.ConfigInput(c, "rename-Conversation", "会话标题", "输入新的会话标题", &a.RenameText)
