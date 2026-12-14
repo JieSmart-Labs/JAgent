@@ -30,6 +30,7 @@ func TestGreetingSlots(t *testing.T) {
 // TestGreetingStablePerConversation 检查同一条会话始终拿到同一句，不同会话
 // 可以拿到不同的句子。
 func TestGreetingStablePerConversation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Now = time.Date(2026, 12, 10, 14, 30, 0, 0, time.Local)
 	first := a.Greeting()
@@ -48,6 +49,7 @@ func TestGreetingStablePerConversation(t *testing.T) {
 
 // TestGreetingFollowsHour 检查跨过时段边界后标题会换。
 func TestGreetingFollowsHour(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Chat.ID = "fixed"
 	a.Now = time.Date(2026, 12, 10, 3, 0, 0, 0, time.Local)
@@ -61,6 +63,7 @@ func TestGreetingFollowsHour(t *testing.T) {
 // TestLandingProjectName 检查胶囊名字：会话属于项目时是项目名，不属于任何
 // 项目时是「不选择项目」，与胶囊菜单里的同名首项一致。
 func TestLandingProjectName(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.HomeDir = "/Users/demo"
 	a.WorkspaceRoot = "/Users/demo/CodeProjects/JAgent"
@@ -147,6 +150,7 @@ func TestReadGitBranchWorktree(t *testing.T) {
 // TestBranchNameFollowsHeadModTime 检查 HEAD 改写后下一帧就能读到新分支，
 // 而没改写时不重复解析。
 func TestBranchNameFollowsHeadModTime(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	root := t.TempDir()
 	git := filepath.Join(root, ".git")
 	if err := os.MkdirAll(git, 0o755); err != nil {

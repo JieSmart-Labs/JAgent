@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,9 @@ func hookTestApp(t *testing.T) *App {
 // writeExecPluginHooks 与 writeExecPlugin 相同，额外写进 hooks 声明。
 func writeExecPluginHooks(t *testing.T, root, name, version string, hooks []string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("exec 插件用 sh 脚本包装，Windows 没有")
+	}
 	dir := filepath.Join(root, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

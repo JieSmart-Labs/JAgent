@@ -211,7 +211,7 @@ func (a *App) SessionTool(call *ToolCall) ToolResult {
 	if err != nil {
 		return ToolResult{Text: err.Error(), IsError: true}
 	}
-	logx.Noticef("session", "tool read Conversation=%s messages=%d", conv.ID, len(conv.Messages))
+	logx.Noticef("session", "tool read conversation=%s messages=%d", conv.ID, len(conv.Messages))
 	return ToolResult{Text: sessionTranscript(conv, SessionMessageLimit)}
 }
 

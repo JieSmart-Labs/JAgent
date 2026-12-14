@@ -648,19 +648,16 @@ func (a *App) ProviderTask(key, running string, work func() (func() string, erro
 		defer func() {
 			if r := recover(); r != nil {
 				a.reportFault("settings", "提供商任务", r)
-				if a.Win != nil {
-					a.Win.Update(func() {
-						delete(a.ConfigRunning, key)
-						a.ConfigNotes[key] = ProviderNote{Text: "内部错误，任务已中止", Bad: true}
-					})
-					return
-				}
-				delete(a.ConfigRunning, key)
-				a.ConfigNotes[key] = ProviderNote{Text: "内部错误，任务已中止", Bad: true}
+				// 经 onMain 回到主线程：它带 Guard，没有窗口时直接执行，
+				// 有窗口时走 mygo 的主循环回调，两条路径都不会漏掉恢复。
+				a.onMain(func() {
+					delete(a.ConfigRunning, key)
+					a.ConfigNotes[key] = ProviderNote{Text: "内部错误，任务已中止", Bad: true}
+				})
 			}
 		}()
 		apply, err := work()
-		finish := func() {
+		a.onMain(func() {
 			delete(a.ConfigRunning, key)
 			if err != nil {
 				a.ConfigNotes[key] = ProviderNote{Text: err.Error(), Bad: true}
@@ -675,11 +672,6 @@ func (a *App) ProviderTask(key, running string, work func() (func() string, erro
 				return
 			}
 			a.ConfigNotes[key] = ProviderNote{Text: text}
-		}
-		if a.Win != nil {
-			a.Win.Update(finish)
-			return
-		}
-		finish()
+		})
 	}()
 }

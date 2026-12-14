@@ -192,13 +192,13 @@ func (t *stdioTransport) readLoop(r io.Reader) {
 		}
 		var message jrpcIncoming
 		if err := json.Unmarshal([]byte(line), &message); err != nil {
-			logx.Warnf("mcp", "%s stdout is not JSON-RPC: %v", t.name, err)
+			logx.Warnf("mcp", "%s stdout is not JSON-RPC: %v", t.name, logx.SafeError(err))
 			continue
 		}
 		t.dispatch(message)
 	}
 	if err := scanner.Err(); err != nil {
-		logx.Warnf("mcp", "%s stdout: %v", t.name, err)
+		logx.Warnf("mcp", "%s stdout: %v", t.name, logx.SafeError(err))
 	}
 }
 
@@ -254,7 +254,7 @@ func (t *stdioTransport) answer(message jrpcIncoming) {
 		return
 	}
 	if err := t.write(body); err != nil {
-		logx.Warnf("mcp", "%s answer %s: %v", t.name, message.Method, err)
+		logx.Warnf("mcp", "%s answer %s: %v", t.name, message.Method, logx.SafeError(err))
 	}
 }
 

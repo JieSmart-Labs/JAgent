@@ -32,7 +32,7 @@ func ReadSettings(path string) AppSettings {
 	saved, err := config.ReadPreferences(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			logx.Warnf("settings", "read %s: %v", logx.SafePath(path), err)
+			logx.Warnf("settings", "read %s: %v", logx.SafePath(path), logx.SafeError(err))
 		}
 		return s
 	}
@@ -142,7 +142,7 @@ func WriteSettings(path string, s AppSettings) {
 		return
 	}
 	if err := config.WritePreferences(path, s); err != nil {
-		logx.Errorf("settings", "write %s: %v", logx.SafePath(path), err)
+		logx.Errorf("settings", "write %s: %v", logx.SafePath(path), logx.SafeError(err))
 		return
 	}
 	logx.Infof("settings", "saved theme=%s model=%d", s.Theme, s.Model)
@@ -204,9 +204,12 @@ func (a *App) LoadSettings() {
 	a.PluginDisabled = cleanKeys(s.PluginDisabled)
 	// 这里只记用户选过的档位：真正的缩放要读屏幕工作区，而 mygo.Screen 只在
 	// App.Run 之后可用，所以留给窗口创建时解析（root.Run）。没有保存过档位
-	// 时保持 0，表示按屏幕自动推导。
+	// 时复位为 0，表示按屏幕自动推导——不能沿用上一次 LoadSettings 留下的
+	// 值，否则删掉 ui_zoom 字段后仍按旧档位启动。
 	if s.UIZoom != nil {
 		a.UIScaleChoice = clampUIScale(*s.UIZoom)
+	} else {
+		a.UIScaleChoice = 0
 	}
 	mygo.Theme.SetSource(a.ThemeSource())
 	a.SavedWorkspace = s.Workspace
@@ -229,9 +232,10 @@ func (a *App) SaveSettings() {
 	a.savePreferences()
 }
 
-// savePreferences 写出全部偏好，不要求窗口存在。它读回已有文件再覆盖，避免
-// 在没有窗口的路径里把外观等字段清空。工作区始终写成当前值：退出时靠它记住
-// 最后所在的项目，下次启动的新会话从这里开始。
+// savePreferences 写出全部偏好，不要求窗口存在。它每次按当前内存状态整份
+// 重建 AppSettings，不读回旧文件：没被记住的字段会回到默认值，因此新增偏好
+// 字段时必须同时接到这里。工作区始终写成当前值：退出时靠它记住最后所在的
+// 项目，下次启动的新会话从这里开始。
 func (a *App) savePreferences() {
 	if a.SettingsFile == "" {
 		return
@@ -378,7 +382,7 @@ func (a *App) SetWorkspace(root string, reconnect bool) bool {
 	}
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
-		logx.Warnf("settings", "workspace %s is not a directory: %v", logx.SafePath(root), err)
+		logx.Warnf("settings", "workspace %s is not a directory: %v", logx.SafePath(root), logx.SafeError(err))
 		return false
 	}
 	if root == a.WorkspaceRoot {
@@ -446,7 +450,7 @@ func (a *App) PickWorkspace() {
 			Directory:   true,
 		})
 		if err != nil {
-			logx.Warnf("settings", "workspace dialog: %v", err)
+			logx.Warnf("settings", "workspace dialog: %v", logx.SafeError(err))
 			return
 		}
 		if len(paths) == 0 {

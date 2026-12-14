@@ -11,6 +11,7 @@ import (
 // draftApp 构建一个只有一个提供商的 App，配置文件指向临时目录。
 func draftApp(t *testing.T) *App {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.ConfigFile = filepath.Join(t.TempDir(), "config.json")
 	a.Providers = []ProviderConfig{{

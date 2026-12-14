@@ -129,6 +129,7 @@ func TestReportCardRendersAsReport(t *testing.T) {
 // TestSidebarHidesSubagentConversations 验证子代理会话不出现在侧栏：它们
 // 属于发起它们的会话，入口是输入卡上方的胶囊与对话里的 task 卡片。
 func TestSidebarHidesSubagentConversations(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	store := openTestStore(t)
 	loose := storeThread(t, store, t.TempDir(), "散会话")
 	child := NewConversation()
@@ -190,6 +191,7 @@ func TestManualAgentMention(t *testing.T) {
 // TestSubagentModelPreferenceRoundTrip 验证子代理模型的偏好按 ID 保存并能
 // 读回；配置里没有这个模型时会回退成跟随当前。
 func TestSubagentModelPreferenceRoundTrip(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, _ := newTester(t)
 	useTestProvider(a)
 	dir := t.TempDir()

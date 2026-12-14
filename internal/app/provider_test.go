@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 )
 
 func TestLLMConfigRoundTrip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix file modes")
+	}
 	path := filepath.Join(t.TempDir(), "config.json")
 	want := llmConfig{Providers: []ProviderConfig{
 		{

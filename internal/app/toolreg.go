@@ -61,7 +61,7 @@ func (a *App) registerBuiltins(reg *tool.Registry) {
 			continue
 		}
 		if err := reg.Add(tool.Entry{Spec: spec, Source: tool.SourceBuiltin, Handle: handle}); err != nil {
-			logx.Criticalf("tool", "register builtin %s: %v", spec.Name, err)
+			logx.Criticalf("tool", "register builtin %s: %v", spec.Name, logx.SafeError(err))
 		}
 	}
 }

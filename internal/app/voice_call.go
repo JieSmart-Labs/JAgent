@@ -567,7 +567,7 @@ func (c *Call) report(err error) {
 func (c *Call) guard(what string) func() {
 	return func() {
 		if r := recover(); r != nil {
-			logx.Panicf("voice", "call %s", r)
+			logx.Panicf("voice", "call "+what, r)
 			c.report(errors.New("通话中途出错：" + what))
 		}
 	}

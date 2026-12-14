@@ -31,6 +31,8 @@ func storeThreadIn(t *testing.T, store *ChatStore, workspace, projectID, text st
 // projectApp 准备一个带项目和散会话的测试应用。
 func projectApp(t *testing.T) (*App, *ChatStore, ProjectGroup, *Conversation) {
 	t.Helper()
+	// NewApp 构造期会按 HOME 扫描插件、技能与子代理，先隔离到临时目录。
+	t.Setenv("HOME", t.TempDir())
 	projectDir, looseDir := t.TempDir(), t.TempDir()
 	store := openTestStore(t)
 	project, err := store.CreateProject("测试项目", projectDir)

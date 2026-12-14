@@ -13,6 +13,7 @@ import (
 // TestRailTerminalRunsInWorkspace 从视图块打开右栏终端，确认它在工作区
 // 启动、能接收键盘输入，并且与底部终端是两个同时存在的独立会话。
 func TestRailTerminalRunsInWorkspace(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir() + "/rail-marker"
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

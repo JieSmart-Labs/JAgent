@@ -46,7 +46,7 @@ func Open(path string) (*Store, error) {
 			return nil, fmt.Errorf("创建对话目录：%w", err)
 		}
 		if err := os.Chmod(dir, 0o700); err != nil {
-			logx.Warnf("chat store", "directory mode: %v", err)
+			logx.Warnf("chatstore", "directory mode: %v", logx.SafeError(err))
 		}
 	}
 	db, err := sqlite.Open(context.Background(), path, sqlite.OpenOptions{})
@@ -60,10 +60,10 @@ func Open(path string) (*Store, error) {
 	}
 	if path != ":memory:" {
 		if err := os.Chmod(path, 0o600); err != nil {
-			logx.Warnf("chat store", "file mode: %v", err)
+			logx.Warnf("chatstore", "file mode: %v", logx.SafeError(err))
 		}
 	}
-	logx.Noticef("chat store", "opened %s", logx.SafePath(path))
+	logx.Noticef("chatstore", "opened %s", logx.SafePath(path))
 	return s, nil
 }
 
@@ -145,7 +145,7 @@ func (s *Store) ensureColumns(table string, columns map[string]string) error {
 		if _, err := s.db.Execute(ctx, "ALTER TABLE "+table+" ADD COLUMN "+name+" "+definition); err != nil {
 			return fmt.Errorf("升级 %s 表：%w", table, err)
 		}
-		logx.Noticef("chat store", "added %s.%s", table, name)
+		logx.Noticef("chatstore", "added %s.%s", table, name)
 	}
 	return nil
 }
@@ -582,7 +582,7 @@ func (s *Store) DuplicateConversation(id string) (string, error) {
 		m.ID = 0
 		if err := s.AppendMessage(dup, m); err != nil {
 			if cleanup := s.DeleteConversation(dup.ID); cleanup != nil {
-				logx.Warnf("chat store", "clean incomplete branch %s: %v", dup.ID, cleanup)
+				logx.Warnf("chatstore", "clean incomplete branch %s: %v", dup.ID, logx.SafeError(cleanup))
 			}
 			return "", err
 		}
@@ -593,10 +593,10 @@ func (s *Store) DuplicateConversation(id string) (string, error) {
 	if src.Summary != "" && summaryAt > 0 {
 		dup.Summary, dup.SummaryAt = src.Summary, summaryAt
 		if err := s.SaveSummary(dup); err != nil {
-			logx.Warnf("chat store", "branch %s summary: %v", dup.ID, err)
+			logx.Warnf("chatstore", "branch %s summary: %v", dup.ID, logx.SafeError(err))
 		}
 	}
-	logx.Noticef("chat store", "branched conversation=%s into %s messages=%d", id, dup.ID, len(src.Messages))
+	logx.Noticef("chatstore", "branched conversation=%s into %s messages=%d", id, dup.ID, len(src.Messages))
 	return dup.ID, nil
 }
 
@@ -675,17 +675,17 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		}
 		if raw := asString(values[6]); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &m.Parts); err != nil {
-				logx.Warnf("chat store", "message %d parts: %v", m.ID, err)
+				logx.Warnf("chatstore", "message %d parts: %v", m.ID, logx.SafeError(err))
 			}
 		}
 		if raw := asString(values[7]); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &m.Usage); err != nil {
-				logx.Warnf("chat store", "message %d usage: %v", m.ID, err)
+				logx.Warnf("chatstore", "message %d usage: %v", m.ID, logx.SafeError(err))
 			}
 		}
 		if raw := asString(values[12]); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &m.Images); err != nil {
-				logx.Warnf("chat store", "message %d images: %v", m.ID, err)
+				logx.Warnf("chatstore", "message %d images: %v", m.ID, logx.SafeError(err))
 			}
 		}
 		if m.Status == chat.StatusStreaming {
@@ -695,7 +695,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		if m.InterruptedTools() {
 			interrupted = true
 			if err := s.UpdateMessage(conv.ID, m); err != nil {
-				logx.Warnf("chat store", "settle tools: %v", err)
+				logx.Warnf("chatstore", "settle tools: %v", logx.SafeError(err))
 			}
 		}
 		m.EnsureParts()
@@ -708,7 +708,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		if _, err := s.db.Execute(ctx,
 			`UPDATE messages SET status = 'stopped' WHERE conversation_id = ? AND status = 'streaming'`, conv.ID); err != nil {
 			// 对话本身仍能正确读取，只是修补写入失败，因此保留并记录日志。
-			logx.Warnf("chat store", "settle interrupted reply: %v", err)
+			logx.Warnf("chatstore", "settle interrupted reply: %v", logx.SafeError(err))
 		}
 	}
 	return conv, nil
@@ -727,7 +727,7 @@ func imagesJSON(m *chat.Message) string {
 	}
 	b, err := json.Marshal(m.Images)
 	if err != nil {
-		logx.Errorf("chat store", "encode images: %v", err)
+		logx.Errorf("chatstore", "encode images: %v", logx.SafeError(err))
 		return ""
 	}
 	return string(b)
@@ -740,7 +740,7 @@ func partsJSON(m *chat.Message) string {
 	}
 	b, err := json.Marshal(m.Parts)
 	if err != nil {
-		logx.Errorf("chat store", "encode parts: %v", err)
+		logx.Errorf("chatstore", "encode parts: %v", logx.SafeError(err))
 		return ""
 	}
 	return string(b)
@@ -753,7 +753,7 @@ func usageJSON(m *chat.Message) string {
 	}
 	b, err := json.Marshal(m.Usage)
 	if err != nil {
-		logx.Errorf("chat store", "encode usage: %v", err)
+		logx.Errorf("chatstore", "encode usage: %v", logx.SafeError(err))
 		return ""
 	}
 	return string(b)

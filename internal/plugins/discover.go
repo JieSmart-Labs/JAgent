@@ -89,7 +89,7 @@ func Discover(workspace string, roots []string, disabled map[string]bool) []Plug
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				logx.Verbosef("plugin", "read dir %s: %v", logx.SafePath(root), err)
+				logx.Verbosef("plugin", "read dir %s: %v", logx.SafePath(root), logx.SafeError(err))
 			}
 			continue
 		}

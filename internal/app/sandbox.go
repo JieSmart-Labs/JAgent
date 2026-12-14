@@ -46,7 +46,7 @@ func (a *App) ensureChatWorkspace(convID string) string {
 		return ""
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		logx.Warnf("workspace", "create sandbox %s: %v", logx.SafePath(dir), err)
+		logx.Warnf("workspace", "create sandbox %s: %v", logx.SafePath(dir), logx.SafeError(err))
 		return ""
 	}
 	return dir
@@ -78,7 +78,7 @@ func (a *App) MigrateChatWorkspaces() {
 	}
 	list, err := store.ListConversations()
 	if err != nil {
-		logx.Warnf("workspace", "list conversations for sandbox migration: %v", err)
+		logx.Warnf("workspace", "list conversations for sandbox migration: %v", logx.SafeError(err))
 		return
 	}
 	moved := 0
@@ -95,11 +95,11 @@ func (a *App) MigrateChatWorkspaces() {
 			continue
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			logx.Warnf("workspace", "create sandbox %s: %v", logx.SafePath(dir), err)
+			logx.Warnf("workspace", "create sandbox %s: %v", logx.SafePath(dir), logx.SafeError(err))
 			continue
 		}
 		if err := store.UpdateWorkspace(conv.ID, dir); err != nil {
-			logx.Warnf("workspace", "migrate Conversation=%s to sandbox: %v", conv.ID, err)
+			logx.Warnf("workspace", "migrate conversation=%s to sandbox: %v", conv.ID, logx.SafeError(err))
 			continue
 		}
 		// 当前打开的会话也要跟着换，否则界面和库里会不一致。

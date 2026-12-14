@@ -147,10 +147,15 @@ func TestParseManifestEscapesRootNeverReads(t *testing.T) {
 	}
 }
 
-// TestExamplePluginValid 校验仓库里随带交付的示例插件清单仍然合法：示例是
-// 手工验收的入口，改坏模板会让人以为插件加载坏了。
+// TestExamplePluginValid 校验随仓库交付的示例插件清单仍然合法：示例是手工
+// 验收的入口，改坏模板会让人以为插件加载坏了。
+//
+// 清单放在 testdata 下而不是 docs/examples：docs/ 只在本地维护者的工作副本
+// 里存在（不进仓库），拿它当测试夹具会让干净克隆上的 go test 直接失败。
+// ParseManifest 不读盘，只需要这一个清单文件，被引用的 skills/agents 目录
+// 只是清单里的字符串。
 func TestExamplePluginValid(t *testing.T) {
-	dir := filepath.Join("..", "..", "docs", "examples", "plugins", "demo-decl")
+	dir := filepath.Join("testdata", "demo-decl")
 	data, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
 	if err != nil {
 		t.Fatal(err)

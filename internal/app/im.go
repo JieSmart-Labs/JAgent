@@ -74,28 +74,44 @@ func (b *imBridge) handle(in im.Inbound) {
 //
 // 会话按「通道 + 聊天」稳定复用：用 ChatStore 里存过的会话 id 找回上次的
 // 那条，找不到就新建。这样同一个微信/Telegram 聊天能接着上次的上下文。
+//
+// 它跑在后台协程里，因此只把「读主线程状态」的那一小段放到视图线程上执行
+// （见下面的 onMainSync）：会话准备要读工作区并改 ProjectsDirty，newTurn 要
+// 读模型、权限、计划模式、技能与提示词。模型循环本身留在后台，不能占着
+// 视图线程。
 func (b *imBridge) runTurn(in im.Inbound) {
 	a := b.app
-	conv, err := b.conversationFor(in)
+	var (
+		conv  *Conversation
+		turn  turnContext
+		tools []ToolSpec
+		ok    bool
+		err   error
+	)
+	a.onMainSync(func() {
+		conv, err = b.conversationFor(in)
+		if err != nil {
+			return
+		}
+		turn, ok = a.newTurn(nil, nil)
+		if !ok {
+			return
+		}
+		// IM 回合固定只读：不下发会改动磁盘或执行命令的工具。工具表要读
+		// 注册表与工作区，和 newTurn 一起在主线程取。
+		tools = a.imToolSpecs(true)
+	})
 	if err != nil {
 		logx.Warnf("im", "%s 准备会话失败：%s", in.Account, logx.SafeError(err))
 		b.reply(in, "暂时无法开始处理："+err.Error())
 		return
 	}
-
-	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		logx.Warnf("im", "%s 没有可用的模型提供商", in.Account)
 		b.reply(in, "还没有配置模型提供商，无法回复。")
 		return
 	}
-	// IM 回合固定只读：不下发会改动磁盘或执行命令的工具。
-	planMode := turn.planMode
 	turn.planMode = true
-	if planMode {
-		// 本来就在计划模式，保持。
-		turn.planMode = true
-	}
 
 	// 写用户消息并落库。来源标成 im:<platform>：既能进模型历史（不是 plugin:
 	// 前缀），又能在界面上与本人输入区分。
@@ -121,7 +137,7 @@ func (b *imBridge) runTurn(in im.Inbound) {
 	a.registerIMTurn(conv.ID, cancel)
 	defer a.unregisterIMTurn(conv.ID)
 	defer cancel()
-	b.runExchange(ctx, conv, assistant, turn)
+	b.runExchange(ctx, conv, assistant, turn, tools)
 
 	reply := strings.TrimSpace(assistant.Text)
 	if reply == "" {
@@ -137,10 +153,10 @@ func (b *imBridge) runTurn(in im.Inbound) {
 // runExchange 是单条 IM 会话的回合循环：请求模型、执行工具、收尾。
 //
 // 与前台 runExchange 的关键差异：全程只操作传进来的 conv 与 assistant，
-// 不读 a.Chat，也不改 a.Busy/ChatEpoch。工具走只读集合。
-func (b *imBridge) runExchange(ctx context.Context, conv *Conversation, assistant *ChatMessage, turn turnContext) {
+// 不读 a.Chat，也不改 a.Busy/ChatEpoch。工具集由调用方在主线程上取好传进
+// 来，这里不再读注册表或工作区。
+func (b *imBridge) runExchange(ctx context.Context, conv *Conversation, assistant *ChatMessage, turn turnContext, tools []ToolSpec) {
 	a := b.app
-	tools := a.imToolSpecs(turn.planMode)
 	totalCalls := 0
 	for round := 0; ; round++ {
 		if ctx.Err() != nil {
@@ -375,6 +391,8 @@ func imHistory(conv *Conversation) []ChatMessage {
 
 // registerIMTurn 登记一个在跑的 IM 回合的取消函数。
 func (a *App) registerIMTurn(convID string, cancel context.CancelFunc) {
+	a.imTurnMu.Lock()
+	defer a.imTurnMu.Unlock()
 	if a.imTurnCancels == nil {
 		a.imTurnCancels = make(map[string]context.CancelFunc)
 	}
@@ -383,11 +401,15 @@ func (a *App) registerIMTurn(convID string, cancel context.CancelFunc) {
 
 // unregisterIMTurn 摘掉已结束回合的取消函数。
 func (a *App) unregisterIMTurn(convID string) {
+	a.imTurnMu.Lock()
+	defer a.imTurnMu.Unlock()
 	delete(a.imTurnCancels, convID)
 }
 
 // cancelIMTurns 取消全部在跑的 IM 回合。由 Shutdown 调用。
 func (a *App) cancelIMTurns() {
+	a.imTurnMu.Lock()
+	defer a.imTurnMu.Unlock()
 	for id, cancel := range a.imTurnCancels {
 		cancel()
 		delete(a.imTurnCancels, id)

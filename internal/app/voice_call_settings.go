@@ -1,26 +1,35 @@
 package app
 
 import (
+	"context"
 	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"jagent/internal/logx"
 )
 
-// voiceListOnce 与 voiceList 缓存系统音色表：设置页每帧都会重组下拉项，
-// 每次都起一次 say 子进程太重。
+// 系统音色表的缓存。
+//
+// 设置页每帧都会重组下拉项，而读取音色要起一次 `say -v '?'` 子进程，几十
+// 毫秒起步；在视图线程上同步做会把设置页卡一下。因此加载放在后台协程里，
+// 视图只读快照，首次打开时下拉暂时只有「系统默认」，读回来后在下一帧补上。
+// 三份状态都由 sayVoiceMu 保护：视图每帧读，后台协程与 onMain 写。
 var (
-	voiceListOnce sync.Once
-	voiceList     []sayVoice
+	sayVoiceMu      sync.Mutex
+	sayVoiceCache   []sayVoice
+	sayVoiceLoaded  bool
+	sayVoiceLoading bool
 )
 
 // VoiceCallVoiceOptions 返回可选的播报音色下拉项，第一项是「系统默认」。
 //
 // 音色来自系统的 say -v '?'（macOS），只列出中文与英文，按系统给出的顺序。
-// 取不到时只留「系统默认」，让用户至少能改回默认而不是看到一个空下拉。
+// 音色表还没读回来时只有第一项，让用户至少能改回默认而不是看到一个空下拉。
 func (a *App) VoiceCallVoiceOptions() []string {
+	a.ensureSayVoices()
 	labels := []string{voiceCallDefaultLabel}
 	for _, v := range sayVoices() {
 		labels = append(labels, v.label)
@@ -78,10 +87,11 @@ func (a *App) SetVoiceCallGap(ms int) {
 }
 
 // SetVoiceCallSpeakWork 打开或关闭后台任务的朗读并落盘。
+//
+// 不做「与当前值相等就返回」的判断：调用方是开关控件，它在 Changed() 被
+// 读取之前就把新值写进了 a.VoiceCallSpeakWork，等值判断恒为真，落盘永远
+// 不会发生。这里无条件写入——开关只在新值与旧值不同时才回调。
 func (a *App) SetVoiceCallSpeakWork(on bool) {
-	if a.VoiceCallSpeakWork == on {
-		return
-	}
 	a.VoiceCallSpeakWork = on
 	logx.Noticef("voice", "call speak work=%v", on)
 	a.SaveSettings()
@@ -159,21 +169,60 @@ type sayVoice struct {
 	label string // 下拉里显示的文字，带语言
 }
 
-// sayVoices 列出系统里可用的中文与英文音色，结果缓存到进程结束：音色表
-// 在一次运行里不会变，而设置页每帧都会重组下拉项。
+// sayVoices 返回当前缓存的音色表副本。视图线程每帧调用，读取开销只有
+// 一次加锁与切片拷贝。
 func sayVoices() []sayVoice {
-	voiceListOnce.Do(func() {
-		if runtime.GOOS != "darwin" {
-			return
-		}
-		out, err := exec.Command("say", "-v", "?").Output()
-		if err != nil {
-			logx.Warnf("voice", "list say voices: %v", logx.SafeError(err))
-			return
-		}
-		voiceList = parseSayVoices(string(out))
-	})
-	return voiceList
+	sayVoiceMu.Lock()
+	defer sayVoiceMu.Unlock()
+	if len(sayVoiceCache) == 0 {
+		return nil
+	}
+	out := make([]sayVoice, len(sayVoiceCache))
+	copy(out, sayVoiceCache)
+	return out
+}
+
+// ensureSayVoices 在首次需要时启动一次音色表加载，之后不再重复。它必须由
+// 视图线程调用：中间的 loading 标记与结果写回都在主线程串行完成，后台协程
+// 只做 exec。应用退出时不需要单独取消：`say -v '?'` 是一次性的短查询，
+// Shutdown 不等待它，读到结果也只会写进缓存。
+func (a *App) ensureSayVoices() {
+	sayVoiceMu.Lock()
+	if sayVoiceLoaded || sayVoiceLoading {
+		sayVoiceMu.Unlock()
+		return
+	}
+	sayVoiceLoading = true
+	sayVoiceMu.Unlock()
+
+	go func() {
+		defer a.Guard("voice", "读取系统音色")()
+		list := loadSayVoices()
+		sayVoiceMu.Lock()
+		sayVoiceCache = list
+		sayVoiceLoaded = true
+		sayVoiceLoading = false
+		sayVoiceMu.Unlock()
+		// 音色表在设置页首次打开时才读回来；把当前音色重新对一遍，下拉
+		// 才不会停留在「系统默认」。
+		a.onMain(func() { a.SyncVoiceCallVoicePick() })
+	}()
+}
+
+// loadSayVoices 起一次 say 列出系统音色。非 macOS 或取不到时返回 nil：
+// 下拉只留「系统默认」，用户仍能改回默认。
+func loadSayVoices() []sayVoice {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "say", "-v", "?").Output()
+	if err != nil {
+		logx.Warnf("voice", "list say voices: %v", logx.SafeError(err))
+		return nil
+	}
+	return parseSayVoices(string(out))
 }
 
 // parseSayVoices 解析 say -v '?' 的输出。每行形如：

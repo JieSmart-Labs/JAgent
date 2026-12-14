@@ -24,6 +24,7 @@ func openFilesTab(t *testing.T, tt *ui.Tester) {
 // TestRailFileShowsContent 验证点文件把内容读进右栏，并把标签标题换成文
 // 件名。
 func TestRailFileShowsContent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -49,6 +50,7 @@ func TestRailFileShowsContent(t *testing.T) {
 // TestRailFileMarkdownPreview 验证 Markdown 默认走预览，并能在预览与源码
 // 之间切换。
 func TestRailFileMarkdownPreview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -118,6 +120,7 @@ func TestRailViewSource(t *testing.T) {
 // TestRailFileRejectsBinaryAndHuge 验证二进制与超大文件给出原因而不是空白
 // 或卡死。
 func TestRailFileRejectsBinaryAndHuge(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -154,6 +157,7 @@ func TestRailFileRejectsBinaryAndHuge(t *testing.T) {
 // TestRailFileReloadsOnWatch 验证磁盘上的文件变了之后，文件标签会重新读
 // 一次，并保留用户在预览与源码之间的选择。
 func TestRailFileReloadsOnWatch(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -184,6 +188,7 @@ func TestRailFileReloadsOnWatch(t *testing.T) {
 
 // TestRailFileImage 验证图片按图片解码而不是当文本读。
 func TestRailFileImage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -211,6 +216,7 @@ func TestRailFileImage(t *testing.T) {
 // TestRailFileNoFolding 验证只读预览不发折叠三角：设置 NoFolding 之后行号
 // 右侧不再出现可点的折叠标记。
 func TestRailFileNoFolding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -233,6 +239,7 @@ func TestRailFileNoFolding(t *testing.T) {
 // TestRailAddSnippetToChat 验证从代码视图挑的行变成带正文的附件，发消息时
 // 拼进正文，而不是只报一个文件名。
 func TestRailAddSnippetToChat(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -259,6 +266,7 @@ func TestRailAddSnippetToChat(t *testing.T) {
 
 // TestRailAddSnippetDedupAndLimit 验证同一段不重复加，且越过上限时不再加。
 func TestRailAddSnippetDedupAndLimit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root
@@ -280,6 +288,7 @@ func TestRailAddSnippetDedupAndLimit(t *testing.T) {
 
 // TestRailSnippetLinesClamped 验证越界的行号被夹回文件范围，不会读到文件外。
 func TestRailSnippetLinesClamped(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	root := t.TempDir()
 	a.WorkspaceRoot = root

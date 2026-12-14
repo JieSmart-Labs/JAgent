@@ -32,6 +32,7 @@ func (visualVoice) Transcribe(context.Context, asr.Options, func(string)) (asr.R
 func (visualVoice) Stop() error { return nil }
 
 func TestVisualStates(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, tt := newTester(t)
 	a.Voice = visualVoice{}
 	tt.SetDark(true)
@@ -95,6 +96,7 @@ func TestVisualStates(t *testing.T) {
 // TestVisualChat shows the Conversation: a user bubble with its actions,
 // the collapsed work container, and the model's reply as Markdown.
 func TestVisualChat(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Voice = visualVoice{}
 	a.Chat.Add(chatUser, "帮我用 Go 写一个带毛玻璃的侧栏，可以收起。", chatDone)
@@ -207,6 +209,7 @@ func TestVisualTodoPanel(t *testing.T) {
 }
 
 func TestVisualCompletion(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)
 	tt.SetDark(true)
@@ -217,6 +220,7 @@ func TestVisualCompletion(t *testing.T) {
 }
 
 func TestVisualNarrow(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.PlanMode = true
 	a.AddAttachmentPaths([]string{"README.md"})
@@ -267,6 +271,7 @@ func TestVisualSliderDrag(t *testing.T) {
 }
 
 func TestVisualLevels(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	_, tt := newTester(t)
 	tt.SetDark(true)
 	click(t, tt, "选择模型")
@@ -314,6 +319,7 @@ func TestVisualSettings(t *testing.T) {
 // configured: the wide two-column layout, a model, the fetched catalog,
 // the save prompt and the delete dialog, plus the narrow single column.
 func TestVisualProviderSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	providers := []ProviderConfig{
 		{
 			Name:     "OpenAI",
@@ -512,6 +518,7 @@ func TestVisualWorkspaceSettings(t *testing.T) {
 // TestVisualPanels captures the right rail, the project page and the
 // terminal's error chrome, none of which need a live shell.
 func TestVisualPanels(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	// 截图用仓库里的真实文件，右栏才会同时有树、标签与代码。
 	source := filepath.Join(repoRoot(t), "internal", "app", "right_rail.go")
 

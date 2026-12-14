@@ -579,7 +579,7 @@ func (a *App) executeToolIn(ctx context.Context, call *ToolCall, specs []ToolSpe
 	start := time.Now()
 	defer func() {
 		if r := recover(); r != nil {
-			logx.Criticalf("agent", "subagent tool %s panic: %v", call.Name, r)
+			logx.Panicf("agent", "subagent tool "+call.Name, r)
 			res = ToolResult{Text: fmt.Sprintf("工具崩溃：%v", r), IsError: true}
 		}
 		res.Text = TruncateToolText(res.Text)
@@ -804,7 +804,7 @@ func (a *App) drainInbox(conv *Conversation) {
 		m := conv.Add(ChatUser, text, ChatDone)
 		m.Source = "agent-intervention"
 		if err := a.storeAppendMessage(conv, m); err != nil {
-			logx.Warnf("agent", "subagent %s inbox write: %v", conv.ID, err)
+			logx.Warnf("agent", "subagent %s inbox write: %v", conv.ID, logx.SafeError(err))
 		}
 		a.setSubagentStep(conv.ID, "收到主代理的补充说明")
 	}
@@ -916,7 +916,7 @@ func (a *App) deliverReport(conv *Conversation, conclusion string, status Subage
 		return
 	}
 	if parent, err := a.ChatStore.ConversationByID(conv.ParentID); err != nil {
-		logx.Warnf("agent", "report parent %s lookup: %v", conv.ParentID, err)
+		logx.Warnf("agent", "report parent %s lookup: %v", conv.ParentID, logx.SafeError(err))
 		return
 	} else if parent == nil {
 		logx.Warnf("agent", "report parent %s no longer exists, dropping child %s report", conv.ParentID, conv.ID)
@@ -933,7 +933,7 @@ func (a *App) deliverReport(conv *Conversation, conclusion string, status Subage
 	}
 	shelf := &Conversation{ID: conv.ParentID}
 	if err := a.ChatStore.AppendMessage(shelf, msg); err != nil {
-		logx.Warnf("agent", "report write parent=%s: %v", conv.ParentID, err)
+		logx.Warnf("agent", "report write parent=%s: %v", conv.ParentID, logx.SafeError(err))
 		return
 	}
 	logx.Noticef("agent", "report delivered parent=%s child=%s status=%s bytes=%d live=false", conv.ParentID, conv.ID, status, len(body))
@@ -968,7 +968,7 @@ func (a *App) startFollowup() {
 	if run == nil {
 		return
 	}
-	logx.Noticef("agent", "followup turn started Conversation=%s", convID)
+	logx.Noticef("agent", "followup turn started conversation=%s", convID)
 	if a.Win == nil {
 		// 测试没有窗口，同步跑完，调用方可以立刻断言。
 		run()
@@ -994,7 +994,7 @@ func (a *App) persistSubagent(conv *Conversation, m *ChatMessage) {
 		return
 	}
 	if err := a.ChatStore.UpdateMessage(conv.ID, m); err != nil {
-		logx.Warnf("agent", "subagent %s persist: %v", conv.ID, err)
+		logx.Warnf("agent", "subagent %s persist: %v", conv.ID, logx.SafeError(err))
 	}
 }
 
@@ -1163,7 +1163,7 @@ func (a *App) SubagentConversationByID(convID string) *Conversation {
 	}
 	conv, err := a.ChatStore.ConversationByID(convID)
 	if err != nil {
-		logx.Warnf("agent", "load subagent %s: %v", convID, err)
+		logx.Warnf("agent", "load subagent %s: %v", convID, logx.SafeError(err))
 		return nil
 	}
 	return conv

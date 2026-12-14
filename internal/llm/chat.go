@@ -103,7 +103,7 @@ func streamOpenAIChat(ctx context.Context, req Request, emit func(Event)) error 
 	p := req.Provider
 	m := req.Model
 	logx.Infof("chat", "%s stream model=%q base=%s messages=%d tools=%d",
-		config.ProtocolLabel(p.Protocol), m.ID, config.ProviderBaseURL(p), len(req.History), len(req.Tools))
+		config.ProtocolLabel(p.Protocol), m.ID, logx.SafeURL(config.ProviderBaseURL(p)), len(req.History), len(req.Tools))
 	payload := map[string]any{
 		"model":    strings.TrimSpace(m.ID),
 		"stream":   true,
@@ -124,7 +124,7 @@ func streamOpenAIChat(ctx context.Context, req Request, emit func(Event)) error 
 	}
 	httpReq, err := ProviderRequest(p, http.MethodPost, config.ProviderBaseURL(p)+"/chat/completions", body)
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	httpReq = httpReq.WithContext(ctx)
@@ -132,7 +132,7 @@ func streamOpenAIChat(ctx context.Context, req Request, emit func(Event)) error 
 	httpReq.Header.Set("Cache-Control", "no-cache")
 	resp, err := chatStreamDo(httpReq)
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	defer resp.Body.Close()
@@ -213,7 +213,7 @@ func streamOpenAIChat(ctx context.Context, req Request, emit func(Event)) error 
 		return nil
 	}
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	logx.Infof("chat", "%s stream model=%q done", config.ProtocolLabel(p.Protocol), m.ID)
@@ -226,7 +226,7 @@ func streamOpenAIResponses(ctx context.Context, req Request, emit func(Event)) e
 	p := req.Provider
 	m := req.Model
 	logx.Infof("chat", "%s stream model=%q base=%s messages=%d tools=%d",
-		config.ProtocolLabel(p.Protocol), m.ID, config.ProviderBaseURL(p), len(req.History), len(req.Tools))
+		config.ProtocolLabel(p.Protocol), m.ID, logx.SafeURL(config.ProviderBaseURL(p)), len(req.History), len(req.Tools))
 	payload := map[string]any{
 		"model":  strings.TrimSpace(m.ID),
 		"stream": true,
@@ -252,7 +252,7 @@ func streamOpenAIResponses(ctx context.Context, req Request, emit func(Event)) e
 	}
 	httpReq, err := ProviderRequest(p, http.MethodPost, config.ProviderBaseURL(p)+"/responses", body)
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	httpReq = httpReq.WithContext(ctx)
@@ -260,7 +260,7 @@ func streamOpenAIResponses(ctx context.Context, req Request, emit func(Event)) e
 	httpReq.Header.Set("Cache-Control", "no-cache")
 	resp, err := chatStreamDo(httpReq)
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	defer resp.Body.Close()
@@ -388,7 +388,7 @@ func streamOpenAIResponses(ctx context.Context, req Request, emit func(Event)) e
 		return nil
 	}
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	logx.Infof("chat", "%s stream model=%q done", config.ProtocolLabel(p.Protocol), m.ID)
@@ -410,7 +410,7 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 		budget = 0
 	}
 	logx.Infof("chat", "%s stream model=%q base=%s messages=%d max_tokens=%d thinking_budget=%d tools=%d",
-		config.ProtocolLabel(p.Protocol), m.ID, config.ProviderBaseURL(p), len(req.History), maxTokens, budget, len(req.Tools))
+		config.ProtocolLabel(p.Protocol), m.ID, logx.SafeURL(config.ProviderBaseURL(p)), len(req.History), maxTokens, budget, len(req.Tools))
 	messages := anthropicMessages(req.History)
 	cacheAnthropicLastMessage(messages)
 	payload := map[string]any{
@@ -434,7 +434,7 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 	}
 	httpReq, err := ProviderRequest(p, http.MethodPost, config.ProviderBaseURL(p)+"/messages", body)
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	httpReq = httpReq.WithContext(ctx)
@@ -442,7 +442,7 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 	httpReq.Header.Set("Cache-Control", "no-cache")
 	resp, err := chatStreamDo(httpReq)
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	defer resp.Body.Close()
@@ -532,7 +532,7 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 		return nil
 	}
 	if err != nil {
-		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, err)
+		logx.Warnf("chat", "%s stream model=%q: %v", config.ProtocolLabel(p.Protocol), m.ID, logx.SafeError(err))
 		return err
 	}
 	logx.Infof("chat", "%s stream model=%q done", config.ProtocolLabel(p.Protocol), m.ID)

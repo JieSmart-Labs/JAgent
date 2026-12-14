@@ -62,21 +62,31 @@ func TestCompactTranscript(t *testing.T) {
 }
 
 // TestFinishCompactAbandonedConversation 检查结果到达时会话已经切换
-// 时直接丢弃，只恢复忙碌标记。
+// 时直接丢弃全局收尾，只把结果写进它自己的会话。
 func TestFinishCompactAbandonedConversation(t *testing.T) {
 	a := &App{Chat: NewConversation(), Busy: true, Stopping: true}
 	other := NewConversation()
+	canceled := false
+	a.StreamCancel = func() { canceled = true }
 	m := &ChatMessage{Role: ChatLocal, Status: ChatStreaming}
 	a.finishCompact(other, m, 12, "摘要", nil)
-	if a.Busy || a.Stopping {
-		t.Fatalf("busy=%v stopping=%v", a.Busy, a.Stopping)
+	if !a.Busy || !a.Stopping {
+		t.Fatalf("mismatched finish must leave busy flags alone: busy=%v stopping=%v", a.Busy, a.Stopping)
+	}
+	if canceled || a.StreamCancel == nil {
+		t.Fatal("mismatched finish must not cancel the new conversation's stream")
 	}
 	if a.Chat.Summary != "" || a.Chat.SummaryAt != 0 {
-		t.Fatalf("abandoned summary written: %q at %d", a.Chat.Summary, a.Chat.SummaryAt)
+		t.Fatalf("abandoned summary written to the foreground chat: %q at %d", a.Chat.Summary, a.Chat.SummaryAt)
 	}
-	if m.Status != ChatStreaming {
-		t.Fatalf("abandoned message touched: %+v", m)
+	// 后台会话自己的摘要仍然写回。
+	if other.Summary != "摘要" || other.SummaryAt != 12 {
+		t.Fatalf("background summary = %q at %d", other.Summary, other.SummaryAt)
 	}
+	if m.Status != ChatDone {
+		t.Fatalf("background message status = %v", m.Status)
+	}
+	a.StreamCancel = nil
 }
 
 // TestFinishCompactSummaryBranches 检查摘要为空、错误与成功三条收尾

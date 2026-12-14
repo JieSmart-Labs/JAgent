@@ -136,7 +136,7 @@ func (a *App) MoveIntoProject(group ProjectGroup) {
 		return
 	}
 	a.ProjectsDirty = true
-	logx.Noticef("project", "moved Conversation=%s project=%s from=%s", a.Chat.ID, group.ID, previous)
+	logx.Noticef("project", "moved conversation=%s project=%s from=%s", a.Chat.ID, group.ID, previous)
 }
 
 // projectOpen 报告一个分组是否展开其会话；当前项目默认展开。
@@ -239,7 +239,7 @@ func (a *App) MoveOutOfProject() {
 		a.Chat.ProjectID = ""
 	}
 	a.ProjectsDirty = true
-	logx.Noticef("project", "moved Conversation=%s out of project=%s", a.Chat.ID, previous)
+	logx.Noticef("project", "moved conversation=%s out of project=%s", a.Chat.ID, previous)
 }
 
 // syncSidebarTab 让侧栏选项卡对上当前会话的归属：会话属于项目就停在项目
@@ -320,11 +320,11 @@ func (a *App) OpenConversation(id string) {
 		root = a.WorkspaceRoot
 	}
 	if !a.SetWorkspace(root, true) {
-		logx.Warnf("project", "workspace %s unavailable for Conversation=%s, keeping %s", logx.SafePath(root), conv.ID, logx.SafePath(a.WorkspaceRoot))
+		logx.Warnf("project", "workspace %s unavailable for conversation=%s, keeping %s", logx.SafePath(root), conv.ID, logx.SafePath(a.WorkspaceRoot))
 		conv.Workspace = a.WorkspaceRoot
 	}
 	a.clearChatError()
 	a.syncSidebarTab()
 	a.FocusComposer = true
-	logx.Noticef("chat", "opened Conversation=%s workspace=%s messages=%d", conv.ID, logx.SafePath(conv.Workspace), len(conv.Messages))
+	logx.Noticef("chat", "opened conversation=%s workspace=%s messages=%d", conv.ID, logx.SafePath(conv.Workspace), len(conv.Messages))
 }

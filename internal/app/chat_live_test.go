@@ -20,6 +20,7 @@ import (
 //
 //	go test -tags live -run TestLiveExchange -v
 func TestLiveExchange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	cfg, err := readLLMConfig(llmConfigFile())
 	if err != nil {
 		t.Skipf("no provider config: %v", err)
@@ -75,6 +76,7 @@ func TestLiveExchange(t *testing.T) {
 //
 //	go test -tags live -run TestLiveToolCall -v
 func TestLiveToolCall(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	cfg, err := readLLMConfig(llmConfigFile())
 	if err != nil {
 		t.Skipf("no provider config: %v", err)
@@ -123,6 +125,7 @@ func TestLiveToolCall(t *testing.T) {
 //
 //	go test -tags live -run TestLiveImageExchange -v
 func TestLiveImageExchange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	cfg, err := readLLMConfig(llmConfigFile())
 	if err != nil {
 		t.Skipf("no provider config: %v", err)

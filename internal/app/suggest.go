@@ -103,7 +103,7 @@ func (a *App) AcceptSuggestion() bool {
 	a.Completion = Completion{}
 	a.clearSuggestion()
 	a.FocusComposer = true
-	logx.Noticef("chat", "suggestion accepted Conversation=%s chars=%d", a.Chat.ID, n)
+	logx.Noticef("chat", "suggestion accepted conversation=%s chars=%d", a.Chat.ID, n)
 	return true
 }
 
@@ -305,7 +305,7 @@ func (a *App) startSuggestion(m *ChatMessage) {
 		System:   suggestionPrompt,
 		History:  history,
 	}
-	logx.Noticef("chat", "suggestion start Conversation=%s provider=%s model=%s history=%d",
+	logx.Noticef("chat", "suggestion start conversation=%s provider=%s model=%s history=%d",
 		a.Chat.ID, DisplayProviderName(provider), predictionModel.ID, len(history))
 	chatID, epoch := a.Chat.ID, a.ChatEpoch
 	ctx, cancel := context.WithTimeout(context.Background(), suggestionTimeout)
@@ -327,17 +327,17 @@ func (a *App) startSuggestion(m *ChatMessage) {
 			a.suggestionPending = false
 			a.suggestionCancel = nil
 			if err != nil {
-				logx.Warnf("chat", "suggestion Conversation=%s failed in %v: %v",
+				logx.Warnf("chat", "suggestion conversation=%s failed in %v: %v",
 					chatID, time.Since(started).Round(time.Millisecond), logx.SafeError(err))
 				return
 			}
 			if text == "" {
-				logx.Debugf("chat", "suggestion Conversation=%s empty in %v",
+				logx.Debugf("chat", "suggestion conversation=%s empty in %v",
 					chatID, time.Since(started).Round(time.Millisecond))
 				return
 			}
 			a.suggestion = text
-			logx.Noticef("chat", "suggestion Conversation=%s chars=%d in %v",
+			logx.Noticef("chat", "suggestion conversation=%s chars=%d in %v",
 				chatID, len([]rune(text)), time.Since(started).Round(time.Millisecond))
 		})
 	}

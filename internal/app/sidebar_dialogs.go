@@ -160,5 +160,5 @@ func (a *App) CommitRename() {
 	a.RenameOpen = false
 	a.RenameID = ""
 	a.RenameFocus = false
-	logx.Noticef("chat", "renamed Conversation=%s", id)
+	logx.Noticef("chat", "renamed conversation=%s", id)
 }

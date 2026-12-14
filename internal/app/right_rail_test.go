@@ -13,6 +13,7 @@ import (
 // 终端后原地变成对应标签，新建标签追加而不是替换，关掉最后一个标签收起
 // 右栏。
 func TestRightRailTabs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "root.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -92,6 +93,7 @@ func TestRightRailTabs(t *testing.T) {
 // TestRightRailKeepsTabsWhenReopened 验证重新展开右栏时接着上次的标签，
 // 而不是又添一张空的选择页。
 func TestRightRailKeepsTabsWhenReopened(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.WorkspaceRoot = t.TempDir()
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)

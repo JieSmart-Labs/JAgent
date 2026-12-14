@@ -69,5 +69,5 @@ func (a *App) NewChat() {
 	a.CopiedKey = 0
 	a.ActivityOpen = ActivityPaneNone
 	a.ProjectMenuOpen = false
-	logx.Noticef("chat", "new Conversation=%s previous=%s messages=%d project=%s", a.Chat.ID, previous, previousCount, a.Chat.ProjectID)
+	logx.Noticef("chat", "new conversation=%s previous=%s messages=%d project=%s", a.Chat.ID, previous, previousCount, a.Chat.ProjectID)
 }

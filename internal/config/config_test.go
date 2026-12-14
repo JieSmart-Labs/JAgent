@@ -6,10 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
 func TestLLMConfigRoundTrip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Windows 没有 POSIX 的文件权限位，下面的 0600 断言无从成立。
+		t.Skip("POSIX file mode is not reported on Windows")
+	}
 	path := filepath.Join(t.TempDir(), "config.json")
 	want := LLMConfig{Providers: []Provider{
 		{

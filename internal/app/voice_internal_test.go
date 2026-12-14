@@ -9,6 +9,7 @@ import (
 // TestVoiceInsertAtCaret 检查识别文本插在光标处，并在需要时补一个空格把
 // 前后文字隔开；文档索引按 rune 计。
 func TestVoiceInsertAtCaret(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	cases := []struct {
 		name   string
 		before string
@@ -40,6 +41,7 @@ func TestVoiceInsertAtCaret(t *testing.T) {
 // TestVoiceInsertPreservesSelection 说明有选区时识别文本替换选区，而不是
 // 插在选区边上。
 func TestVoiceInsertPreservesSelection(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Doc = richtext.NewDocument(richtext.NewText(""))
 	a.Doc.SetText(richtext.NewText("把这段换掉"))
@@ -52,6 +54,7 @@ func TestVoiceInsertPreservesSelection(t *testing.T) {
 
 // TestVoicePhaseString 检查没有引擎时按钮状态是禁用。
 func TestVoicePhaseWithoutEngine(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	if a.VoicePhase() != VoiceUnavailable {
 		t.Fatalf("phase = %v, want unavailable", a.VoicePhase())
@@ -64,6 +67,7 @@ func TestVoicePhaseWithoutEngine(t *testing.T) {
 // TestShutdownCancelsBackgroundWork 检查退出会取消预测与引擎下载这两个
 // 不跟随会话关闭的后台任务；它们各自只留一个取消句柄，退出后必须被调用。
 func TestShutdownCancelsBackgroundWork(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	suggested, downloaded := false, false
 	a.suggestionCancel = func() { suggested = true }

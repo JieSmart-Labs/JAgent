@@ -404,7 +404,7 @@ func (c *mcpClient) handleNotification(method string, _ json.RawMessage) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := c.refreshTools(ctx); err != nil {
-				logx.Warnf("mcp", "%s tools/list_changed: %v", c.cfg.Name, err)
+				logx.Warnf("mcp", "%s tools/list_changed: %v", c.cfg.Name, logx.SafeError(err))
 				return
 			}
 			if c.changed != nil {
@@ -456,7 +456,7 @@ func (c *mcpClient) fail(err error) {
 	if label == "" {
 		label = c.cfg.Command
 	}
-	logx.Warnf("mcp", "%s failed: %v", label, err)
+	logx.Warnf("mcp", "%s failed: %v", label, logx.SafeError(err))
 }
 
 // toolCount 返回当前工具数量。

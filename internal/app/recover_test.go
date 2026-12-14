@@ -18,6 +18,7 @@ func guardedRun(a *App, fn func()) (escaped bool) {
 // TestGuardRecoversPanic 验证被 Guard 包住的 panic 不外泄，并留下可见摘要：
 // 后台 goroutine 里漏掉这一层，整个应用会直接退出。
 func TestGuardRecoversPanic(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	if guardedRun(a, func() { panic("boom") }) {
 		t.Fatal("panic escaped the guard")
@@ -32,6 +33,7 @@ func TestGuardRecoversPanic(t *testing.T) {
 
 // TestGuardLeavesHealthyWorkAlone 验证正常返回时不设故障。
 func TestGuardLeavesHealthyWorkAlone(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	guardedRun(a, func() {})
 	if a.Fault != "" {
@@ -42,6 +44,7 @@ func TestGuardLeavesHealthyWorkAlone(t *testing.T) {
 // TestGuardTurnFinishesReply 验证回合循环 panic 后回复按失败收尾，busy 被
 // 清掉：这是输入卡从“停止”回到“发送”的前提。
 func TestGuardTurnFinishesReply(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Chat = NewConversation()
 	user := a.Chat.Add(ChatUser, "你好", ChatDone)
@@ -71,6 +74,7 @@ func TestGuardTurnFinishesReply(t *testing.T) {
 // TestCacheSilentAfterRepeatedZeroUsage 验证同一端点连续多次不回报缓存时置
 // CacheSilent，让用量卡能说明原因；有一次命中就撤销。
 func TestCacheSilentAfterRepeatedZeroUsage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	zero := UsageInfo{InputTokens: 1000}
 	for i := 0; i < cacheSilentRounds; i++ {
@@ -90,6 +94,7 @@ func TestCacheSilentAfterRepeatedZeroUsage(t *testing.T) {
 
 // TestCacheSilentStaysOffBeforeThreshold 验证只差一次时不提前下结论。
 func TestCacheSilentStaysOffBeforeThreshold(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	for i := 0; i < cacheSilentRounds-1; i++ {
 		a.observeCache(ProtocolAnthropicMessages, "p", "m", UsageInfo{InputTokens: 1000})
@@ -102,6 +107,7 @@ func TestCacheSilentStaysOffBeforeThreshold(t *testing.T) {
 // TestCacheSilentIgnoresOtherProtocols 验证 OpenAI 协议不参与判定：它不带
 // 显式缓存标记，命中为 0 不代表端点有问题。
 func TestCacheSilentIgnoresOtherProtocols(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	for i := 0; i < cacheSilentRounds+2; i++ {
 		a.observeCache(ProtocolOpenAIChat, "p", "m", UsageInfo{InputTokens: 1000})
@@ -114,6 +120,7 @@ func TestCacheSilentIgnoresOtherProtocols(t *testing.T) {
 // TestCacheProbeResetsOnModelSwitch 验证换端点时重新计数，不把前一个端点的
 // 零命中算到新端点上。
 func TestCacheProbeResetsOnModelSwitch(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	zero := UsageInfo{InputTokens: 100}
 	a.observeCache(ProtocolAnthropicMessages, "p", "m1", zero)
@@ -126,6 +133,7 @@ func TestCacheProbeResetsOnModelSwitch(t *testing.T) {
 // TestContextPercentUsesLastRequestInput 验证圆环按最近一次请求的输入占模型
 // 窗口的比例显示，而不是一直为 0。
 func TestContextPercentUsesLastRequestInput(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Providers = []ProviderConfig{{
 		Name:     "Test",

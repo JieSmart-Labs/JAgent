@@ -10,6 +10,7 @@ import (
 // starting a shell: a preset error draws the header, the message and the
 // close action.
 func TestTerminalPanelErrorState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Term.Err = "缺少 libghostty-vt"
 	tt := ui.NewTester(func(c *ui.Context) { view(a, c) }, WindowWidth, WindowHeight)

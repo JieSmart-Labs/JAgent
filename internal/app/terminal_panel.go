@@ -40,7 +40,7 @@ func (s *TerminalSession) Ensure(dir string) {
 		},
 	})
 	if err != nil {
-		logx.Warnf("terminal", "%s start in %s: %v", s.name, logx.SafePath(dir), err)
+		logx.Warnf("terminal", "%s start in %s: %v", s.name, logx.SafePath(dir), logx.SafeError(err))
 		s.Err = err.Error()
 		return
 	}
@@ -67,7 +67,7 @@ func (s *TerminalSession) Close() {
 		return
 	}
 	if err := s.Term.Close(); err != nil {
-		logx.Warnf("terminal", "%s close: %v", s.name, err)
+		logx.Warnf("terminal", "%s close: %v", s.name, logx.SafeError(err))
 	} else {
 		logx.Verbosef("terminal", "%s closed", s.name)
 	}

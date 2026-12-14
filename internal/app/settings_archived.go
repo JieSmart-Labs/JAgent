@@ -31,5 +31,5 @@ func (a *App) RestoreConversation(id string) {
 	}
 	a.ArchivedDirty = true
 	a.ProjectsDirty = true
-	logx.Noticef("chat", "restored Conversation=%s", id)
+	logx.Noticef("chat", "restored conversation=%s", id)
 }

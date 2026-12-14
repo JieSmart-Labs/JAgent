@@ -31,6 +31,7 @@ func waitTerminalText(t *testing.T, tt *ui.Tester, term *terminal.Terminal, want
 // new shell starts there. It needs the Ghostty library, so it runs only
 // with -tags live.
 func TestTerminalRunsInWorkspace(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	first := t.TempDir() + "/workspace-marker"
 	second := t.TempDir() + "/other-marker"
 	for _, dir := range []string{first, second} {
