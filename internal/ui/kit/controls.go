@@ -25,7 +25,7 @@ func ConfigLabel(c *ui.Context, label string) {
 func ConfigInput(c *ui.Context, key, label, placeholder string, value *string) ui.Element {
 	t := c.Theme()
 	in := ui.TextInputBase(c.Key(key), value).
-		FillWidth().Height(32).Padding(4, 9).Radius(8).
+		FillWidth().Height(32).Padding(4, 9).Radius(RadiusField).
 		Background(t.Surface.Alpha(0.35)).
 		Border(1, t.Border.Alpha(0.7)).
 		Placeholder(placeholder).Label(label)
@@ -40,7 +40,7 @@ func ConfigInput(c *ui.Context, key, label, placeholder string, value *string) u
 func ConfigInputCompact(c *ui.Context, key, label, placeholder string, value *string) ui.Element {
 	t := c.Theme()
 	in := ui.TextInputBase(c.Key(key), value).
-		FillWidth().Height(28).Padding(3, 8).Radius(7).
+		FillWidth().Height(28).Padding(3, 8).Radius(RadiusField).
 		Background(t.Surface.Alpha(0.35)).
 		Border(1, t.Border.Alpha(0.7)).
 		Placeholder(placeholder).Label(label)
@@ -54,7 +54,7 @@ func ConfigInputCompact(c *ui.Context, key, label, placeholder string, value *st
 func ConfigButton(c *ui.Context, label string, style ConfigButtonStyle, disabled bool) ui.Element {
 	t := c.Theme()
 	text := t.Text
-	bg := t.SurfaceHover.Alpha(0.55)
+	bg := t.SurfaceHover.Alpha(HoverWashControl)
 	switch style {
 	case ConfigPrimary:
 		text = t.Accent
@@ -63,12 +63,12 @@ func ConfigButton(c *ui.Context, label string, style ConfigButtonStyle, disabled
 		text = t.Danger
 		bg = t.Danger.Alpha(0.10)
 	}
-	b := ui.ButtonBase(c).Height(26).Padding(0, 10).Radius(13).
+	b := ui.ButtonBase(c).Height(26).Padding(0, 10).Radius(RadiusPill(26)).
 		Label(label).Cursor(ui.CursorPointer).Disabled(disabled)
 	hover := bg
 	if disabled {
 		text = t.TextMuted
-		bg = t.SurfaceHover.Alpha(0.3)
+		bg = t.SurfaceHover.Alpha(HoverWashSubtle)
 	} else {
 		switch style {
 		case ConfigPrimary:
@@ -76,7 +76,7 @@ func ConfigButton(c *ui.Context, label string, style ConfigButtonStyle, disabled
 		case ConfigDanger:
 			hover = t.Danger.Alpha(0.18)
 		default:
-			hover = t.SurfaceHover.Alpha(0.9)
+			hover = t.SurfaceHover
 		}
 	}
 	b.Background(HoverTint(b, bg, hover))
@@ -89,9 +89,9 @@ func ConfigButton(c *ui.Context, label string, style ConfigButtonStyle, disabled
 // ChatAction 是行内操作使用的安静文字按钮。
 func ChatAction(c *ui.Context, label string, enabled bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(RadiusMicro).
 		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer).Disabled(!enabled)
-	b.Background(HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	b.Background(HoverWash(b, t, HoverWashRow))
 	color := t.TextMuted
 	switch {
 	case !enabled:

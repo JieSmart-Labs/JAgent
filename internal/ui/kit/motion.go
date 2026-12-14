@@ -20,8 +20,34 @@ const (
 )
 
 // MotionEnabled 是当前帧是否给自定义动效放行：没有真实窗口的测试与截图
-// 构建，以及桌面要求减少动态时，直接取终态。它只在 UI 线程写入。
+// 构建，以及桌面要求减少动态时，直接取终态。
+//
+// 它是进程级的可写变量，全仓只有一个写入点：root.View 每帧开头按
+// 「有窗口且未要求减少动态」赋值。所有读取都发生在同一帧的视图构建里，也在
+// UI 线程上，因此读写之间没有并发。测试不得写它——并行测试会互相看到对方的
+// 值；需要测终态时用 ui.TesterOptions{Preferences: ui.Preferences{
+// ReduceMotion: true}}，让框架自己走无动效分支。
+//
+// 直接读它不如读 MotionOn：那个函数是将来把后备存储换成 atomic 的唯一改动
+// 点（见它的注释）。
 var MotionEnabled = true
+
+// MotionOn 报告当前帧是否放行动效。kit 内部一律走它，不直接读 MotionEnabled：
+// 这样后备存储从普通 bool 换成 atomic.Bool 时，只改这一个函数与
+// SetMotionOn，其余调用点不动。
+func MotionOn() bool {
+	return MotionEnabled
+}
+
+// SetMotionOn 设置当前帧是否放行动效，语义与直接给 MotionEnabled 赋值相同。
+//
+// 它存在的目的是替代外部直接赋值：root.View 现在写的是
+// kit.MotionEnabled = ...，改成 kit.SetMotionOn(...) 之后，后备存储就能在
+// 不动任何调用点的前提下换成 atomic.Bool（并发写安全）。在那一步之前，它
+// 与直接赋值完全等价，仍然只在 UI 线程调用。
+func SetMotionOn(on bool) {
+	MotionEnabled = on
+}
 
 // MotionDuration 在没有真实窗口（测试、截图构建）时返回负值，让
 // Transition 直接显示终态，测试与截图不必等待动画。hasWindow 由窗口层
@@ -65,7 +91,7 @@ func HoverTintKey(el ui.Element, key string, base, hover ui.Color) ui.Color {
 	if el.Hovered() {
 		target = hover
 	}
-	if !MotionEnabled {
+	if !MotionOn() {
 		return target
 	}
 	return el.AnimateColor(key, target, ui.Animation{
@@ -76,7 +102,7 @@ func HoverTintKey(el ui.Element, key string, base, hover ui.Color) ui.Color {
 
 // PressFeedback 让按钮按下时缩到 0.96；禁用状态不缩放。
 func PressFeedback(el ui.Element) ui.Element {
-	if el.IsDisabled() || !MotionEnabled {
+	if el.IsDisabled() || !MotionOn() {
 		return el
 	}
 	target := float32(1)
@@ -104,7 +130,7 @@ func SlidingSegmented(c *ui.Context, key string, selected *int, labels ...string
 		Background(t.Surface.Alpha(0.35)).Border(1, t.Border.Alpha(0.7))
 	n := float32(len(labels))
 	pos := float32(*selected)
-	if MotionEnabled {
+	if MotionOn() {
 		pos = track.Animate("seg-thumb", pos, MotionThumb)
 	}
 	track.Draw(func(p *ui.Painter, r ui.Rect) {

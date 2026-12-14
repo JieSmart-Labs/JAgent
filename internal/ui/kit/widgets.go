@@ -49,7 +49,7 @@ func IconButtonKeyed(c *ui.Context, key string, icon Icon, size, radius float32,
 	}
 	b = b.Size(size, size).Radius(radius).Center().
 		Label(label).Tooltip(label).Cursor(ui.CursorPointer)
-	b.Background(HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
+	b.Background(HoverWash(b, t, HoverWashControl))
 	b.Children(func() {
 		AppIcon(c, icon, size*0.5, t.TextMuted, b.Hovered())
 	})
@@ -63,16 +63,21 @@ func NavRow(c *ui.Context, icon Icon, label string, selected bool) ui.Element {
 }
 
 // NavRowHover 是 NavRow 的可调版本：hover 是未选中时悬停薄层的不透明度，
-// 侧栏用淡一些的 0.38，设置左列这类面板内部用 0.6。
+// 侧栏用淡一些的 0.38，设置左列这类面板内部用 0.6。新代码可以直接传
+// HoverWashSubtle / HoverWashControl。
+//
+// 行高 34、圆角 RadiusControl，所以它是圆角矩形行而不是胶囊：选中态用
+// SelectedCapsule 在这块圆角矩形上画出与侧栏胶囊同一套质感（投影、光泽、
+// 内外亮边），只是形状跟着行高走，不做全圆。
 func NavRowHover(c *ui.Context, icon Icon, label string, selected bool, hover float32) ui.Element {
 	t := c.Theme()
 	row := ui.ButtonBase(c).FillWidth().Height(34).
 		Padding(0, 10).Gap(10).Radius(RadiusControl).
 		AlignItems(ui.Center).Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
 	if selected {
-		SelectedPane(row, t)
+		SelectedCapsule(row, t)
 	} else {
-		row.Background(HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(hover)))
+		row.Background(HoverWash(row, t, hover))
 	}
 	row.Children(func() {
 		color, weight := t.TextMuted, 400
@@ -88,31 +93,140 @@ func NavRowHover(c *ui.Context, icon Icon, label string, selected bool, hover fl
 // MenuRow 是弹出菜单里的一行：图标、标题与可选说明，悬停提亮。tint 给图标
 // 上色，用于需要突出的一组（例如完全访问权限的琥珀色）；传零值时用次要
 // 文字色。detail 为空时只排一行，行高随之变矮。
+//
+// 它是 MenuRowStyled 的简写形态，只覆盖「图标 + 标题 + 可选说明」。需要
+// 选中态、禁用态、右侧勾选或快捷键提示、危险色时用 MenuRowStyled。
+//
+// 它的悬停底保留迁移前的密度（HoverWashMenu），因为项目下拉已经用它渲染；
+// MenuRowStyled 的默认悬停是更淡的中性灰薄膜。两者并存到调用点全部换成
+// MenuRowStyled 为止。
 func MenuRow(c *ui.Context, icon Icon, title, detail string, tint ui.Color) ui.Element {
 	t := c.Theme()
-	if tint.A == 0 {
-		tint = t.TextMuted
+	return MenuRowStyled(c, MenuRowStyle{
+		Icon:   icon,
+		Title:  title,
+		Detail: detail,
+		Tint:   tint,
+		Hover:  t.SurfaceHover.Alpha(HoverWashMenu),
+	})
+}
+
+// MenuRowStyle 是弹出菜单一行的完整形态。除 Icon 外都可留零值：
+//
+//   - Detail 非空时行高 50、说明占第二行；为空时行高 32。
+//   - Height/Radius 为零时取上述默认行高与 RadiusRow。
+//   - Selected 用 SelectedCapsule（磨砂胶囊），与侧栏当前项同一质感。
+//   - Danger 让标题与说明转警告色，用于删除这类不可逆操作。
+//   - Disabled 让整行降到次要色并停掉悬停反馈。
+//   - Trailing 在右端画一颗图标（通常是 IconCheck），TrailingText 在右端写
+//     一段次要文字，用于快捷键提示（如 "⌘K"）；两者可同时给。
+//   - Tint 只染图标；TitleTint/DetailTint 可单独覆盖文字色（完全访问这类
+//     整行同色的场合）。
+//   - Hover 为零时走 HoverFilmTint 的中性灰薄膜；非零时悬停染这个颜色
+//     （完全访问的琥珀底）。
+//   - AlignTop 把图标与文字顶部对齐，用于两行说明的行。
+//   - Key 给行一个稳定键，列表里同类行并排时必须给，否则它们争同一段悬停
+//     补间状态。
+type MenuRowStyle struct {
+	Key          string
+	Icon         Icon
+	Title        string
+	Detail       string
+	Tint         ui.Color
+	TitleTint    ui.Color
+	DetailTint   ui.Color
+	Trailing     Icon
+	TrailingText string
+	Danger       bool
+	Disabled     bool
+	Selected     bool
+	AlignTop     bool
+	Height       float32
+	Radius       float32
+	Hover        ui.Color
+}
+
+// MenuRowStyled 按 s 画一行菜单项，返回的元素由调用方读 Clicked。
+func MenuRowStyled(c *ui.Context, s MenuRowStyle) ui.Element {
+	t := c.Theme()
+	iconTint := s.Tint
+	if iconTint.A == 0 {
+		iconTint = t.TextMuted
 	}
-	height := float32(32)
-	if detail != "" {
-		height = 50
+	titleColor := s.TitleTint
+	if titleColor.A == 0 {
+		titleColor = t.Text
 	}
-	row := ui.Row(c).FillWidth().MinHeight(height).Padding(8, 10).Gap(8).
-		Radius(RadiusControl + 2).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	row.Background(HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.7)))
-	row.Children(func() {
-		AppIcon(c, icon, 15, tint, row.Hovered())
-		if detail == "" {
-			ui.Text(c, title).FontSize(TextSmall).FontWeight(500).
-				TextColor(t.Text).Grow(1).SingleLine()
-			return
+	detailColor := s.DetailTint
+	if detailColor.A == 0 {
+		detailColor = t.TextMuted
+	}
+	switch {
+	case s.Disabled:
+		iconTint = iconTint.Alpha(0.45)
+		titleColor = titleColor.Alpha(0.45)
+		detailColor = detailColor.Alpha(0.45)
+	case s.Danger:
+		iconTint = t.Danger
+		titleColor = t.Danger
+		detailColor = t.Danger.Alpha(0.8)
+	}
+	height := s.Height
+	if height == 0 {
+		height = 32
+		if s.Detail != "" {
+			height = 50
 		}
-		ui.Column(c).Grow(1).Gap(2).Clip().Children(func() {
-			ui.Text(c, title).FontSize(TextSmall).FontWeight(500).
-				TextColor(t.Text).SingleLine().Ellipsis("…")
-			ui.Text(c, detail).FontSize(TextMeta).
-				TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-		})
+	}
+	radius := s.Radius
+	if radius == 0 {
+		radius = RadiusRow
+	}
+	align := ui.Center
+	if s.AlignTop {
+		align = ui.Start
+	}
+	row := ui.Row(c)
+	if s.Key != "" {
+		row = row.Key(s.Key)
+	}
+	row = row.FillWidth().MinHeight(height).Padding(8, 10).Gap(8).
+		Radius(radius).AlignItems(align).Cursor(ui.CursorPointer).Disabled(s.Disabled)
+	switch {
+	case s.Selected:
+		SelectedCapsule(row, t)
+	case s.Hover.A > 0 && !s.Disabled:
+		row.Background(HoverTint(row, ui.Color{}, s.Hover))
+	case !s.Disabled:
+		row.Background(HoverFilmTint(row, t, ui.Color{}))
+	}
+	hovered := row.Hovered() && !s.Disabled
+	row.Children(func() {
+		icon := AppIcon(c, s.Icon, 15, iconTint, hovered)
+		if s.AlignTop {
+			icon.MarginTop(2)
+		}
+		if s.Detail == "" {
+			ui.Text(c, s.Title).FontSize(TextSmall).FontWeight(500).
+				TextColor(titleColor).Grow(1).SingleLine()
+		} else {
+			ui.Column(c).Grow(1).Gap(2).Clip().Children(func() {
+				ui.Text(c, s.Title).FontSize(TextSmall).FontWeight(500).
+					TextColor(titleColor).SingleLine().Ellipsis("…")
+				ui.Text(c, s.Detail).FontSize(TextMeta).
+					TextColor(detailColor).SingleLine().Ellipsis("…")
+			})
+		}
+		if s.Trailing != nil {
+			mark := AppIcon(c, s.Trailing, 11, iconTint, hovered).Shrink(0)
+			if s.AlignTop {
+				mark.MarginTop(2)
+			}
+		}
+		if s.TrailingText != "" {
+			ui.Text(c, s.TrailingText).FontSize(TextMeta).
+				TextColor(detailColor).Shrink(0).SingleLine()
+		}
 	})
 	return row
 }
@@ -134,18 +248,64 @@ func Callout(c *ui.Context, tone Tone, icon Icon, text string) ui.Element {
 	return box
 }
 
-// PopoverStyle 是弹出层外壳共用的外观：磨砂半径与离窗口边缘的间距。投影
-// 取全局预设（见 FloatShadow），面板的宽度、内边距、圆角与锚定位置随内容
-// 不同，仍由调用方自己设置。
+// PopoverStyle 是弹出层外壳共用的外观。除这些之外，面板的宽度、内边距与
+// 锚定位置仍由调用方在调用前设好——它们随内容差异太大，收进结构体反而要
+// 每个调用点填一堆零值。
+//
+// 全仓有六种弹出层（项目菜单、补全面板、上下文卡片、活动面板、加号/权限/
+// 模型菜单、指针提示），原先各自手拼外壳，圆角写 24/20/18/16/14 五种。
+// 它们归两级，不是一刀切：
+//
+//   - 一级浮层（输入卡各菜单、补全面板）：RadiusOverlay(24)。它们贴着输入
+//     卡弹出，是同一个视觉族里最大的容器，圆角小了会跟输入卡脱节。
+//   - 二级浮层（上下文卡片、活动面板，以及指针悬停的提示卡）：RadiusCard
+//     (16) 或 RadiusBubble(14)。它们从属于某个小控件，比一级浮层小一圈，
+//     圆角随之收小，视觉上才读成「从那个按钮上长出来的」。
+//
+// 所以 Radius 不给默认值：分级由调用方按上面的规则显式指定，避免所有浮层
+// 被默认值抹平成同一档。
 type PopoverStyle struct {
 	Blur       float32 // 磨砂半径
 	EdgeMargin float32 // 与窗口边缘保持的距离
+	Radius     float32 // 面板圆角，按上面的一级/二级分级取 RadiusOverlay 或 RadiusCard/RadiusBubble
+	Width      float32 // 定宽；零值时保持调用方已设的宽度
+	MaxHeight  float32 // 最大高度；零值不限制
+	Key        string  // 面板的稳定键；空值用调用方已设的键
+	// Animate 打开入场动画：MotionEnter 淡入并轻微缩放。关闭时不动画，
+	// 与迁移前的手拼外壳一致。
+	Animate bool
+	// EnterFrom 是入场位移的方向，只在 Animate 为真时生效：从锚点下方弹出
+	// 填 -4，上方弹出填 4。零值表示只淡入不位移。
+	EnterFrom float32
 }
 
-// PopoverPanel 给弹出层面板套上投影、磨砂与贴边边距，并在下方留出与锚点
-// 的间隙。它只负责外壳，位置与尺寸由调用方在这一步之前设好。
+// PopoverPanel 给弹出层面板套上投影、磨砂、圆角与贴边边距，并在下方留出与
+// 锚点的间隙。它只负责外壳，锚定位置由调用方在这一步之前设好。
+//
+// 入场动画按 Animate 开关：打开时与全仓其它浮层同一套（MotionEnter），
+// 关时保持迁移前的静态出现。MotionEnter 交给 MyGo 的 Transition，桌面要求
+// 减少动态时框架自己折成瞬时。
 func PopoverPanel(p ui.Element, t *ui.Theme, s PopoverStyle) ui.Element {
-	p.AttachEdgeMargin(s.EdgeMargin).MarginBottom(8)
+	p = p.AttachEdgeMargin(s.EdgeMargin).MarginBottom(8)
+	if s.Key != "" {
+		p = p.Key(s.Key)
+	}
+	if s.Width > 0 {
+		p = p.Width(s.Width)
+	}
+	if s.MaxHeight > 0 {
+		p = p.MaxHeight(s.MaxHeight)
+	}
+	if s.Radius > 0 {
+		p = p.Radius(s.Radius)
+	}
+	if s.Animate {
+		enter := ui.Motion{Opacity: 0, Scale: 0.96, Y: s.EnterFrom}
+		p = p.Transition(ui.ElementTransition{
+			Duration: MotionEnter,
+			Enter:    &enter,
+		})
+	}
 	FrostPanel(p, t, s.Blur)
 	return p
 }
@@ -159,7 +319,7 @@ func RollingText(c *ui.Context, key, text string, size float32, color ui.Color) 
 	last := *prev
 	*prev = text
 	swap := float32(1)
-	if last != text && MotionEnabled {
+	if last != text && MotionOn() {
 		swap = box.Keyframes(text, []ui.Keyframe{
 			{Value: 0},
 			{At: MotionHover * 2, Value: 1, Ease: ui.EaseOut},

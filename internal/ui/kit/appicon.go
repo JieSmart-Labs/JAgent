@@ -17,7 +17,7 @@ import (
 // 不了终点，于是每次 Click 的 settle 都会重试到 20 轮上限，整窗重建四十几
 // 遍。静止帧与动效终态是同一张图，视觉上无差别。
 func AppIcon(c *ui.Context, icon Icon, size float32, color ui.Color, hovered bool) ui.Element {
-	if !MotionEnabled {
+	if !MotionOn() {
 		hovered = false
 	}
 	return icon.View(c, line.Options{
@@ -25,7 +25,7 @@ func AppIcon(c *ui.Context, icon Icon, size float32, color ui.Color, hovered boo
 		Color:   color,
 		Stroke:  IconStroke,
 		Hovered: hovered,
-		Still:   !MotionEnabled,
+		Still:   !MotionOn(),
 	})
 }
 
