@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"jagent/internal/app"
@@ -14,6 +15,14 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+)
+
+// chat 包内的悬停薄膜档位。同一个包内同类元素取同一档，跨包不强行统一：
+// 安静的小文字按钮（复制、编辑）用 0.45，与 kit.ChatAction 一致；审批这类
+// 需要一眼看见的胶囊按钮用 0.6。
+const (
+	hoverMuted  float32 = 0.45 // 复制、编辑这类安静的小文字按钮
+	hoverAction float32 = 0.6  // 审批答复这类需要看清的胶囊按钮
 )
 
 // chatRow 让消息在输入卡的宽度内居中。
@@ -94,8 +103,9 @@ func splitPluginStatus(text string) (status, body string, ok bool) {
 // 与正文，正文里的 http(s) 地址画成可点链接。它不画复制与编辑按钮——这条
 // 记录由插件两阶段改写，用户手动编辑会与插件的更新打架。
 //
-// 与 kit 里的消息卡片同族：磨砂底、胶囊圆角、元信息字号。状态只影响图标与
-// 颜色，不改变卡片形状。
+// 材质与圆角对齐同列的 workSegment 与 agentReport：浅 Surface 底、细边、
+// kit.RadiusCard，不带浮层投影。它嵌在对话流里，不是浮在别的内容之上，套
+// 浮层阴影会把它读成一张弹出来的卡片，与上下两张工作卡割裂。
 func pluginStatusCard(a *app.App, c *ui.Context, m *app.ChatMessage, status, body string) {
 	t := c.Theme()
 	icon, tone := kit.IconLoader, t.TextMuted
@@ -109,8 +119,8 @@ func pluginStatusCard(a *app.App, c *ui.Context, m *app.ChatMessage, status, bod
 	name := strings.TrimPrefix(m.Source, "plugin:")
 
 	card := ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).
-		Padding(9, 12).Radius(kit.RadiusPill(18))
-	kit.FrostPanel(card, t, 12)
+		Padding(9, 12).Radius(kit.RadiusCard).
+		Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.22))
 	card.Children(func() {
 		if status == pluginStatusRunning {
 			ui.Spinner(c).Size(13, 13).Label(label)
@@ -163,13 +173,24 @@ func splitFirstURL(text string) (plain, link string) {
 	return trimmed, ""
 }
 
+// userBubbleTint 是用户气泡的底色：页面底色混一档品牌玫瑰。比例按原先那对
+// 硬编码色号（亮 #f2e3ea、暗 #452c38）反推：亮色 0.14、暗色 0.22，混出来的
+// 颜色与旧值基本重合。取主题色派生而不是写死色号，品牌色或外观换掉时气泡
+// 跟着走，不会留在旧色上。
+func userBubbleTint(t *ui.Theme) ui.Color {
+	ratio := float32(0.14)
+	if t.Dark {
+		ratio = 0.22
+	}
+	return t.Background.Mix(kit.BrandAccent(t), ratio)
+}
+
 // userBubble 画用户消息的气泡本体：图片、文字与下方的复制/编辑操作。
 func userBubble(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	t := c.Theme()
-	background := ui.Hex("#f2e3ea")
+	background := userBubbleTint(t)
 	border := t.Accent.Alpha(0.12)
 	if t.Dark {
-		background = ui.Hex("#452c38")
 		border = t.Accent.Alpha(0.16)
 	}
 	titles := a.SessionTitles()
@@ -180,36 +201,44 @@ func userBubble(a *app.App, c *ui.Context, m *app.ChatMessage) {
 			}
 		})
 	}
-	if text := strings.TrimSpace(m.Text); text != "" && len(m.Images) > 0 {
-		// 带图时文字是说明，单独一行铺在图片下面，用同一个气泡底。
-		ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
-			Padding(9, 14).Radius(kit.RadiusBubble).MarginTop(6).
-			Background(background.Alpha(0.94)).
-			Border(1, border).
-			Selectable()
-	} else if kit.HasMention(m.Text, titles) {
-		bubble := ui.RichText(c, kit.MentionSpans(t, m.Text, titles)...).
-			FontSize(kit.TextBody).LineHeight(1.5).
-			Padding(9, 14).Radius(kit.RadiusBubble).
-			Background(background.Alpha(0.94)).
-			Border(1, border).
-			Selectable()
-		// 会话引用画成「气泡 + 标题」：文本里那格是占位空格，图标
-		// 由内联对象的位置画上去，与输入框里看到的一致。
-		bubble.DrawObjects(func(p *ui.Painter, _ int, r ui.Rect) {
-			p.Image(kit.IconImage(kit.IconMessageSquareDot, kit.MentionColor(t, textutil.TokenSession)), r, ui.Contain)
-		})
-	} else if text != "" {
-		ui.Text(c, m.Text).FontSize(kit.TextBody).LineHeight(1.5).TextColor(t.Text).
-			Padding(9, 14).Radius(kit.RadiusBubble).
-			Background(background.Alpha(0.94)).
-			Border(1, border).
-			Selectable()
+	if text := strings.TrimSpace(m.Text); text != "" {
+		// 带图时文字是图片的说明，铺在图片下面并留一点间距；没有图时它就是
+		// 气泡本体。两条路共用同一段渲染：文字里有引用时都要画胶囊。
+		caption := len(m.Images) > 0
+		bubbleText(c, t, m.Text, titles, background, border, caption)
 	}
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(2).MarginTop(2).Children(func() {
 		copyAction(a, c, m)
 		editAction(a, c, m)
 	})
+}
+
+// bubbleText 画气泡里的一段文字：含 @文件、$技能、#会话、/命令 时走富文本，
+// 让引用与输入框一样显示成胶囊；没有引用时走普通文本，行高与换行行为不变。
+// caption 为真时这段文字是图片的说明，与图片之间留一点间距。
+func bubbleText(c *ui.Context, t *ui.Theme, text string, titles []string, background, border ui.Color, caption bool) {
+	hasMention := kit.HasMention(text, titles)
+	var el ui.Element
+	if hasMention {
+		el = ui.RichText(c, kit.MentionSpans(t, text, titles)...)
+	} else {
+		el = ui.Text(c, text).TextColor(t.Text)
+	}
+	el.FontSize(kit.TextBody).LineHeight(1.5).
+		Padding(9, 14).Radius(kit.RadiusBubble).
+		Background(background.Alpha(0.94)).
+		Border(1, border).
+		Selectable()
+	if caption {
+		el.MarginTop(6)
+	}
+	if hasMention {
+		// 会话引用画成「气泡 + 标题」：文本里那格是占位空格，图标由内联
+		// 对象的位置画上去，与输入框里看到的一致。
+		el.DrawObjects(func(p *ui.Painter, _ int, r ui.Rect) {
+			p.Image(kit.IconImage(kit.IconMessageSquareDot, kit.MentionColor(t, textutil.TokenSession)), r, ui.Contain)
+		})
+	}
 }
 
 // messageImageMaxSide 是气泡里单张图片的最长边。图片按原比例缩放，但不超过
@@ -254,9 +283,9 @@ func copyAction(a *app.App, c *ui.Context, m *app.ChatMessage) {
 		label = "已复制"
 		c.After(200 * time.Millisecond)
 	}
-	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(kit.RadiusChip).
 		AlignItems(ui.Center).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
-	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(hoverMuted)))
 	target := float32(0)
 	if copied {
 		target = 1
@@ -306,9 +335,9 @@ func editAction(a *app.App, c *ui.Context, m *app.ChatMessage) {
 // chatIconAction 是气泡下方安静的图标按钮；label 同时用于提示与无障碍。
 func chatIconAction(c *ui.Context, icon kit.Icon, label string, enabled bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(kit.RadiusChip).
 		AlignItems(ui.Center).Label(label).Tooltip(label).Cursor(ui.CursorPointer).Disabled(!enabled)
-	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
+	b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(hoverMuted)))
 	color := t.TextMuted
 	switch {
 	case !enabled:
@@ -688,7 +717,7 @@ func subagentLine(a *app.App, c *ui.Context, call *app.ToolCall) {
 		// 可开的子代理行是按钮：名字是子代理与任务标题，读屏另外说明「在
 		// 右栏查看」。行内没有别的控件，叶子角色不会吞掉任何可点元素。
 		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Padding(2, 4).
-			Radius(kit.RadiusChip + 1).Cursor(ui.CursorPointer)
+			Radius(kit.RadiusField).Cursor(ui.CursorPointer)
 		if openable {
 			head.Background(kit.HoverFilmTint(head, t, ui.Color{}))
 			head.Tooltip("在右栏查看子代理过程")
@@ -884,47 +913,29 @@ var workingPhrases = []string{
 	"快好了，就差最后一块",
 }
 
-const (
-	workingLineEvery = 2400 * time.Millisecond
-	workingLineSwap  = 320 * time.Millisecond
-)
+// workingLineEvery 是一句文案停留的时长；换句的上下滑动本身交给
+// kit.RollingText（其时长取 kit.MotionHover 的两倍）。
+const workingLineEvery = 2400 * time.Millisecond
 
-// workingStatus 绘制发送后、首个片段到达前的工作状态：转圈加一句上下
-// 轮播的文案。上一句向上移出，下一句从下移入；下一句到点时请求重绘。
+// workingStatus 绘制发送后、首个片段到达前的工作状态：转圈加一句上下轮播
+// 的文案。轮播由 kit.RollingText 承担（单行视口里旧句上移、新句从下移入），
+// 换句节奏由 workingLineEvery 驱动，到点时请求重绘。
 func workingStatus(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	now := a.Now
-	fresh := a.WorkLineAt.IsZero()
-	if fresh {
+	if a.WorkLineAt.IsZero() {
 		a.WorkLineAt = now
 	} else if now.Sub(a.WorkLineAt) >= workingLineEvery {
 		a.WorkLine = (a.WorkLine + 1) % len(workingPhrases)
 		a.WorkLineAt = now
 	}
 	line := workingPhrases[a.WorkLine%len(workingPhrases)]
-	prev := workingPhrases[(a.WorkLine+len(workingPhrases)-1)%len(workingPhrases)]
-
-	box := ui.Box(c.Key("work-status")).Height(20).Clip()
-	swap := float32(1)
-	if !fresh && kit.MotionEnabled {
-		swap = box.Keyframes(a.WorkLine, []ui.Keyframe{
-			{Value: 0},
-			{At: workingLineSwap, Value: 1, Ease: ui.EaseOut},
-		})
-	}
 	if elapsed := now.Sub(a.WorkLineAt); elapsed < workingLineEvery {
 		c.After(workingLineEvery - elapsed)
 	}
-	box.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(14, 14).Label("正在工作")
-			ui.Box(c).Height(18).Grow(1).Clip().Children(func() {
-				ui.Text(c, prev).FontSize(kit.TextSmall).TextColor(t.TextMuted).SingleLine().
-					Absolute().Left(0).Top(0).Translate(0, -13*swap).Opacity(1 - swap)
-				ui.Text(c, line).FontSize(kit.TextSmall).TextColor(t.TextMuted).SingleLine().
-					Absolute().Left(0).Top(0).Translate(0, 13*(1-swap)).Opacity(swap)
-			})
-		})
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Spinner(c).Size(14, 14).Label("正在工作")
+		kit.RollingText(c, "work-status", line, kit.TextSmall, t.TextMuted)
 	})
 }
 
@@ -1015,7 +1026,7 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 	expanded := call.Expanded || call.Status == app.ToolAwaiting
 	row := ui.Column(c).FillWidth().Gap(4)
 	if call.Status == app.ToolAwaiting {
-		row.Padding(4, 6).Radius(kit.RadiusChip + 1).
+		row.Padding(4, 6).Radius(kit.RadiusField).
 			Background(t.Warning.Alpha(0.10))
 	}
 	// opened 记住这一帧是否点了路径按钮：嵌套按钮的点击会一路冒泡到行，
@@ -1091,9 +1102,9 @@ func toolApprovalRow(a *app.App, c *ui.Context, m *app.ChatMessage, part *app.Ch
 }
 func toolChoiceButton(c *ui.Context, label string, primary, danger bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Height(26).Padding(0, 11).Radius(8).
+	b := ui.ButtonBase(c).Height(26).Padding(0, 11).Radius(kit.RadiusField).
 		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.6)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverAction)
 	switch {
 	case primary:
 		base, hover = t.Accent.Alpha(0.16), t.Accent.Alpha(0.26)
@@ -1180,7 +1191,7 @@ func toolDetails(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part 
 			if call.IsError {
 				// 失败调用的输出就是消息本身：保持卡片周围的警示红，
 				// 而不是把它当作代码来读。
-				ui.Box(c).FillWidth().Padding(7, 9).Radius(8).
+				ui.Box(c).FillWidth().Padding(7, 9).Radius(kit.RadiusField).
 					Background(t.Surface.Alpha(0.5)).Children(func() {
 					ui.Text(c, call.Result).Font("SF Mono, Menlo, monospace").FontSize(kit.TextMeta).LineHeight(1.45).
 						TextColor(t.Danger).Selectable()
@@ -1367,7 +1378,8 @@ func toolHeadlineRow(a *app.App, c *ui.Context, call *app.ToolCall, hovered bool
 	action := toolTitle(call)
 	ui.Text(c, action).FontSize(kit.TextSmall).TextColor(t.Text).SingleLine().Shrink(0)
 	label := textutil.TruncateRunes(path, 48)
-	btn := ui.ButtonBase(c).Height(18).Padding(0, 4).Radius(5).
+	// 18 高的行内微钮，取阶梯最小的 RadiusMicro。
+	btn := ui.ButtonBase(c).Height(18).Padding(0, 4).Radius(kit.RadiusMicro).
 		AlignItems(ui.Center).Justify(ui.Start).Label("打开 " + path).
 		Tooltip("在右栏打开 " + path).Cursor(ui.CursorPointer).Shrink(1)
 	base, hover := ui.Color{}, t.Accent.Alpha(0.10)
@@ -1461,11 +1473,50 @@ func ViewOf(a *app.App, c *ui.Context, conv *app.Conversation) {
 	if conv == nil {
 		return
 	}
-	list := &a.SubagentList
+	list := subagentListFor(conv.ID)
 	list.Key = func(i int) any { return conv.Messages[i].Key }
 	list.FollowEnd = true
 	list.FollowAnimation = &ui.Smooth
 	ui.List(c, list, len(conv.Messages), func(i int) {
 		ChatRow(a, c, conv.Messages[i])
 	}).Grow(1).Padding(12, 0).Gap(20).Justify(ui.End)
+}
+
+// subagentLists 按子代理会话标识各存一份滚动状态。右栏同时开着的多个子代理
+// 标签页共享 app.SubagentList 一个字段时，切标签会把滚动位置带过去；这里在
+// 本包内按会话分开，app 不必为 UI 的滚动细节加字段。
+//
+// 锁是给测试与将来可能的后台读取兜底：视图都在 UI 线程构建，正常路径不会
+// 争用。条目上限 subagentListLimit 防止长会话里切换过多次后无限累积；超出时
+// 丢掉除当前会话之外最早登记的那些。
+var (
+	subagentListsMu sync.Mutex
+	subagentLists   = map[string]*ui.ListState{}
+	subagentListSeq []string
+)
+
+// subagentListLimit 是保留的滚动状态条数上限。
+const subagentListLimit = 32
+
+// subagentListFor 返回某个子代理会话自己的滚动状态，没有时新建一份。
+func subagentListFor(id string) *ui.ListState {
+	subagentListsMu.Lock()
+	defer subagentListsMu.Unlock()
+	if id == "" {
+		id = "subagent"
+	}
+	if list := subagentLists[id]; list != nil {
+		return list
+	}
+	list := &ui.ListState{}
+	subagentLists[id] = list
+	subagentListSeq = append(subagentListSeq, id)
+	for len(subagentListSeq) > subagentListLimit {
+		oldest := subagentListSeq[0]
+		subagentListSeq = subagentListSeq[1:]
+		if oldest != id {
+			delete(subagentLists, oldest)
+		}
+	}
+	return list
 }

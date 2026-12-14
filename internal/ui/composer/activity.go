@@ -19,9 +19,9 @@ const activityPanelItemLimit = 100
 func activityPillBase(a *app.App, c *ui.Context, key, label, tip string, pane app.ActivityPane) (ui.Element, bool) {
 	t := c.Theme()
 	pill := ui.Row(c).Key(key).Height(26).Padding(0, 10).Gap(6).
-		Radius(13).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Radius(kit.RadiusPill(26)).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Label(label).Tooltip(tip)
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.5)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverControl)
 	if a.ActivityOpen == pane {
 		base = t.Accent.Alpha(0.10)
 	}
@@ -134,7 +134,12 @@ func LivePill(a *app.App, c *ui.Context) (ui.Element, bool) {
 	return pill, true
 }
 
-// agentDotColors 是子代理圆片轮换用的场景色：粉、青、薰衣草、奶油。
+// agentDotColors 是子代理圆片轮换用的场景色：粉、青、薰衣草、奶油，与
+// kit.SceneLight 的 hot / cyan / lavender / cream 是同一组色。
+//
+// kit 的 SceneColors 字段未导出，包外读不到那组色，所以本包复制了一份。
+// 要统一只能等 kit 导出取色访问器（如 SceneSwatch 或 SceneColors 的取值
+// 方法），在那之前这是已知的第二份十六进制值，不是漏改。
 var agentDotColors = []ui.Color{
 	ui.Hex("#f278b8"),
 	ui.Hex("#62dcf8"),
@@ -148,7 +153,7 @@ func agentDots(c *ui.Context, t *ui.Theme, agents []*app.Subagent) {
 	const shown = 3
 	n := min(len(agents), shown)
 	for i := 0; i < n; i++ {
-		dot := ui.Box(c).Size(14, 14).Radius(7)
+		dot := ui.Box(c).Size(14, 14).Radius(kit.RadiusPill(14))
 		dot.Background(agentDotColor(t, agents[i].ConvID))
 		// 1px 与卡片同色的细边把相邻圆片切开，读成一叠而不是一团。
 		dot.Border(1, t.Background)
@@ -206,8 +211,9 @@ func activityPanel(a *app.App, c *ui.Context, anchor ui.Element, body func(a *ap
 	pane := a.ActivityOpen
 	open := true
 	ui.PopoverBase(c, anchor, &open, func(p ui.Element) {
-		p = p.Width(width).MaxWidth(460).MaxHeight(320).Padding(6).Radius(16).
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.4)).
+		// 投影由 FrostPanel 统一挂上（全局单档轻投影），这里不再手写第二层，
+		// 否则两层阴影叠成重影，磨砂边缘还会被读成深色描边。
+		p = p.Width(width).MaxWidth(460).MaxHeight(320).Padding(6).Radius(kit.RadiusCard).
 			AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).
 			AttachEdgeMargin(12).
 			MarginBottom(8)
@@ -234,7 +240,7 @@ func todoPanel(a *app.App, c *ui.Context) {
 		for i := range act.Todo.Items {
 			item := act.Todo.Items[i]
 			row := ui.Row(c).FillWidth().Height(32).Padding(0, 8).Gap(9).
-				Radius(9).AlignItems(ui.Center)
+				Radius(kit.RadiusControl).AlignItems(ui.Center)
 			row.Children(func() {
 				icon, tint := todoIcon(item.Status, t)
 				kit.AppIcon(c, icon, 13, tint, false)
@@ -313,10 +319,19 @@ func livePanel(a *app.App, c *ui.Context) {
 }
 
 // activityRow 是面板里的一行：图标、标题与说明，运行中的行尾是停止钮。
+// 只有子代理与文件行点得开，它们才给手形光标；命令行点了不做事，光标保持
+// 默认，免得把一行读成可点。
 func activityRow(a *app.App, c *ui.Context, i int, item app.ActivityItem) {
 	t := c.Theme()
-	row := ui.Row(c).Height(34).Padding(0, 8).Gap(9).Radius(9).AlignItems(ui.Center)
-	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover))
+	openable := item.StopKey == "" &&
+		(item.Kind == app.ActivitySubagent && item.OpenID != "" ||
+			item.Kind == app.ActivityFile && item.Path != "")
+	row := ui.Row(c).Height(34).Padding(0, 8).Gap(9).Radius(kit.RadiusControl).
+		AlignItems(ui.Center)
+	if openable {
+		row.Cursor(ui.CursorPointer)
+	}
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 	row.Children(func() {
 		icon, tint := activityIcon(item, t)
 		kit.AppIcon(c, icon, 13, tint, row.Hovered())
@@ -327,7 +342,7 @@ func activityRow(a *app.App, c *ui.Context, i int, item app.ActivityItem) {
 				SingleLine().Ellipsis("…")
 		})
 		if item.Live && item.StopKey != "" {
-			stop := ui.ButtonBase(c).Size(22, 22).Radius(6).Center().
+			stop := ui.ButtonBase(c).Size(22, 22).Radius(kit.RadiusChip).Center().
 				Label("停止").Tooltip("停止").Cursor(ui.CursorPointer)
 			stop.Background(kit.HoverTint(stop, ui.Color{}, t.Danger.Alpha(0.14)))
 			stop.Children(func() {
@@ -343,18 +358,14 @@ func activityRow(a *app.App, c *ui.Context, i int, item app.ActivityItem) {
 			}
 		}
 	})
-	if row.Clicked() && item.StopKey == "" {
+	if row.Clicked() && openable {
 		switch item.Kind {
 		case app.ActivitySubagent:
-			if item.OpenID != "" {
-				a.OpenSubagent(item.OpenID)
-				a.ActivityOpen = app.ActivityPaneNone
-			}
+			a.OpenSubagent(item.OpenID)
+			a.ActivityOpen = app.ActivityPaneNone
 		case app.ActivityFile:
-			if item.Path != "" {
-				a.OpenRailFileAt(item.Path, item.DiffOld, item.DiffNew)
-				a.ActivityOpen = app.ActivityPaneNone
-			}
+			a.OpenRailFileAt(item.Path, item.DiffOld, item.DiffNew)
+			a.ActivityOpen = app.ActivityPaneNone
 		}
 	}
 }

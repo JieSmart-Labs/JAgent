@@ -13,13 +13,25 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
+// 输入卡与弹出层的悬停薄膜分三档。同一个包里同一类元素必须取同一档，否则
+// 相邻两行的悬停深浅不一；跨包不强行统一，chat 与 call 各自有同名常量。
+//
+// 档位的基准取自 kit：整行菜单项的 0.7 与 kit.MenuRow 一致，小控件与图标按钮
+// 的 0.45 与 kit.ChatAction 一致。
+const (
+	hoverRow     float32 = 0.7  // 列表行、菜单行：整行可点，要看清整块底
+	hoverControl float32 = 0.45 // 图标按钮、胶囊、键位标签等小控件
+	hoverQuiet   float32 = 0.35 // 安静的一行：预测行这类提示，不抢注意力
+)
+
 // View 构建磨砂输入卡片，以及各弹出层所锚定的按钮，全部在一帧内完成。
 func View(a *app.App, c *ui.Context) (card, plus, permission, model, context ui.Element) {
 	t := c.Theme()
 	// 磨砂卡片会模糊背景，卡片自身的阴影会渗进边缘附近的材质；阴影过强会
 	// 读成深色描边。投影取全局预设，全应用浮层与它是同一档。
 	card = kit.FloatShadow(ui.Column(c).Key("composer-card").WidthPercent(100).MaxWidth(768).
-		Padding(14, 14, 10, 14).Radius(24), t)
+		// 输入卡是窗口里最大的一块浮起容器，取圆角阶梯最高一档 RadiusOverlay。
+		Padding(14, 14, 10, 14).Radius(kit.RadiusOverlay), t)
 	kit.Frost(card, t, 30, func() {
 		editBadge(a, c)
 		planBadge(a, c)
@@ -54,13 +66,13 @@ func editBadge(a *app.App, c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	badge := ui.Row(c).Height(26).Padding(0, 6, 0, 10).Gap(6).Radius(13).
+	badge := ui.Row(c).Height(26).Padding(0, 6, 0, 10).Gap(6).Radius(kit.RadiusPill(26)).
 		AlignSelf(ui.Start).AlignItems(ui.Center).
 		Background(t.Accent.Alpha(0.12)).MarginBottom(8)
 	badge.Children(func() {
 		kit.AppIcon(c, kit.IconFeather, 12, t.Accent, badge.Hovered())
 		ui.Text(c, "编辑消息").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Accent).SingleLine()
-		close := kit.IconButton(c, kit.IconX, 18, 9, "取消编辑")
+		close := kit.IconButton(c, kit.IconX, 18, kit.RadiusPill(18), "取消编辑")
 		if close.Clicked() {
 			a.CancelEdit()
 		}
@@ -73,17 +85,15 @@ func planBadge(a *app.App, c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	amber := t.Warning
+	// 计划徽章只有一档提示语义：底色与文字都取 t.Warning，暗色下同一强调
+	// 色本身就够亮，不再单独换色号。
 	text := t.Warning
-	if t.Dark {
-		text = ui.Hex("#fbbf24")
-	}
-	badge := ui.Row(c).Height(26).Padding(0, 12).Gap(6).Radius(13).
+	badge := ui.Row(c).Height(26).Padding(0, 12).Gap(6).Radius(kit.RadiusPill(26)).
 		AlignSelf(ui.Start).AlignItems(ui.Center).
-		Background(amber.Alpha(0.12)).MarginBottom(8)
+		Background(text.Alpha(0.12)).MarginBottom(8)
 	badge.Children(func() {
 		kit.AppIcon(c, kit.IconListCheck, 12, text, badge.Hovered())
-		ui.Text(c, "Plan Mode").FontSize(kit.TextMeta).FontWeight(500).TextColor(text).SingleLine()
+		ui.Text(c, "计划模式").FontSize(kit.TextMeta).FontWeight(500).TextColor(text).SingleLine()
 	})
 }
 
@@ -94,14 +104,14 @@ func voiceNote(a *app.App, c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	row := ui.Row(c).Height(26).Padding(0, 6, 0, 10).Gap(6).Radius(13).
+	row := ui.Row(c).Height(26).Padding(0, 6, 0, 10).Gap(6).Radius(kit.RadiusPill(26)).
 		AlignSelf(ui.Start).AlignItems(ui.Center).
 		Background(t.Danger.Alpha(0.12)).MarginBottom(8)
 	row.Children(func() {
 		kit.AppIcon(c, kit.IconCircleAlert, 12, t.Danger, row.Hovered())
 		ui.Text(c, note).FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Danger).
 			MaxWidth(520).SingleLine().Ellipsis("…").Tooltip(note)
-		if close := kit.IconButton(c, kit.IconX, 18, 9, "关闭提示"); close.Clicked() {
+		if close := kit.IconButton(c, kit.IconX, 18, kit.RadiusPill(18), "关闭提示"); close.Clicked() {
 			a.DismissVoiceNote()
 		}
 	})
@@ -114,9 +124,10 @@ func suggestionRow(a *app.App, c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	row := ui.Row(c).FillWidth().Height(26).Padding(0, 4).Gap(7).Radius(8).
-		MarginBottom(8).AlignItems(ui.Center)
-	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
+	row := ui.Row(c).FillWidth().Height(26).Padding(0, 4).Gap(7).
+		// 提示行是个小盒子，与输入框同属表单/小控件一档。
+		Radius(kit.RadiusField).MarginBottom(8).AlignItems(ui.Center)
+	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(hoverQuiet)))
 	if a.SuggestionText() != "" {
 		row.Cursor(ui.CursorPointer)
 		// 这一行可点即采纳；文字本身已说明是预测，名字只补「采纳」与键。
@@ -142,7 +153,9 @@ func suggestionRow(a *app.App, c *ui.Context) {
 
 // suggestionKeycap 画右方向键的小键帽，让「按什么采纳」不必另写一句说明。
 func suggestionKeycap(c *ui.Context, t *ui.Theme) {
-	key := ui.Row(c).Height(20).Padding(0, 6).Radius(5).Shrink(0).
+	key := ui.Row(c).Height(20).Padding(0, 6).
+		// 键帽是最小的行内徽标，取阶梯最小一档 RadiusMicro。
+		Radius(kit.RadiusMicro).Shrink(0).
 		Border(1, t.Border.Alpha(0.55)).Background(t.Surface.Alpha(0.30)).
 		AlignItems(ui.Center).Tooltip("填入这条预测")
 	key.Children(func() {
@@ -256,9 +269,9 @@ func pillCount(act app.Activity) int {
 
 func plusButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
+	b := ui.ButtonBase(c).Size(28, 28).Radius(kit.RadiusPill(28)).Center().
 		Label("添加").Cursor(ui.CursorPointer).Tooltip("添加文件或插入引用")
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverControl)
 	if a.PlusOpen {
 		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
@@ -277,9 +290,9 @@ func plusButton(a *app.App, c *ui.Context) ui.Element {
 }
 func permissionButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(12).
+	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(kit.RadiusPill(24)).
 		Label("权限设置").Cursor(ui.CursorPointer).Tooltip("权限设置")
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverControl)
 	if a.PermissionOpen {
 		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
@@ -298,21 +311,23 @@ func permissionButton(a *app.App, c *ui.Context) ui.Element {
 	return b
 }
 
-// permissionColor 把完全访问模式在胶囊按钮和菜单中染成琥珀色。
+// permissionColor 把完全访问模式在胶囊按钮和菜单中染成琥珀色。三处琥珀色
+// 都从 t.Warning 派生：浅色底上文字要多一点对比，向正文墨色压深一档；深色
+// 底上直接用主题的琥珀，不再换第三个色号。
 func permissionColor(mode int, t *ui.Theme) ui.Color {
-	if mode == 2 {
-		if t.Dark {
-			return t.Warning
-		}
-		return ui.Hex("#e25507")
+	if mode != 2 {
+		return t.TextMuted
 	}
-	return t.TextMuted
+	if t.Dark {
+		return t.Warning
+	}
+	return t.Warning.Mix(t.Text, 0.18)
 }
 func modelButton(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(12).MaxWidth(210).
+	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(kit.RadiusPill(24)).MaxWidth(210).
 		Label("选择模型").Cursor(ui.CursorPointer).Tooltip("选择模型 / " + a.LevelName())
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverControl)
 	if a.ModelOpen {
 		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
@@ -363,7 +378,7 @@ func micButton(a *app.App, c *ui.Context) ui.Element {
 		disabled = true
 	}
 
-	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
+	b := ui.ButtonBase(c).Size(28, 28).Radius(kit.RadiusPill(28)).Center().
 		Label(label).Cursor(ui.CursorPointer).Tooltip(label).Disabled(disabled)
 
 	// 平台不支持时保持原来的灰底禁用样式，不把不可用的按钮画得像可点。
@@ -460,19 +475,21 @@ func sendButton(a *app.App, c *ui.Context) ui.Element {
 		label, icon = "停止中", kit.IconLoader
 		disabled = true
 	case app.SendPlan:
+		// 计划模式下的发送是一颗琥珀实心钮：底色取主题警示色，白字与白图标；
+		// 悬停向白提亮一档，两种外观下的反馈方向一致。
 		label = "发送"
-		bg, fg = ui.Hex("#d97706"), ui.RGBA(255, 255, 255, 1)
+		bg, fg = t.Warning, ui.RGBA(255, 255, 255, 1)
 	case app.SendIdle:
 		bg, fg, disabled = t.Text.Alpha(0.22), t.Background.Mix(t.Text, 0.1), true
 	}
 
-	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
+	b := ui.ButtonBase(c).Size(28, 28).Radius(kit.RadiusPill(28)).Center().
 		Label(label).Cursor(ui.CursorPointer).Tooltip(label).Disabled(disabled)
 	hover := bg
 	if !disabled {
 		switch phase {
 		case app.SendPlan:
-			hover = t.Warning
+			hover = t.Warning.Mix(ui.RGBA(255, 255, 255, 1), 0.18)
 		case app.SendIdle:
 		default:
 			hover = t.Text.Mix(t.Background, 0.12)
@@ -534,7 +551,10 @@ func CompletionPanel(a *app.App, c *ui.Context, card ui.Element) {
 		width = 640
 	}
 	panel := ui.PopoverBase(c, card, &a.Completion.Open, func(p ui.Element) {
-		p = p.Width(width).MaxHeight(320).Padding(6).Radius(18).
+		// 补全列表面板原先写 18，归并到对话框一档 RadiusDialog（20）。这是有意的
+		// 对齐：18 是孤例，kit 的圆角阶梯不为它单立常量；2px 的变化在一张最宽
+		// 640 的宽面板上读不出来，反而让它与同组的浮层同档。
+		p = p.Width(width).MaxHeight(320).Padding(6).Radius(kit.RadiusDialog).
 			AttachTo(card, ui.AnchorTopStart, ui.AnchorBottomStart)
 		kit.PopoverPanel(p, t, kit.PopoverStyle{Blur: 24, EdgeMargin: 12})
 		p.Children(func() {
@@ -594,14 +614,17 @@ func completionSection(kind app.TriggerKind) string {
 // 行是 listbox 的一项（option），选中态用 Checked 告诉读屏，不额外画别的东西。
 func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) ui.Element {
 	t := c.Theme()
-	row := ui.Row(c).Height(36).Padding(0, 8).Gap(10).Radius(10).
+	row := ui.Row(c).Height(36).Padding(0, 8).Gap(10).Radius(kit.RadiusControl).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleOption)
 	selected := i == a.Completion.Index
 	row.Checked(selected)
 	if selected {
-		kit.SelectedPane(row, t)
+		// 选中态用静态胶囊 SelectedCapsule：它与行插值出来的 RadiusControl 同形，
+		// 质感（投影、顶部光泽、内外亮边）与侧栏当前项一致，但不会因行高不同
+		// 换轮廓，也没有滑动形变去和编辑器的方向键抢焦点。
+		kit.SelectedCapsule(row, t)
 	} else {
-		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover))
+		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 	}
 	row.Children(func() {
 		commandRow := a.Completion.Kind == app.TriggerCommand ||
@@ -617,7 +640,7 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) ui
 				Width(64).TextAlign(ui.End).SingleLine()
 			return
 		}
-		icon, tone := completionIcon(item)
+		icon, tone := completionIcon(item, t)
 		if tone.A == 0 {
 			tone = t.TextMuted
 		}
@@ -642,35 +665,39 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) ui
 }
 
 // completionIcon 返回非命令行补全项的图标与颜色：文件用文件图标，子代理用
-// 羽毛，会话用消息图标，后两者染品牌玫瑰，与胶囊配色一致。颜色给零值时
-// 调用方用次要文字色。
-func completionIcon(item app.CompletionItem) (kit.Icon, ui.Color) {
+// 羽毛，会话用消息图标，后两者染品牌强调色，与引用胶囊的配色同源。颜色给零
+// 值时调用方用次要文字色。
+//
+// 强调色取自主题（kit.BrandAccent），不写死品牌玫瑰：暗色外观下同一颗玫瑰
+// 要浅一档才看得清，写死色号会让图标在夜色面板上糊成一块。
+func completionIcon(item app.CompletionItem, t *ui.Theme) (kit.Icon, ui.Color) {
 	switch item.Tag {
 	case app.SessionTag:
-		return kit.IconMessageSquareDot, ui.Hex("#a63d66")
+		return kit.IconMessageSquareDot, kit.BrandAccent(t)
 	case "Agent":
-		return kit.IconFeather, ui.Hex("#a63d66")
+		return kit.IconFeather, kit.BrandAccent(t)
 	}
 	return kit.IconFile, ui.Color{}
 }
 
 // contextRing 是模型胶囊旁的小进度环：点击显示请求估算卡片，悬停显示缓存
-// 用量。
+// 用量。悬停底色与打开态同走一条颜色补间，指针进出不会硬切；按钮本身带
+// 按压回缩，与同一行的模型、麦克风、发送按钮一致。
 func contextRing(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
 	pct := a.ContextPercent()
-	label := fmt.Sprintf("Context %d%%", pct)
-	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Center().
+	label := fmt.Sprintf("上下文 %d%%", pct)
+	b := ui.ButtonBase(c).Size(28, 28).Radius(kit.RadiusPill(28)).Center().
 		Label(label).Cursor(ui.CursorPointer)
-	switch {
-	case a.ContextOpen:
-		b.Background(t.Accent.Alpha(0.12))
-	case b.Hovered():
-		b.Background(t.SurfaceHover.Alpha(0.45))
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverControl)
+	if a.ContextOpen {
+		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
+	b.Background(kit.HoverTint(b, base, hover))
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		drawContextRing(p, r, float32(pct)/100, contextRingColor(pct, t), t.TextMuted.Alpha(0.3))
 	})
+	b = kit.PressFeedback(b)
 	if b.Clicked() {
 		a.ContextOpen = !a.ContextOpen
 		a.PlusOpen, a.PermissionOpen, a.ModelOpen = false, false, false
@@ -686,7 +713,7 @@ func contextUsageTip(a *app.App, c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	total := app.ConversationUsage(a.Chat)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.Width(216).Padding(10, 12).Radius(14).
+		tip.Width(216).Padding(10, 12).Radius(kit.RadiusBubble).
 			MarginBottom(8)
 		kit.FrostPanel(tip, t, 20)
 		tip.Children(func() {
@@ -722,13 +749,13 @@ func drawContextRing(p *ui.Painter, r ui.Rect, ratio float32, color, track ui.Co
 	}
 }
 
-// contextCard 打开圆环的说明卡：展示下一次请求的估算值。该值目前是固定
-// 占位，尚未接入真实估算。
+// contextCard 打开圆环的说明卡：展示下一次请求的估算值（ContextPercent，取
+// 上一次真实请求的输入占比），以及本会话的缓存命中与 token 总量。
 func ContextCard(a *app.App, c *ui.Context, anchor ui.Element) {
 	t := c.Theme()
 	pct := a.ContextPercent()
 	ui.PopoverBase(c, anchor, &a.ContextOpen, func(p ui.Element) {
-		p = p.Width(240).Padding(12, 14).Radius(16).
+		p = p.Width(240).Padding(12, 14).Radius(kit.RadiusCard).
 			AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorBottomEnd).
 			AttachEdgeMargin(8).
 			MarginBottom(8)
@@ -820,7 +847,7 @@ func attachmentRow(a *app.App, c *ui.Context) {
 
 // imageChip 是 68 DIP 的缩略图，角落带移除按钮。
 func imageChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
-	chip := ui.Box(c).Size(68, 68).Radius(10).Clip()
+	chip := ui.Box(c).Size(68, 68).Radius(kit.RadiusControl).Clip()
 	chip.Children(func() {
 		if att.Thumb != nil {
 			ui.Image(c, att.Thumb).Fill().Fit(ui.Cover)
@@ -829,7 +856,7 @@ func imageChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 				kit.AppIcon(c, kit.IconFileImage, 20, t.TextMuted, chip.Hovered())
 			})
 		}
-		remove := ui.ButtonBase(c).Size(20, 20).Radius(10).Center().
+		remove := ui.ButtonBase(c).Size(20, 20).Radius(kit.RadiusPill(20)).Center().
 			Label("移除附件：" + att.Name).Tooltip("移除").
 			Cursor(ui.CursorPointer)
 		remove.Absolute().Right(2).Top(2)
@@ -845,10 +872,11 @@ func imageChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 
 // fileChip 是文本或普通文件获得的 56 DIP 卡片。
 func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
-	chip := ui.Row(c).Height(56).MaxWidth(220).Padding(0, 8).Gap(8).Radius(16).
+	chip := ui.Row(c).Height(56).MaxWidth(220).Padding(0, 8).Gap(8).Radius(kit.RadiusCard).
 		AlignItems(ui.Center).Background(t.SurfaceHover.Alpha(0.55))
 	chip.Children(func() {
-		ui.Box(c).Size(40, 40).Radius(12).Background(t.Surface).Center().Children(func() {
+		// 40×40 的图标格是行与中等容器，取 RadiusRow。
+		ui.Box(c).Size(40, 40).Radius(kit.RadiusRow).Background(t.Surface).Center().Children(func() {
 			icon := kit.IconFile
 			if att.Kind == app.AttachText {
 				icon = kit.IconFileText
@@ -859,7 +887,7 @@ func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 			ui.Text(c, att.Name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).SingleLine().Ellipsis("…")
 			ui.Text(c, attachmentKindLabel(att)).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
 		})
-		remove := kit.IconButton(c, kit.IconX, 24, 12, "移除附件："+att.Name)
+		remove := kit.IconButton(c, kit.IconX, 24, kit.RadiusPill(24), "移除附件："+att.Name)
 		if remove.Clicked() {
 			a.RemoveAttachment(att.ID)
 		}
@@ -868,7 +896,8 @@ func fileChip(a *app.App, c *ui.Context, att app.Attachment, t *ui.Theme) {
 
 // menuPanel 给弹出层面板套上输入框各菜单共用的磨砂外观。
 func menuPanel(a *app.App, c *ui.Context, p ui.Element, width float32, t *ui.Theme) ui.Element {
-	p = p.Width(width).Padding(6).Radius(24).
+	// 菜单面板与输入卡同属一级浮层，取 RadiusOverlay。
+	p = p.Width(width).Padding(6).Radius(kit.RadiusOverlay).
 		AttachEdgeMargin(8).
 		Key("menu-panel").
 		Transition(ui.ElementTransition{
@@ -897,9 +926,10 @@ func PermissionMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 				for i, mode := range app.PermissionList {
 					selected := i == a.Permission
 					full := i == 2
-					row := ui.Row(c).Height(50).Padding(8).Gap(7).Radius(12).
+					// 50 高的两行选项，取 RadiusRow。
+					row := ui.Row(c).Height(50).Padding(8).Gap(7).Radius(kit.RadiusRow).
 						AlignItems(ui.Start).Cursor(ui.CursorPointer)
-					hover := t.SurfaceHover
+					hover := t.SurfaceHover.Alpha(hoverRow)
 					if full {
 						hover = permissionColor(2, t).Alpha(0.12)
 					}
@@ -951,12 +981,15 @@ func ModelMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 				ui.Column(c).FillWidth().Gap(1).Children(func() {
 					for i, m := range models {
 						selected := i == a.Model
-						row := ui.Row(c).Height(34).Padding(8, 10).Gap(4).Radius(12).
+						// 34 高的菜单选项行，取 RadiusRow。
+						row := ui.Row(c).Height(34).Padding(8, 10).Gap(4).Radius(kit.RadiusRow).
 							AlignItems(ui.Center).Cursor(ui.CursorPointer)
 						if selected {
-							kit.SelectedPane(row, t)
+							// 与补全行同理：静态胶囊取行自身的 RadiusRow，与侧栏
+							// 当前项同一套质感，但不做全圆、不滑动。
+							kit.SelectedCapsule(row, t)
 						} else {
-							row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.5)))
+							row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 						}
 						row.Children(func() {
 							weight := 400
@@ -1004,12 +1037,12 @@ func levelLabels(a *app.App, c *ui.Context, levels []string) {
 			if selected {
 				color, weight = effortTextColor(i, len(levels), t), 600
 			}
-			b := ui.ButtonBase(c).Height(23).Padding(3, 2).Radius(6).
+			b := ui.ButtonBase(c).Height(23).Padding(3, 2).Radius(kit.RadiusChip).
 				Label("推理强度：" + level).Cursor(ui.CursorPointer)
 			if b.Hovered() && !selected {
 				color = t.Text
 			}
-			b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
+			b.Background(kit.HoverTint(b, ui.Color{}, t.SurfaceHover.Alpha(hoverControl)))
 			b = kit.PressFeedback(b)
 			b.Children(func() {
 				ui.Text(c, level).FontSize(kit.TextMeta).FontWeight(weight).TextColor(color).SingleLine()
@@ -1028,9 +1061,9 @@ func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 	ui.PopoverBase(c, anchor, &a.PlusOpen, func(p ui.Element) {
 		p = menuPanel(a, c, p, 200, t)
 		p.Children(func() {
-			attach := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
+			attach := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(kit.RadiusControl).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			attach.Background(kit.HoverTint(attach, ui.Color{}, t.SurfaceHover))
+			attach.Background(kit.HoverTint(attach, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 			attach.Children(func() {
 				kit.AppIcon(c, kit.IconPaperclip, 16, t.TextMuted, attach.Hovered())
 				ui.Text(c, "添加文件").FontSize(kit.TextSmall).TextColor(t.Text)
@@ -1050,9 +1083,9 @@ func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 				{label: "引用文件", icon: kit.IconFile, kind: app.TriggerFile},
 			}
 			for _, entry := range rows {
-				row := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
+				row := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(kit.RadiusControl).
 					AlignItems(ui.Center).Cursor(ui.CursorPointer)
-				row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover))
+				row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 				row.Children(func() {
 					kit.AppIcon(c, entry.icon, 16, t.TextMuted, row.Hovered())
 					ui.Text(c, entry.label).FontSize(kit.TextSmall)
@@ -1062,9 +1095,9 @@ func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 					startCompletionAtCaret(a, c, entry.kind)
 				}
 			}
-			mcpRow := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
+			mcpRow := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(kit.RadiusControl).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			mcpRow.Background(kit.HoverTint(mcpRow, ui.Color{}, t.SurfaceHover))
+			mcpRow.Background(kit.HoverTint(mcpRow, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 			mcpRow.Children(func() {
 				kit.AppIcon(c, kit.IconBlocks, 16, t.TextMuted, mcpRow.Hovered())
 				ui.Text(c, "MCP 服务器").FontSize(kit.TextSmall)
@@ -1076,9 +1109,9 @@ func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 			ui.Divider(c).Margin(4, 2)
 			// 语音通话单独一行放在最下面：它换的是整个交互方式，不与
 			// 上面三条「给这条消息加点东西」的条目混在一起。
-			callRow := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
+			callRow := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(kit.RadiusControl).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			callRow.Background(kit.HoverTint(callRow, ui.Color{}, t.SurfaceHover))
+			callRow.Background(kit.HoverTint(callRow, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 			callRow.Children(func() {
 				kit.AppIcon(c, kit.IconPhone, 16, t.TextMuted, callRow.Hovered())
 				ui.Text(c, "语音通话").FontSize(kit.TextSmall)
