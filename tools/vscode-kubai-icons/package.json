@@ -1,0 +1,102 @@
+{
+  "name": "kubai-icons-preview",
+  "displayName": "Kubai Icons Preview",
+  "description": "实时读取 go.mod 里的 mygo-kubai-icons：在 Go 源码行号后显示 line 图标，点击弹出带大图的浮窗。",
+  "version": "0.2.0",
+  "publisher": "jiesmart",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "go",
+    "icons",
+    "kubai",
+    "mygo",
+    "jagent"
+  ],
+  "activationEvents": [
+    "onLanguage:go",
+    "onCommand:kubaiIcons.showGallery",
+    "onCommand:kubaiIcons.showCurrent",
+    "onCommand:kubaiIcons.reload"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "kubaiIcons.showGallery",
+        "title": "Kubai Icons: 查看图标大图",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "kubaiIcons.showCurrent",
+        "title": "Kubai Icons: 查看光标所在行的图标"
+      },
+      {
+        "command": "kubaiIcons.copy",
+        "title": "Kubai Icons: 复制 line.Xxx()"
+      },
+      {
+        "command": "kubaiIcons.reload",
+        "title": "Kubai Icons: 重新读取图标库"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "kubaiIcons.showGallery",
+          "when": "resourceLangId == go",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "kubaiIcons.showCurrent",
+          "when": "resourceLangId == go",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "kubaiIcons.copy",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Kubai Icons Preview",
+      "properties": {
+        "kubaiIcons.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "在 Go 代码行的行号后面、代码前面显示 line 图标。"
+        },
+        "kubaiIcons.showUsages": {
+          "type": "boolean",
+          "default": false,
+          "description": "除 `IconXxx = line.Xxx()` 定义行外，也在任意 `line.Xxx()` 调用行显示图标。"
+        },
+        "kubaiIcons.clickToPreview": {
+          "type": "boolean",
+          "default": true,
+          "description": "鼠标点击行首图标时弹出悬停浮窗查看大图。VS Code 装饰 API 没有点击事件，这里把落在第 0 列的空光标视为点中了图标。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node --check extension.js && node --check lib/scan.js && node --check lib/kubai.js && node --test test/"
+  }
+}
