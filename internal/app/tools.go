@@ -16,6 +16,7 @@ import (
 // 技能，以及 MCP 服务器提供的工具。每个工具都带有模型读取的 schema，
 // 审批策略再按调用判定它的风险等级。
 
+// ToolResultLimit 是单次工具结果回给模型的字节上限，与执行层共用同一个值。
 const ToolResultLimit = tools.ResultLimit
 
 // 工具目录的类型与审批策略在 internal/tool；下面的别名让执行层与视图

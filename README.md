@@ -123,7 +123,7 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 
 ### 工具与审批
 
-内置工具：`read_file`、`write_file`、`edit_file`、`list_dir`、`glob`、`grep`、`bash`、`fetch`、`skill`、`task`、`agent`。工作区是应用启动目录；文件路径可写相对或绝对路径。工具结果统一截断到 32KB，失败作为结果回给模型，让它自行调整。
+内置工具：`read_file`、`write_file`、`edit_file`、`list_dir`、`glob`、`grep`、`bash`、`fetch`、`skill`、`task`、`agent`、`todo_write`。工作区是应用启动目录；文件路径可写相对或绝对路径。工具结果统一截断到 32KB，失败作为结果回给模型，让它自行调整。
 
 权限三档真正生效：
 
@@ -192,7 +192,7 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 - **hook**：清单 `hooks` 声明要拦截的事件，可选 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`PostToolUseFailure`、`Stop`。插件回 `allow` / `ask` / `deny`，宿主只接受收紧（`allow < ask < deny`）；`PostToolUse` 可以改写结果文本，`Stop` 可以要求再跑一轮（最多 3 次）。单次超时 5 秒、整链 5 秒总预算，超时按放行处理，不拖住回合。载荷只放工具名、参数、工作区与会话标识，长文本裁到 8KB，凭据字段先抹掉。
 - **宿主通道**：`sessions/list` / `read` / `send` / `update` 与 `notifications/show` 要在 `grants` 里声明，并在首次使用时由你批准。`sessions/send` 返回 `messageId`，`sessions/update` 用它原地改写本插件自己写入的那条消息（只允许改自己的），够做「进行中 → 完成」两阶段进度；`sessions/read` 对当前会话附带上下文占用、轮数、工具数等指标。插件消息不进模型上下文。授权框默认「不允许」；批准写在 `settings.json`，拒绝后通道保持关闭且不再询问。授予会话权限等于允许插件读写你所有会话。
 
-`/plugins` 列出插件、状态与诊断，`/plugins reload` 重扫并重载；设置 → 插件分区是同一份内容的只读视图。写插件的完整说明见 `docs/development.md`，范围与未做项见 `docs/specs/plugin-platform/`。
+`/plugins` 列出插件、状态与诊断，`/plugins reload` 重扫并重载；设置 → 插件分区是同一份内容的只读视图。插件清单的字段规则、子进程协议与诊断字段见 `internal/plugins/AGENTS.md`。
 
 ### 命令
 
@@ -286,6 +286,4 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 
 ## 文档
 
-- [架构](docs/architecture.md)
-- [开发](docs/development.md)
-- [设计](docs/design.md)
+功能与用法以上文各章节为准，`README.md` 是唯一的对外文档。架构、设计、开发与规格说明留在维护者的本地工作副本里，不随仓库分发；`AGENTS.md` 与各包的 `internal/*/AGENTS.md` 保留，写明构建命令、目录边界与合并规则。

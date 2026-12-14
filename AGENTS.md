@@ -100,12 +100,12 @@ internal/
 
 ## 设计与文档一致性
 
-`docs/design.md` 是这个应用的视觉契约：尺寸、圆角、字号、材质浓度、动效参数、层级顺序都写在里面。新增组件、新增页面、改任何视觉参数时按下列顺序做，不要凭感觉另起一套。
+`docs/design.md` 是这个应用的视觉契约：尺寸、圆角、字号、材质浓度、动效参数、层级顺序都写在里面。**`docs/` 整个目录只留在本地维护者的工作副本里，不进仓库**（已在 `.gitignore`），对外文档只有 `README.md`；这些规则仍然适用于本地改动。新增组件、新增页面、改任何视觉参数时按下列顺序做，不要凭感觉另起一套。
 
 - 动手前先读两处：`docs/design.md` 里对应章节（侧栏 / 对话 / 输入卡 / 终端 / 设置 / 右上角与右侧栏 / 图层 / 字体 / 图标 / 约束），以及 `internal/ui/kit/` 里已有的同类实现。新东西要么扩展已有组件，要么按它的写法新建，不要重新发明。
 - 数值一律取自已有 token：字号用 `typography.go` 的角色常量，圆角用 `radius.go`（含 `RadiusPill`），阴影用 `shadow.go` 的全局预设，悬停用 `HoverFilm`/`HoverFilmTint`，面板用 `FrostSurface`/`FrostPanel`/`FrostDialog`。调用点不写裸数字；确实需要新值时，先进 kit 的 token 文件并加注释说明用途，再在调用点引用。
 - 状态材质语义固定：选中项 = 磨砂胶囊（带内外高光与投影）；未选中悬停 = 无描边无高光的浅灰薄膜；两者同形状。不要给悬停再画一套光泽，也不要给选中项只铺纯色底。
-- 改视觉参数即改文档：同一工作树单元里同步更新 `docs/design.md`（必要时连同 `docs/architecture.md`）。文档落后于代码视为未完成。
+- 改视觉参数即改文档：同一工作树单元里同步更新本地的 `docs/design.md`（必要时连同 `docs/architecture.md`），这些文件不入库但要保持与代码一致。文档落后于代码视为未完成。
 - 文档与代码冲突时以代码为现状真相，但必须在本轮改掉文档，不许留着下次再说；分不清哪边是意图时停下来问用户，不要自己拍板改语义。
 - 复用优先于新建：能在 `kit` 里补一个参数解决的，不新写组件；能在现有页面加一段解决的，不新开页面。新组件必须在注释里写清它和哪个既有组件同族、差异在哪。
 
@@ -139,7 +139,10 @@ internal/
 
 - 原生模块细则：`internal/asr/AGENTS.md`
 - 语音支撑包细则：`internal/voice/AGENTS.md`
+- 消息通道细则：`internal/im/AGENTS.md`
+- 插件细则：`internal/plugins/AGENTS.md`
 - 后台任务登记表：`internal/app/AGENTS.md`
+- 本地文档（不入库）：`docs/architecture.md`、`docs/design.md`、`docs/development.md`、`docs/specs/`、`docs/worktrees/`
 - MyGo 文档快照：`.agents/skills/mygo/references/`
 - 生命周期与维护规则：`.agents/skills/mygo-maintenance/SKILL.md`
 - Go 模块布局：https://go.dev/doc/modules/layout

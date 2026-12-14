@@ -12,8 +12,9 @@ import (
 // voiceCallSettings 是语音通话的分区：音色、判停灵敏度、闲聊模型与后台
 // 朗读开关。
 //
-// 这一页只说「怎么说话」与「谁在回答」，不解释通话原理：原理写在
-// docs/design.md 的「语音通话」一节，界面上不堆说明文字。
+// 这一页只说「怎么说话」与「谁在回答」，不解释通话原理：听/判/说的
+// 分工见 internal/app 的通话循环与 internal/voice 的两个子包，界面上
+// 不堆说明文字。
 func voiceCallSettings(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	ui.Text(c, "通话").FontSize(kit.TextSection).FontWeight(600).TextColor(t.Text)

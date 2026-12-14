@@ -71,7 +71,7 @@ func pluginMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 }
 
 // 插件状态卡的状态前缀。插件在正文第一行写这三者之一，宿主据此选图标与文字
-// 颜色；没有前缀的消息按普通插件消息渲染。约定写在 docs/development.md。
+// 颜色；没有前缀的消息按普通插件消息渲染。
 const (
 	pluginStatusRunning = "[进行中]"
 	pluginStatusDone    = "[完成]"

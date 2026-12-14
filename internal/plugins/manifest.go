@@ -49,8 +49,7 @@ const (
 var GrantList = []string{GrantSessionsRead, GrantSessionsWrite, GrantNotifications}
 
 // HookEvent 是插件可以拦截的会话事件名。七个事件覆盖「会话开始 → 提交 →
-// 调工具 → 结束」全链路，取值与 docs/specs/plugin-platform/spec.md 第 7 节
-// 一致。
+// 调工具 → 结束」全链路。
 type HookEvent string
 
 const (
