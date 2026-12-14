@@ -57,7 +57,7 @@ final class AppleRecognizer: Recognizer {
         )
     }
 
-    func transcribe(opts: Options) async throws -> Result {
+    func transcribe(opts: Options, onPartial: @escaping @Sendable (String) -> Void) async throws -> Result {
         if runByOtherApp() != nil {
             throw AsrError.notStandalone
         }
@@ -67,7 +67,7 @@ final class AppleRecognizer: Recognizer {
             throw AsrError.locale
         }
         guard recognizer.isAvailable else { throw AsrError.locale }
-        let session = RecognizerSession(recognizer: recognizer, locale: id, opts: opts)
+        let session = RecognizerSession(recognizer: recognizer, locale: id, opts: opts, onPartial: onPartial)
         lock.lock()
         active = session
         lock.unlock()
@@ -251,6 +251,7 @@ final class RecognizerSession: @unchecked Sendable {
     private let recognizer: SFSpeechRecognizer
     private let locale: String
     private let opts: Options
+    private let onPartial: @Sendable (String) -> Void
     private let lock = NSLock()
 
     private var engine: AVAudioEngine?
@@ -262,10 +263,12 @@ final class RecognizerSession: @unchecked Sendable {
     private var stopping = false
     private var watchdog: DispatchWorkItem?
 
-    init(recognizer: SFSpeechRecognizer, locale: String, opts: Options) {
+    init(recognizer: SFSpeechRecognizer, locale: String, opts: Options,
+         onPartial: @escaping @Sendable (String) -> Void) {
         self.recognizer = recognizer
         self.locale = locale
         self.opts = opts
+        self.onPartial = onPartial
     }
 
     func run() async throws -> Result {
@@ -291,6 +294,16 @@ final class RecognizerSession: @unchecked Sendable {
     private func start() {
         let engine = AVAudioEngine()
         let input = engine.inputNode
+        if opts.echoCancellation {
+            // 语音通话必须开：扬声器在放模型的回答，不消除回声就会把自己
+            // 的话当成用户在抢话。设备或系统不给时只少一层处理，不影响
+            // 识别——通话另有打断的字数与时长的门槛兜底。
+            do {
+                try input.setVoiceProcessingEnabled(true)
+            } catch {
+                // 故意不向上抛：语音识别本身仍然可用。
+            }
+        }
         selectInput(input, id: opts.deviceID)
 
         let format = input.outputFormat(forBus: 0)
@@ -356,9 +369,15 @@ final class RecognizerSession: @unchecked Sendable {
     /// 倒装重复。
     private func handle(result: SFSpeechRecognitionResult?, error: Error?) {
         if let result {
+            let partial = result.bestTranscription.formattedString
             lock.lock()
-            text = result.bestTranscription.formattedString
+            text = partial
             lock.unlock()
+            // 中间结果交给调用方：语音通话靠它判断说完没有。空串不回调，
+            // 免得调用方把「还没听清」当成「用户开始说话」。
+            if !partial.isEmpty {
+                onPartial(partial)
+            }
             if result.isFinal {
                 stop()
                 return

@@ -349,6 +349,28 @@ type App struct {
 	// voiceStop 是外挂引擎这次录音的停止信号，stopVoice 关闭它让录制协程收尾。
 	voiceStop chan struct{}
 
+	// 语音通话：Call 是听、判、播的循环，nil 表示没开；CallPhase 与
+	// CallPartial 是浮层要显示的状态与正在识别的文字，CallNote 是一句可关闭
+	// 的说明（平台不支持、模型没配之类）。
+	Call        *Call
+	CallPhase   CallPhase
+	CallPartial string
+	CallNote    string
+	// VoiceCallVoice / VoiceCallGap / VoiceCallProvider / VoiceCallModel /
+	// VoiceCallSpeakWork 是设置里的通话偏好。Gap 是判停阈值毫秒，越大等得
+	// 越久；Provider 与 Model 为空表示跟随当前模型。
+	VoiceCallVoice     string
+	VoiceCallGap       int
+	VoiceCallProvider  string
+	VoiceCallModel     string
+	VoiceCallSpeakWork bool
+	// VoiceCallVoicePick 与 VoiceCallModelPick 是设置页下拉框当前显示的文字，
+	// VoiceCallGapValue 是灵敏度滑杆的值（毫秒）。ui.Select 与滑杆都绑定
+	// 变量，文字随可用项刷新而变。
+	VoiceCallVoicePick string
+	VoiceCallModelPick string
+	VoiceCallGapValue  float64
+
 	// appearance 是选中的主题（浅色或深色）；settingsFile 是跨启动保存
 	// 偏好的文件。lastAppearance 与 themeFade 让场景在切换外观时交叉淡化。
 	Appearance     int

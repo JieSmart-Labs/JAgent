@@ -84,6 +84,9 @@ func (a *App) Shutdown() {
 	a.savePreferences()
 	a.stopExplorerWatch()
 	a.stopAllSubagents()
+	// 通话要早于关会话收尾：它的播报器与听写都在后台协程里，先停掉再
+	// 让会话状态消失，避免最后一次识别结果写进正在关闭的会话。
+	a.StopVoiceCall()
 	a.closeChat()
 	a.Term.Close()
 	a.CloseRailTerminals()

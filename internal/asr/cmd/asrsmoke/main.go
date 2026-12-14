@@ -49,7 +49,10 @@ func main() {
 	defer timer.Stop()
 	fmt.Printf("开始录音 %d 秒…\n", *seconds)
 	start := time.Now()
-	res, err := rec.Transcribe(context.Background(), asr.Options{Locale: *locale})
+	res, err := rec.Transcribe(context.Background(), asr.Options{Locale: *locale}, func(text string) {
+		// 冒烟时把中间结果打出来，方便观察流式是否工作。
+		fmt.Fprintf(os.Stderr, "partial: %s\n", text)
+	})
 	if err != nil && !errors.Is(err, asr.ErrNoSpeech) {
 		fmt.Println("识别失败：", err)
 		os.Exit(1)

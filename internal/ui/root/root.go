@@ -6,6 +6,7 @@ import (
 
 	"jagent/internal/app"
 	"jagent/internal/logx"
+	uicall "jagent/internal/ui/call"
 	uichat "jagent/internal/ui/chat"
 	uicomposer "jagent/internal/ui/composer"
 	"jagent/internal/ui/kit"
@@ -263,6 +264,9 @@ func View(a *app.App, c *ui.Context) {
 		resizeBands(a, c, w, h, bar, sideW, rightW, termH, shown, rightShown,
 			dialogHole, termHole, filesHole, termHoleOpen, filesHoleOpen)
 		topRightIcons(a, c, dialogHole, filesHole, filesHoleOpen)
+		// 通话浮层排在内容列之后、弹层之前：它要浮在消息与输入卡之上，
+		// 但设置这类真正的模态仍盖住它。
+		uicall.View(a, c)
 		overlays(a, c, card, plus, permission, model, context, todoPill, filesPill, livePill, projectChip)
 	})
 }

@@ -64,6 +64,8 @@ func View(a *app.App, c *ui.Context) {
 							providerSettings(a, c, wide)
 						case app.SettingsVoice:
 							voiceSettings(a, c)
+						case app.SettingsVoiceCall:
+							voiceCallSettings(a, c)
 						case app.SettingsMCP:
 							mcpSettings(a, c)
 						case app.SettingsArchived:
@@ -120,6 +122,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 			{Label: "模型", Icon: kit.IconLightbulb},
 			{Label: "语音", Icon: kit.IconMic},
 			{Label: "MCP", Icon: kit.IconBlocks},
+			{Label: "通话", Icon: kit.IconPhone},
 			{Label: "归档", Icon: kit.IconFileText},
 		}
 		for i, section := range sections {
@@ -130,6 +133,11 @@ func settingsSections(a *app.App, c *ui.Context) {
 				if i == app.SettingsVoice {
 					a.RefreshVoiceDevices()
 					a.RefreshVoiceStatus()
+				}
+				if i == app.SettingsVoiceCall {
+					a.SyncVoiceCallVoicePick()
+					a.SyncVoiceCallModelPick()
+					a.VoiceCallGapValue = float64(a.VoiceCallGap)
 				}
 			}
 		}

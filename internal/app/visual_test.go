@@ -26,7 +26,7 @@ func (visualVoice) Devices() ([]asr.Device, error) { return nil, nil }
 func (visualVoice) Status(context.Context, string) (asr.Status, error) {
 	return asr.Status{Engine: asr.EngineApple, Ready: true}, nil
 }
-func (visualVoice) Transcribe(context.Context, asr.Options) (asr.Result, error) {
+func (visualVoice) Transcribe(context.Context, asr.Options, func(string)) (asr.Result, error) {
 	return asr.Result{}, nil
 }
 func (visualVoice) Stop() error { return nil }

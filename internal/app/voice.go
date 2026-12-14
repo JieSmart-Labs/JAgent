@@ -24,7 +24,7 @@ import (
 type VoiceRecognizer interface {
 	Devices() ([]asr.Device, error)
 	Status(ctx context.Context, locale string) (asr.Status, error)
-	Transcribe(ctx context.Context, opts asr.Options) (asr.Result, error)
+	Transcribe(ctx context.Context, opts asr.Options, onPartial func(text string)) (asr.Result, error)
 	Stop() error
 }
 
@@ -428,7 +428,8 @@ func (a *App) startVoice() {
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		a.onMain(func() { a.voiceCancel = cancel })
-		res, err := a.Voice.Transcribe(ctx, asr.Options{DeviceID: device, Locale: locale})
+		// 语音输入是一次性听写，不需要中间结果；语音通话走自己的监听实现。
+		res, err := a.Voice.Transcribe(ctx, asr.Options{DeviceID: device, Locale: locale}, nil)
 		cancel()
 		a.onMain(func() { a.finishVoice(seq, res, err) })
 	}()
@@ -599,6 +600,9 @@ func (a *App) requestVoicePermission() {
 // 提示。切换会话或新建对话时调用——识别结果属于发起它的那个草稿，不能插进
 // 另一条会话。没有录音在进行时是空操作。
 func (a *App) discardVoice() {
+	// 通话绑定发起它的会话：切会话或新建对话时一起挂断，否则识别结果会
+	// 写进另一条会话，播报也还在念旧话题。
+	a.StopVoiceCall()
 	a.voiceSeq++
 	a.voicePhase = VoiceIdle
 	a.voiceLocked = false

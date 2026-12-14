@@ -1073,6 +1073,20 @@ func PlusMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 				a.PlusOpen = false
 				a.OpenSettingsTab(app.SettingsMCP)
 			}
+			ui.Divider(c).Margin(4, 2)
+			// 语音通话单独一行放在最下面：它换的是整个交互方式，不与
+			// 上面三条「给这条消息加点东西」的条目混在一起。
+			callRow := ui.Row(c).Height(32).Padding(0, 10).Gap(8).Radius(10).
+				AlignItems(ui.Center).Cursor(ui.CursorPointer)
+			callRow.Background(kit.HoverTint(callRow, ui.Color{}, t.SurfaceHover))
+			callRow.Children(func() {
+				kit.AppIcon(c, kit.IconPhone, 16, t.TextMuted, callRow.Hovered())
+				ui.Text(c, "语音通话").FontSize(kit.TextSmall)
+			})
+			if callRow.Clicked() {
+				a.PlusOpen = false
+				a.StartVoiceCall()
+			}
 		})
 	})
 }

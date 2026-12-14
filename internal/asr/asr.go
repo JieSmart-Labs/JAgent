@@ -68,6 +68,13 @@ type Options struct {
 	Locale string
 	// Hints 是给识别器的上下文词，例如项目里的专有名词；可为空。
 	Hints []string
+	// EchoCancellation 打开系统回声消除。语音通话时开：模型正从扬声器
+	// 说话，麦克风会把它的声音也收进来，不开会把自己的播报当成用户在抢话。
+	// 作为一次性听写使用时关着，少一层音频处理。
+	//
+	// 打开失败（设备不支持、子系统不给）不报错也不中断识别，只是没有消除
+	// 效果；语音通话在那种情况下让步于打断的时长与字数门槛。
+	EchoCancellation bool
 }
 
 // Result 是一次识别的结果。
@@ -111,7 +118,11 @@ type Recognizer interface {
 	// 返回已经识别出的文本；没有语音时 Text 为空、错误为 ErrNoSpeech。
 	// ctx 只用于放弃这次调用（例如应用退出），它不是停止录音的方法：
 	// 取消 ctx 会丢弃已识别的结果，所以停止请用 Stop。
-	Transcribe(ctx context.Context, opts Options) (Result, error)
+	//
+	// onPartial 在识别过程中反复收到「到目前为止」的全文（不是增量），为
+	// nil 时不回调。语音通话靠它判断用户说完没有：只看最终结果的话，判停
+	// 无从谈起。引擎不支持中间结果时，onPartial 只在最后被调用一次。
+	Transcribe(ctx context.Context, opts Options, onPartial func(text string)) (Result, error)
 	// Stop 让正在进行的 Transcribe 结束录音并返回已识别的文本。没有识别
 	// 在进行时是空操作。它可以在任何 goroutine 上调用。
 	Stop() error

@@ -26,6 +26,20 @@ type Preferences struct {
 	// 空表示直连官方源。
 	VoiceEngine string `json:"voice_engine,omitempty"`
 	VoiceMirror string `json:"voice_mirror,omitempty"`
+	// VoiceCallVoice 是语音通话的播报音色（macOS 上是 say 的音色名，如
+	// Tingting）；空表示系统默认音色。
+	VoiceCallVoice string `json:"voice_call_voice,omitempty"`
+	// VoiceCallGap 是判停的静音阈值，毫秒。它对应设置里的「判停灵敏度」：
+	// 值越大等得越久，口语停顿越不容易被当成说完。
+	VoiceCallGap int `json:"voice_call_gap,omitempty"`
+	// VoiceCallProvider 与 VoiceCallModel 是语音通话闲聊通道使用的模型，按
+	// 稳定 ID 保存；都为空表示跟随当前模型。与子代理模型同样的理由：索引
+	// 会随增删提供商错位，ID 不会。
+	VoiceCallProvider string `json:"voice_call_provider,omitempty"`
+	VoiceCallModel    string `json:"voice_call_model,omitempty"`
+	// VoiceCallSpeakWork 控制后台任务的正文是否也朗读。指针用来区分「没有
+	// 这个字段」（默认朗读）与显式关闭。
+	VoiceCallSpeakWork *bool `json:"voice_call_speak_work,omitempty"`
 	// SuggestNext 控制回复结束后是否预测下一条用户消息。指针用来区分
 	// 「没有这个字段」（默认开启）与显式关闭。
 	SuggestNext *bool `json:"suggest_next,omitempty"`
@@ -80,6 +94,12 @@ func PluginGrantKey(name, grant string) string {
 // 按默认开启处理。
 func (p Preferences) SuggestNextEnabled() bool {
 	return p.SuggestNext == nil || *p.SuggestNext
+}
+
+// SpeakWorkEnabled 报告语音通话是否朗读后台任务的正文。没有保存过这个字段
+// 时按默认开启处理。
+func (p Preferences) SpeakWorkEnabled() bool {
+	return p.VoiceCallSpeakWork == nil || *p.VoiceCallSpeakWork
 }
 
 // PreferencesFile 返回偏好文件的位置。
