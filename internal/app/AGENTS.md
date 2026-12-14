@@ -11,6 +11,7 @@
 | 对话回合 | 会话 + 回合 | `StreamCancel`、`ChatEpoch` | 停止、切会话、退出 |
 | 下一条消息预测 | 会话 + 回合 | `suggestionCancel`、`suggestionSeq`、`suggestionEpoch` | `clearSuggestion`（切会话、新回合、退出） |
 | 系统语音识别 | 当前草稿 | `voiceCancel`、`voiceSeq` | `stopVoice`（停止）、`discardVoice`（新建对话、切会话）、`Shutdown` |
+| 语音通话 | 会话 + 通话 | `Call.Stop`（`callCancel` 在内部）、`Call.seq` | `StopVoiceCall`（挂断）、切会话、`Shutdown` |
 | sherpa 下载安装 | 应用全局 | `sherpaCancel` | `CancelSherpaInstall`、`Shutdown` |
 | 子代理 | 会话 | `stopAllSubagents` | 退出（`closeChat`） |
 | 文件树监听 | 工作区 | `stopExplorerWatch` | 换工作区、退出 |

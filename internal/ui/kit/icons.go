@@ -55,6 +55,11 @@ var (
 	IconMic              = line.Mic()
 	// IconPuzzle 用于插件分区：拼图块是插件最通用的视觉约定。
 	IconPuzzle = line.Puzzle()
+	// 电话图标用于语音通话：进入通话用 Phone，挂断用 PhoneHangUp，说话环
+	// 用 AudioWaveform。
+	IconPhone       = line.Phone()
+	IconPhoneHangUp = line.PhoneHangUp()
+	IconAudioWave   = line.AudioWaveform()
 )
 
 // PermissionIcon 返回审批模式 i 的图标。

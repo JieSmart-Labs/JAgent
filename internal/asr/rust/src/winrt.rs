@@ -81,7 +81,12 @@ impl Recognizer for WinRTRecognizer {
         })
     }
 
-    fn transcribe(&self, ctx: &Context, opts: Options) -> Result<Result, Error> {
+    fn transcribe(
+        &self,
+        ctx: &Context,
+        opts: Options,
+        on_partial: std::sync::Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<Result, Error> {
         com()?;
         let locale = language_tag(&opts.locale);
         let recognizer = recognizer_for(&locale).map_err(|_| Error::from(AsrError::Locale))?;
@@ -97,6 +102,7 @@ impl Recognizer for WinRTRecognizer {
         let sink = Arc::new(SessionState::default());
         *self.active.lock().unwrap() = Some(sink.clone());
         let writer = sink.clone();
+        let partial = on_partial.clone();
         let handler = TypedEventHandler::<
             SpeechContinuousRecognitionSession,
             SpeechContinuousRecognitionResultGeneratedEventArgs,
@@ -104,7 +110,13 @@ impl Recognizer for WinRTRecognizer {
             if let Some(args) = args.as_ref() {
                 if let Ok(result) = args.Result() {
                     if let Ok(text) = result.Text() {
-                        writer.set_text(text.to_string_lossy());
+                        writer.append_text(text.to_string_lossy());
+                        // 连续识别的每条结果都是增量片段，拼起来才是「到目前为止」
+                        // 的全文；语音通话按它判断说完没有。
+                        let full = writer.text();
+                        if !full.trim().is_empty() {
+                            partial(full);
+                        }
                     }
                 }
             }
@@ -187,10 +199,19 @@ struct SessionInner {
 }
 
 impl SessionState {
-    fn set_text(&self, text: String) {
+    /// append_text 把一条识别结果拼到已识别文本后面。WinRT 的连续识别
+    /// 每段只给新说的那部分，不像 Apple 每次给全文。
+    fn append_text(&self, text: String) {
         let mut inner = self.inner.lock().unwrap();
         inner.status = Some(SpeechRecognitionResultStatus::Success);
-        inner.text = text;
+        let piece = text.trim();
+        if piece.is_empty() {
+            return;
+        }
+        if !inner.text.is_empty() && !inner.text.ends_with(' ') {
+            inner.text.push(' ');
+        }
+        inner.text.push_str(piece);
     }
 
     fn text(&self) -> String {

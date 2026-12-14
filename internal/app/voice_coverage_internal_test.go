@@ -36,7 +36,7 @@ func (f *zzCoverVoice) Status(context.Context, string) (asr.Status, error) {
 	return f.status, f.statusErr
 }
 
-func (f *zzCoverVoice) Transcribe(context.Context, asr.Options) (asr.Result, error) {
+func (f *zzCoverVoice) Transcribe(context.Context, asr.Options, func(string)) (asr.Result, error) {
 	return asr.Result{}, context.Canceled
 }
 

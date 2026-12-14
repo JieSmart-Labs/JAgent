@@ -38,7 +38,7 @@ func (f *fakeVoice) Devices() ([]asr.Device, error) { return f.devices, nil }
 
 func (f *fakeVoice) Status(context.Context, string) (asr.Status, error) { return f.status, nil }
 
-func (f *fakeVoice) Transcribe(ctx context.Context, _ asr.Options) (asr.Result, error) {
+func (f *fakeVoice) Transcribe(ctx context.Context, _ asr.Options, _ func(string)) (asr.Result, error) {
 	f.startOnce.Do(func() { close(f.started) })
 	select {
 	case <-f.stop:

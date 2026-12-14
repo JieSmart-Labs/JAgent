@@ -49,6 +49,11 @@ func ReadSettings(path string) AppSettings {
 	s.VoiceDevice = strings.TrimSpace(saved.VoiceDevice)
 	s.VoiceEngine = strings.TrimSpace(saved.VoiceEngine)
 	s.VoiceMirror = strings.TrimSpace(saved.VoiceMirror)
+	s.VoiceCallVoice = strings.TrimSpace(saved.VoiceCallVoice)
+	s.VoiceCallGap = saved.VoiceCallGap
+	s.VoiceCallProvider = strings.TrimSpace(saved.VoiceCallProvider)
+	s.VoiceCallModel = strings.TrimSpace(saved.VoiceCallModel)
+	s.VoiceCallSpeakWork = saved.VoiceCallSpeakWork
 	s.SuggestNext = saved.SuggestNext
 	s.UIZoom = saved.UIZoom
 	s.PluginTrust = cleanKeys(saved.PluginTrust)
@@ -179,6 +184,12 @@ func (a *App) LoadSettings() {
 		a.VoiceEngine = EngineApple
 	}
 	a.VoiceMirror = s.VoiceMirror
+	// 通话设置：判停阈值夹回可用区间——坏文件里的 0 或极大值会让判停要么
+	// 立刻截断要么永远不收尾。
+	a.VoiceCallVoice = s.VoiceCallVoice
+	a.VoiceCallGap = clampCallGap(s.VoiceCallGap)
+	a.VoiceCallProvider, a.VoiceCallModel = a.ResolveSubagentModel(s.VoiceCallProvider, s.VoiceCallModel)
+	a.VoiceCallSpeakWork = s.SpeakWorkEnabled()
 	a.SuggestNext = s.SuggestNextEnabled()
 	// 插件信任记录是「插件名@版本」的集合，只保留格式完整的键：坏文件里
 	// 缺版本的记录无法对上任何插件，留着只会让降级判断多一个分支。
@@ -228,6 +239,7 @@ func (a *App) savePreferences() {
 	}
 	workspace := a.WorkspaceRoot
 	suggestNext := a.SuggestNext
+	speakWork := a.VoiceCallSpeakWork
 	s := AppSettings{
 		Theme:               theme,
 		Model:               a.Model,
@@ -238,6 +250,11 @@ func (a *App) savePreferences() {
 		VoiceDevice:         a.VoiceDevice,
 		VoiceEngine:         string(a.VoiceEngine),
 		VoiceMirror:         a.VoiceMirror,
+		VoiceCallVoice:      a.VoiceCallVoice,
+		VoiceCallGap:        a.VoiceCallGap,
+		VoiceCallProvider:   a.VoiceCallProvider,
+		VoiceCallModel:      a.VoiceCallModel,
+		VoiceCallSpeakWork:  &speakWork,
 		SuggestNext:         &suggestNext,
 		PluginTrust:         a.PluginTrust,
 		PluginDeclined:      a.PluginDeclined,
@@ -318,6 +335,7 @@ const (
 	SettingsPlugins
 	SettingsModels
 	SettingsVoice
+	SettingsVoiceCall
 	SettingsMCP
 	SettingsArchived
 )
@@ -338,6 +356,11 @@ func (a *App) OpenSettingsTab(tab int) {
 	if tab == SettingsVoice {
 		a.RefreshVoiceDevices()
 		a.RefreshVoiceStatus()
+	}
+	if tab == SettingsVoiceCall {
+		a.SyncVoiceCallVoicePick()
+		a.SyncVoiceCallModelPick()
+		a.VoiceCallGapValue = float64(a.VoiceCallGap)
 	}
 }
 
