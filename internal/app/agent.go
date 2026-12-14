@@ -519,6 +519,7 @@ func (a *App) setToolResult(epoch, msgKey, round int, call *ToolCall, res ToolRe
 			t.Result = "（完成）"
 		}
 		t.DiffOld, t.DiffNew = res.DiffOld, res.DiffNew
+		t.TimedOut = res.TimedOut
 		if res.ChildID != "" {
 			t.ChildID = res.ChildID
 		}

@@ -174,3 +174,50 @@ func TestCurrentActivityAwaitingCountsLive(t *testing.T) {
 		t.Fatalf("awaiting command not counted live: %+v", act)
 	}
 }
+
+// TestCurrentActivitySkipsTimedOutCommands 验证跑满超时的长跑命令不进胶囊。
+// 这类命令主线程本就不会等它跑完（开发服务器、监听、tail -f），收进来会让
+// 活跃胶囊在跑过一次开发服务器之后永远常驻。
+func TestCurrentActivitySkipsTimedOutCommands(t *testing.T) {
+	a, _ := newTester(t)
+	a.Chat.Add(chatUser, "起开发服务器", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c1", Name: "bash", Arguments: `{"command":"go tool mygo dev"}`,
+			Status: toolDone, StreamIndex: 0, TimedOut: true,
+		}},
+		{Kind: partTool, Round: 0, Tool: &ToolCall{
+			ID: "c2", Name: "bash", Arguments: `{"command":"go test ./..."}`,
+			Status: toolDone, StreamIndex: 1,
+		}},
+	}
+
+	act := a.CurrentActivity()
+	if act.Commands != 1 {
+		t.Fatalf("commands = %d, want only the short command counted", act.Commands)
+	}
+	if len(act.Items) != 1 || act.Items[0].Title != "go test ./..." {
+		t.Fatalf("items = %+v, want only the short command", act.Items)
+	}
+}
+
+// TestCurrentActivityAllTimedOutHidesLivePill 验证只有长跑命令时活跃胶囊
+// 整颗不出现：HasLive 按计数判定，一旦登记就会常驻。
+func TestCurrentActivityAllTimedOutHidesLivePill(t *testing.T) {
+	a, _ := newTester(t)
+	a.Chat.Add(chatUser, "起服务", chatDone)
+	m := a.Chat.Add(chatAssistant, "", chatDone)
+	m.Parts = []ChatPart{{Kind: partTool, Round: 0, Tool: &ToolCall{
+		ID: "c1", Name: "bash", Arguments: `{"command":"npm run dev"}`,
+		Status: toolDone, StreamIndex: 0, TimedOut: true,
+	}}}
+
+	act := a.CurrentActivity()
+	if act.HasLive() {
+		t.Fatalf("live pill should stay hidden for timed-out commands: %+v", act)
+	}
+	if act.FailedCount() != 0 || act.LiveCount() != 0 {
+		t.Fatalf("timed-out command leaked into counts: %+v", act)
+	}
+}

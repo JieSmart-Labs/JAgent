@@ -78,6 +78,11 @@ type ToolCall struct {
 	Approval    string `json:"-"`
 	Expanded    bool   `json:"-"`
 	StreamIndex int    `json:"-"`
+	// TimedOut 表示这是一条跑满超时被杀的长跑命令（开发服务器、监听、
+	// tail -f 一类）：主线程不会等它跑完，它本来也没有「跑完」这个终点。
+	// 它随消息一起落库，否则重启后字段回到 false，那条命令又会冒进状态胶囊；
+	// 但任何协议的历史编码都不读它，模型看不到。
+	TimedOut bool `json:"timed_out,omitempty"`
 }
 
 // Image 是用户随消息发来的一张图片。Data 是 base64 编码的图片正文，Media

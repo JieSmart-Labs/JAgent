@@ -219,6 +219,33 @@ func TestBashTool(t *testing.T) {
 	}
 }
 
+// TestBashToolMarksTimeout 验证跑满超时的命令带 TimedOut 标记，普通命令与
+// 非零退出都不带。这个标记决定它会不会进输入卡上方的状态胶囊：长跑命令
+// 主线程不会等它跑完，不该被当成一次已完成的工作。
+func TestBashToolMarksTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sleep is a Unix command")
+	}
+	a, _ := toolTestApp(t)
+	res := a.BashTool(context.Background(), &ToolCall{Arguments: `{"command":"sleep 5","timeout_ms":300}`})
+	if !res.TimedOut {
+		t.Fatalf("timed-out command not marked: %q", res.Text)
+	}
+	if !strings.Contains(res.Text, "命令超时") {
+		t.Fatalf("missing timeout text: %q", res.Text)
+	}
+
+	res = a.BashTool(context.Background(), &ToolCall{Arguments: `{"command":"true"}`})
+	if res.TimedOut {
+		t.Fatalf("short command wrongly marked timed out: %q", res.Text)
+	}
+
+	res = a.BashTool(context.Background(), &ToolCall{Arguments: `{"command":"exit 3"}`})
+	if res.TimedOut {
+		t.Fatalf("non-zero exit wrongly marked timed out: %q", res.Text)
+	}
+}
+
 func TestFetchTool(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

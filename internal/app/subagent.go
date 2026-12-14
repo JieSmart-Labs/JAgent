@@ -663,6 +663,7 @@ func (a *App) setSubagentCallResult(conv *Conversation, m *ChatMessage, round in
 			part.Result = "（完成）"
 		}
 		part.DiffOld, part.DiffNew = res.DiffOld, res.DiffNew
+		part.TimedOut = res.TimedOut
 	}
 	a.persistSubagent(conv, m)
 }

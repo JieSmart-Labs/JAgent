@@ -263,6 +263,12 @@ func (a *App) computeActivity() Activity {
 				}
 				out.Todo = list
 			case call.Name == "bash":
+				// 长跑命令（跑满超时被杀的那种：开发服务器、监听、tail -f）
+				// 不进胶囊。它不是一次「干完的活」，主线程本就不会等它跑完；
+				// 收进来的后果是跑过一次开发服务器之后活跃胶囊永远常驻。
+				if call.TimedOut {
+					continue
+				}
 				out.Commands++
 				// 等待批准的命令仍在途：用户还没回答，这一步没结束。
 				live := call.Status == ToolRunning || call.Status == ToolAwaiting

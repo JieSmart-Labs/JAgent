@@ -50,6 +50,11 @@ type Result struct {
 	DiffNew string
 	// ChildID 是 task 工具启动的子代理会话标识，只供界面跳转，不发给模型。
 	ChildID string
+	// TimedOut 表示命令跑满了超时被杀。这类命令是「主线程不会等它跑完」的
+	// 长期任务（开发服务器、监听、tail -f 一类），界面不该把它当成一次已完成
+	// 的工作记进状态胶囊，否则跑过一次开发服务器胶囊就再也不会消失。只供界面
+	// 判断，不发给模型。
+	TimedOut bool
 }
 
 // Risk 是审批决策依据的风险类别。

@@ -96,7 +96,10 @@ func Bash(ctx context.Context, root string, call *chat.ToolCall) tool.Result {
 	err := cmd.Run()
 	if runCtx.Err() == context.DeadlineExceeded {
 		logx.Warnf("tool", "bash timeout after %v", timeout)
-		return tool.Result{Text: fmt.Sprintf("命令超时（%s）。\n%s", timeout, out.String())}
+		return tool.Result{
+			Text:     fmt.Sprintf("命令超时（%s）。\n%s", timeout, out.String()),
+			TimedOut: true,
+		}
 	}
 	if ctx.Err() != nil {
 		logx.Warnf("tool", "bash canceled")
