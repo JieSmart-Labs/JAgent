@@ -118,7 +118,8 @@ func WindowSize(z float32, work mygo.Rectangle) (w, h, minW, minH int) {
 	return max(w, minW), max(h, minH), minW, minH
 }
 
-// UIScaleOptions 是设置页「界面缩放」下拉框的选项，第一项是自动。
+// UIScaleOptions 是设置页「界面缩放」的档位文案，第一项是自动。设置页的滑杆
+// 按下标吃它，0 为自动、1..len 为各手动档位。
 func UIScaleOptions() []string {
 	out := make([]string, len(uiScaleChoices)+1)
 	out[0] = "自动（跟随屏幕）"
@@ -138,27 +139,33 @@ func UIScaleLabel(z float32) string {
 	return strconv.Itoa(int(math.Round(float64(z*100)))) + "%"
 }
 
-// UIScaleOfLabel 把下拉框选项还原成档位；「自动」返回 0。认不出的选项按自动
-// 处理，避免升级后卡在不存在的档位上。
-func UIScaleOfLabel(label string) float32 {
-	opts := UIScaleOptions()
+// UIScaleOfIndex 把设置页滑杆的下标还原成档位：0 是自动，1..len 对应各手动
+// 档位；越界按自动处理，避免升级后停在不存在的档位上。
+func UIScaleOfIndex(index int) float32 {
+	if index <= 0 || index > len(uiScaleChoices) {
+		return 0
+	}
+	return uiScaleChoices[index-1]
+}
+
+// UIScaleIndexOf 把档位还原成滑杆下标，作为 UIScaleOfIndex 的反函数。
+// 自动与认不出的档位都落到 0。
+func UIScaleIndexOf(choice float32) int {
+	if choice <= 0 {
+		return 0
+	}
 	for i, z := range uiScaleChoices {
-		if opts[i+1] == label {
-			return z
+		if z == choice {
+			return i + 1
 		}
 	}
 	return 0
 }
 
-// SyncUIScalePick 让设置页下拉框显示当前档位。自动档位显示第一项。选择之后
-// SetUIScale 会改写 UIScaleChoice，这里只在两处不一致时写入，避免每帧都动
-// 绑定的字符串而让控件误判为变化。
+// SyncUIScalePick 让设置页滑杆停在当前档位上。选择之后 SetUIScale 会改写
+// UIScaleChoice，这里只在两处不一致时写入，避免每帧都动控件绑定的值。
 func (a *App) SyncUIScalePick() {
-	want := UIScaleOptions()[0]
-	if a.UIScaleChoice > 0 {
-		want = UIScaleLabel(a.UIScaleChoice)
-	}
-	if a.UIScalePick != want {
+	if want := UIScaleIndexOf(a.UIScaleChoice); a.UIScalePick != want {
 		a.UIScalePick = want
 	}
 }

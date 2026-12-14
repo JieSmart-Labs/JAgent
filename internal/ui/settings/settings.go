@@ -165,10 +165,20 @@ func appearanceSettings(a *app.App, c *ui.Context) {
 			settingsRow(a, c, "界面缩放",
 				"自动按屏幕推导。手动选择会等比放大整个界面，布局比例不变，窗口随之变大。", func() {
 					a.SyncUIScalePick()
-					if ui.Select(c, &a.UIScalePick, app.UIScaleOptions()).
-						Width(178).Height(32).Label("界面缩放").Changed() {
-						a.SetUIScale(app.UIScaleOfLabel(a.UIScalePick))
-					}
+					// 用滑杆而不是下拉框：档位连自动共 8 个，下拉弹出层在窄窗
+					// 口里会被下边缘裁掉，滚不到 175% 以上。滑杆把全部档位平铺
+					// 在一条轨上，拖到哪一档都有文字回报。
+					opts := app.UIScaleOptions()
+					pick := float64(a.UIScalePick)
+					ui.Column(c).Width(210).Gap(4).Children(func() {
+						if ui.Slider(c, &pick, 0, float64(len(opts)-1)).
+							Label("界面缩放").Step(1).Changed() {
+							a.UIScalePick = int(pick + 0.5)
+							a.SetUIScale(app.UIScaleOfIndex(a.UIScalePick))
+						}
+						ui.Text(c, opts[a.UIScalePick]).
+							FontSize(kit.TextMeta).TextColor(t.TextMuted)
+					})
 				})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
 			settingsRow(a, c, "下一条消息预测",

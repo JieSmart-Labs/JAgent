@@ -381,14 +381,14 @@ type App struct {
 
 	// UIScale 是界面缩放，1 为设计尺寸；视图每帧按它调用 SetZoom，布局数值
 	// 不因此改变。UIScaleChoice 是用户在设置里选过的档位，0 表示自动（按屏幕
-	// 工作区推导），见 scale.go。UIScalePick 是设置页下拉框当前显示的文字：
-	// ui.Select 绑定字符串，选项文字由档位换算而来。
+	// 工作区推导），见 scale.go。UIScalePick 是设置页控件当前的档位索引
+	// （0 为自动，1..len(uiScaleChoices) 对应各手动档位），由滑杆拖动写入。
 	//
 	// ScreenWork 是启动时读到的主显示器工作区。mygo.Screen 要有主循环才能
 	// 回答，所以只在建窗时取一次存这里，改档位时不再问系统。
 	UIScale       float32
 	UIScaleChoice float32
-	UIScalePick   string
+	UIScalePick   int
 	ScreenWork    mygo.Rectangle
 
 	// ~/.jagent/config.json 中的提供商配置：已加载的内容、保存位置，以及

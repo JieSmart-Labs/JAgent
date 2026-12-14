@@ -160,7 +160,9 @@ func UIScaleOptions() []string { return app.UIScaleOptions() }
 
 func UIScaleLabel(z float32) string { return app.UIScaleLabel(z) }
 
-func UIScaleOfLabel(label string) float32 { return app.UIScaleOfLabel(label) }
+func UIScaleOfIndex(index int) float32 { return app.UIScaleOfIndex(index) }
+
+func UIScaleIndexOf(z float32) int { return app.UIScaleIndexOf(z) }
 
 // 流事件常量沿用生产短名。
 const (

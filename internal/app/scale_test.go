@@ -100,27 +100,34 @@ func TestWindowSizeFitsWorkArea(t *testing.T) {
 	}
 }
 
-// TestUIScaleLabelRoundTrip 验证下拉框文案与档位互相还原，「自动」还原成 0。
-func TestUIScaleLabelRoundTrip(t *testing.T) {
+// TestUIScaleIndexRoundTrip 验证滑杆下标与档位互相还原：下标 0 是自动，
+// 1..len 对应各手动档位，两个方向互为反函数。
+func TestUIScaleIndexRoundTrip(t *testing.T) {
 	opts := UIScaleOptions()
 	if opts[0] != "自动（跟随屏幕）" {
 		t.Fatalf("first option = %q, want auto", opts[0])
 	}
-	for _, label := range opts[1:] {
-		z := UIScaleOfLabel(label)
+	for i := 1; i < len(opts); i++ {
+		z := UIScaleOfIndex(i)
 		if z <= 0 {
-			t.Fatalf("label %q did not map back to a scale", label)
+			t.Fatalf("index %d did not map to a scale", i)
 		}
-		if got := UIScaleLabel(z); got != label {
-			t.Fatalf("UIScaleLabel(%v) = %q, want %q", z, got, label)
+		if got := UIScaleIndexOf(z); got != i {
+			t.Fatalf("UIScaleIndexOf(%v) = %d, want %d", z, got, i)
+		}
+		if got := UIScaleLabel(z); got != opts[i] {
+			t.Fatalf("UIScaleLabel(%v) = %q, want %q", z, got, opts[i])
 		}
 	}
-	if got := UIScaleOfLabel(opts[0]); got != 0 {
-		t.Fatalf("auto mapped to %v, want 0", got)
+	if got := UIScaleOfIndex(0); got != 0 {
+		t.Fatalf("auto index mapped to %v, want 0", got)
 	}
-	// 认不出的文案按自动处理，避免升级后卡在不存在的档位。
-	if got := UIScaleOfLabel("133%"); got != 0 {
-		t.Fatalf("unknown label mapped to %v, want 0", got)
+	// 越界下标按自动处理，避免升级后卡在不存在的档位。
+	if got := UIScaleOfIndex(len(opts)); got != 0 {
+		t.Fatalf("out-of-range index mapped to %v, want 0", got)
+	}
+	if got := UIScaleIndexOf(1.33); got != 0 {
+		t.Fatalf("unknown scale mapped to index %d, want 0", got)
 	}
 }
 
@@ -180,7 +187,7 @@ func TestSetUIScaleUpdatesState(t *testing.T) {
 }
 
 // TestAppearanceTabShowsUIScaleRow 验证设置的外观分区真的渲染出「界面缩放」
-// 一行，下拉框显示当前档位。
+// 一行，滑杆停在当前档位上。
 func TestAppearanceTabShowsUIScaleRow(t *testing.T) {
 	a, tt := newTester(t)
 	a.OpenSettingsTab(SettingsAppearance)
@@ -188,13 +195,17 @@ func TestAppearanceTabShowsUIScaleRow(t *testing.T) {
 	if _, ok := tt.Find("界面缩放"); !ok {
 		t.Fatalf("appearance tab has no 界面缩放 row (texts %q)", tt.Texts())
 	}
-	if a.UIScalePick != UIScaleOptions()[0] {
-		t.Fatalf("pick = %q, want auto %q", a.UIScalePick, UIScaleOptions()[0])
+	if a.UIScalePick != 0 {
+		t.Fatalf("pick = %d, want auto index 0", a.UIScalePick)
 	}
 
 	a.SetUIScale(1.5)
 	a.SyncUIScalePick()
-	if a.UIScalePick != "150%" {
-		t.Fatalf("pick = %q, want 150%%", a.UIScalePick)
+	if want := UIScaleIndexOf(1.5); a.UIScalePick != want {
+		t.Fatalf("pick = %d, want %d (150%%)", a.UIScalePick, want)
+	}
+	// 滑杆的最高档必须到 250%：这正是下拉框做不到的那一档。
+	if top := UIScaleOfIndex(len(UIScaleOptions()) - 1); top != MaxUIScale {
+		t.Fatalf("top slider index = %v, want MaxUIScale %v", top, MaxUIScale)
 	}
 }
