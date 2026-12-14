@@ -55,6 +55,7 @@ func ReadSettings(path string) AppSettings {
 	s.PluginDeclined = cleanKeys(saved.PluginDeclined)
 	s.PluginGrants = cleanKeys(saved.PluginGrants)
 	s.PluginGrantDeclined = cleanKeys(saved.PluginGrantDeclined)
+	s.PluginDisabled = cleanKeys(saved.PluginDisabled)
 	return s
 }
 
@@ -188,6 +189,8 @@ func (a *App) LoadSettings() {
 	// 那份记录永远不会被 Authorize 认可。
 	a.PluginGrants = cleanPluginGrants(s.PluginGrants)
 	a.PluginGrantDeclined = cleanPluginGrants(s.PluginGrantDeclined)
+	// 停用记录只按插件名，去空去重即可。
+	a.PluginDisabled = cleanKeys(s.PluginDisabled)
 	// 这里只记用户选过的档位：真正的缩放要读屏幕工作区，而 mygo.Screen 只在
 	// App.Run 之后可用，所以留给窗口创建时解析（root.Run）。没有保存过档位
 	// 时保持 0，表示按屏幕自动推导。
@@ -243,6 +246,7 @@ func (a *App) savePreferences() {
 		PluginDeclined:      a.PluginDeclined,
 		PluginGrants:        a.PluginGrants,
 		PluginGrantDeclined: a.PluginGrantDeclined,
+		PluginDisabled:      a.PluginDisabled,
 	}
 	// 自动档位不写字段，让下次启动继续按屏幕推导：写死后换屏就不会再自动适配。
 	if a.UIScaleChoice > 0 {

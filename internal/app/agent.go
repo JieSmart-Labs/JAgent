@@ -382,12 +382,15 @@ func (a *App) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 	res := a.executeTool(callCtx, call, turn.skills)
 	// PostToolUse / PostToolUseFailure 在写回结果之前跑：插件给出的文本替换
 	// 结果正文，IsError 保持不变。这两个事件不能阻断已经发生的调用，因此
-	// deny / ask 只记日志，不改状态。
+	// deny / ask 只记日志，不改状态。成功与失败用不同载荷键（result / error），
+	// 插件不必再靠事件名猜这次调用成没成。
 	postEvent := plugins.HookPostToolUse
+	postPayload := a.toolHookResultPayload(call, res.Text)
 	if res.IsError {
 		postEvent = plugins.HookPostToolUseFailure
+		postPayload = a.toolHookPayload(call, res.Text)
 	}
-	outcome := a.runHooks(ctx, postEvent, plugins.HookDecisionAllow, a.toolHookPayload(call, res.Text))
+	outcome := a.runHooks(ctx, postEvent, plugins.HookDecisionAllow, postPayload)
 	if outcome.Decision != plugins.HookDecisionAllow {
 		logx.Warnf("plugin", "%s %s decision %s ignored: only text can be rewritten", call.Name, postEvent, outcome.Decision)
 	}

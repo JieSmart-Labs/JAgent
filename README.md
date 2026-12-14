@@ -153,7 +153,7 @@ MyGo 原生 UI 桌面应用，毛玻璃风格的 Agent 工作区：系统视窗�
 - **可执行组件**（`main` + `runtime`，`node` 或 `exec`）是可选的。首次加载会弹一次信任确认：插件进程以你的账号权限运行，能读写你能读写的任何文件、能访问网络，宿主不做沙箱。拒绝后插件降级为仅声明式组件——技能、子代理、MCP 照常可用，代码不运行。确认态按「插件名@版本」记住，升级版本后重新询问。
 - **工具**：插件进程通过 `tools/list` / `tools/call` 提供工具，宿主以 `plugin__<插件>__<工具>` 暴露给模型，总量上限 64。插件工具默认需要审批。
 - **hook**：清单 `hooks` 声明要拦截的事件，可选 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`PostToolUseFailure`、`Stop`。插件回 `allow` / `ask` / `deny`，宿主只接受收紧（`allow < ask < deny`）；`PostToolUse` 可以改写结果文本，`Stop` 可以要求再跑一轮（最多 3 次）。单次超时 5 秒、整链 5 秒总预算，超时按放行处理，不拖住回合。载荷只放工具名、参数、工作区与会话标识，长文本裁到 8KB，凭据字段先抹掉。
-- **宿主通道**：`sessions/list` / `read` / `send` 与 `notifications/show` 要在 `grants` 里声明，并在首次使用时由你批准。授权框默认「不允许」；批准写在 `settings.json`，拒绝后通道保持关闭且不再询问。授予会话权限等于允许插件读写你所有会话。
+- **宿主通道**：`sessions/list` / `read` / `send` / `update` 与 `notifications/show` 要在 `grants` 里声明，并在首次使用时由你批准。`sessions/send` 返回 `messageId`，`sessions/update` 用它原地改写本插件自己写入的那条消息（只允许改自己的），够做「进行中 → 完成」两阶段进度；`sessions/read` 对当前会话附带上下文占用、轮数、工具数等指标。插件消息不进模型上下文。授权框默认「不允许」；批准写在 `settings.json`，拒绝后通道保持关闭且不再询问。授予会话权限等于允许插件读写你所有会话。
 
 `/plugins` 列出插件、状态与诊断，`/plugins reload` 重扫并重载；设置 → 插件分区是同一份内容的只读视图。写插件的完整说明见 `docs/development.md`，范围与未做项见 `docs/specs/plugin-platform/`。
 

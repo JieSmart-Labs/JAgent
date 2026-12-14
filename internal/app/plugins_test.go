@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"jagent/internal/config"
 )
 
 // writePluginDir 在 root/name 下建插件目录并写入 plugin.json 与可选组件。
@@ -81,6 +83,8 @@ func TestLoadPluginsMergesComponents(t *testing.T) {
 	}
 
 	a.LoadPlugins()
+	// MCP 服务器与代码共用信任闸门：信任后才并入。
+	a.PluginTrust = []string{config.PluginTrustKey("demo", "0.0.0")}
 	a.LoadSkills()
 	a.LoadAgentDefs()
 
@@ -152,6 +156,8 @@ func TestMergedMCPConfigWins(t *testing.T) {
 	writePluginDir(t, root, "demo", `{"name":"demo","mcpServers":{"shared":{"command":"plugin-cmd"}}}`)
 	a.McpServers = []McpServerConfig{{Name: "shared", Command: "config-cmd", Enabled: true}}
 	a.LoadPlugins()
+	// 插件声明的 MCP 服务器要先过信任闸门才会参与合并。
+	a.PluginTrust = []string{config.PluginTrustKey("demo", "0.0.0")}
 	merged, diags := a.mergedMCPServers()
 	if len(merged) != 1 || merged[0].Command != "config-cmd" {
 		t.Fatalf("merged = %+v", merged)

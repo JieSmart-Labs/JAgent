@@ -23,7 +23,7 @@
   main.js | ./bin/<binary>           # 可选；runtime 为 node 或 exec 时由进程层启动
 ```
 
-发现顺序由 `Roots(workspace, home)` 给出：工作区在前，用户目录在后。`Discover` 遍历时只认目录，隐藏目录与非目录跳过；同名插件后到者被跳过并记一条 `Verbosef`。
+发现顺序由 `Roots(workspace, home)` 给出：工作区在前，用户目录在后。`Discover(workspace, roots, disabled)` 遍历时只认目录，隐藏目录与非目录跳过；同名插件后到者被跳过并记一条 `Verbosef`。`disabled` 是用户停用的插件名集合（nil 表示没有停用），命中的插件照样进结果并带 `Disabled=true`——设置页要能列出它、让用户重新启用，但它的组件与进程都不加载。判断插件是否可用统一走 `Plugin.Usable()`（清单正常且未停用）；`OK(list)` 也按它过滤。
 
 ## 清单校验
 
@@ -41,10 +41,15 @@
 
 诊断的 `Field` 是清单里的字段路径（如 `mcpServers.demo.command`），`Problem` 是中文原因。调用方只按 `State` 决定是否使用组件，不使用 `Manifest` 里可能残留的字段。
 
+诊断分两类：默认是错误（阻止加载，`State` 为 `invalid`）；`Warning` 为真的是警告（不阻止加载，`State` 仍可能为 `ok`）。目前唯一产生警告的是顶层未知字段——把 `hooks` 写成 `hook`、`grants` 写成 `grant` 时插件会静默失效，`unknownTopLevelFields` 会指出来并用 `closeFieldName` 提示只差一个编辑距离的已知字段名。新增清单字段时必须同步 `knownTopLevelFields`，否则它会变成一条警告。
+
+清单校验只看**进程行为相关**的字段（`version`/`main`/`runtime`/`grants`/`hooks`/`mcpServers`）来做「要不要重建进程」的判断，精确口径在 `internal/app/plugin_runtime.go` 的 `pluginManifestFingerprint`。
+
 ## 组件并入
 
 - `Skills(list)` / `Agents(list)` 返回插件声明且存在于目录里的路径，由调用方追加到自带目录**末尾**，因此同名技能与子代理由工作区、用户目录先到先得，插件最弱。
 - `MergeMCP(configured, list)` 返回配置在前、插件在后的合并列表；同名时配置胜出，插件那条被跳过并返回一条诊断。**合并结果不写回 `config.json`**——配置是持久化契约，卸载插件后不该留孤儿条目。
+- **本包不做信任判断**。MCP 服务器与代码组件共用同一个信任闸门（`Plugin.HasExecutable()`），过滤在 `internal/app`：`mergedMCPServers`、`PluginServers`、`PluginServerSource` 都走 `trustedPlugins()`，未信任插件的服务器不并入。插件只要写 `mcpServers` 就能让宿主按清单起子进程，把这个当纯声明会绕过整条确认链。
 - `ComponentCount` 供 `/plugins` 与设置页统计；`NameForPath` 给某个技能或子代理路径反查所属插件。
 
 ## 插件进程
@@ -55,7 +60,7 @@
 |---|---|
 | `transport.go` | `Transport`：请求/响应、通知、插件→宿主的请求；待答表按 id 索引；ctx 取消发 `notifications/cancelled` 并立刻返回 |
 | `proc.go` | `Process`：`Start`/`Stop`/`Close`、`ProcState`、激活 10 秒与关闭 3 秒时限、5 分钟 3 次崩溃预算 |
-| `tools.go` | `Tools`：`List`（`tools/list` → `[]tool.Spec`）、`Call`（`tools/call` → `tool.Result`）、`OnToolsChanged` |
+| `tools.go` | `Tools`：`List`（`tools/list` → `[]tool.Spec`）、`Call`（`tools/call` → `tool.Result`）、`OnToolsChanged`；`List` 对缺失的 `inputSchema` 补空对象 schema（与 MCP 同规则，否则请求体出现 `"parameters": null`） |
 | `toolname.go` | `PluginToolName` / `SplitPluginToolName`：拼出与拆回 `plugin__<插件>__<工具>`，清洗非法字符并压到 64 字符内 |
 
 约定：
@@ -115,7 +120,8 @@
 - **询问顺序**：未声明 → 直接回 `grant_not_declared`，不弹框；声明未批准且没拒绝过 → 弹一次授权框；批准 → `Set(true)` 并写偏好；拒绝 → `Set(false)`、写拒绝列表并落盘。拒绝记录存在时不再询问，通道保持关闭。超时（20 秒，短于 Transport 的 30 秒应答窗口）或没有窗口按「这次没批准」处理，不写拒绝列表，下次仍会问。
 - **拒绝码怎么到插件**：`Process.OnRequest` 的适配层只把 `error.Error()` 写进 JSON-RPC `error.message`，没有 data 字段，因此拒绝码以方括号前缀拼在文案开头，例如 `[grant_not_approved] 插件 demo 的 sessions.read 通道已被你拒绝…`。插件按前缀取值，不匹配后面的中文。
 - **审计**：每次批准或撤销写一条 `logx.Noticef`，只有插件名与 grant，不含会话标题、消息正文或通知正文。授权框文案在 `app.PluginGrantMessage` / `PluginGrantTitle`，按 spec 第 9 节写清「grant 只控制宿主通道，不改变插件进程已有的文件与网络权限」。
-- **来源标注**：`sessions/send` 写入的消息 `Source = "plugin:<插件名>"`；`internal/ui/chat` 对它按用户气泡渲染，并在气泡上方加一行「来自插件 <名>」。
+- **来源标注**：`sessions/send` 写入的消息 `Source = "plugin:<插件名>"`；`internal/ui/chat` 对它按用户气泡渲染，并在气泡上方加一行「来自插件 <名>」。正文以 `[进行中]` / `[完成]` / `[失败]` 开头时改渲染成一行状态卡（图标 + 状态 + 可点链接），不出复制与编辑按钮。`internal/chat/RequestHistory` 按 `plugin:` 来源跳过，插件消息不进模型上下文。
+- **两阶段进度**：`sessions/send` 的返回值带 `messageId`；`sessions/update`（同样用 `sessions.write`）按它原地改写正文。`pluginSessionsUpdate` 校验 `Source == "plugin:<插件名>"`，别的插件或用户的消息一律拒绝（码 `not_owner`）。改写必须同时清空 `Parts`（`applyPluginText`）：`ConversationByID` 会用 `Parts` 重建 `Text`，只改 `Text` 会被下次读库覆盖回去。
 
 ## 测试
 

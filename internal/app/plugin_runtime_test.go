@@ -129,9 +129,9 @@ func TestPluginTrustDialogAdvance(t *testing.T) {
 	if !a.TrustOpen || a.TrustPlugin != "one" {
 		t.Fatalf("open=%v plugin=%q", a.TrustOpen, a.TrustPlugin)
 	}
-	name, version := a.PluginTrustTarget()
-	if name != "one" || version != "1.0.0" {
-		t.Fatalf("target = %q,%q", name, version)
+	name, version, hasCode := a.PluginTrustTarget()
+	if name != "one" || version != "1.0.0" || !hasCode {
+		t.Fatalf("target = %q,%q,%v", name, version, hasCode)
 	}
 	a.ResolvePluginTrustChoice(false)
 	if !a.TrustOpen || a.TrustPlugin != "two" {
@@ -176,8 +176,8 @@ func TestSyncPluginToolsRegistersWithPrefix(t *testing.T) {
 	proc := plugins.NewProcess(a.Plugins[0], plugins.ProcessOptions{})
 	a.PluginProcs = []*pluginRuntime{{plugin: a.Plugins[0], proc: proc, tools: nil}}
 
-	// tools 为 nil 时 syncPluginTools 应安全跳过（进程不是 running）。
-	a.syncPluginTools()
+	// tools 为 nil 或进程不是 running 时，采集应安全跳过。
+	a.applyPluginTools(a.collectPluginTools(a.PluginProcs))
 	if got := a.PluginToolCount(); got != 0 {
 		t.Fatalf("count = %d, want 0", got)
 	}
@@ -200,8 +200,8 @@ func TestSyncPluginToolsRegistersWithPrefix(t *testing.T) {
 	if !ok || entry.Source != tool.SourcePlugin || entry.Owner != "demo" {
 		t.Fatalf("entry = %+v ok=%v", entry, ok)
 	}
-	if got := pluginToolNameOf(full); got != "search" {
-		t.Fatalf("original tool name = %q", got)
+	if _, name, ok := plugins.SplitPluginToolName(full); !ok || name != "search" {
+		t.Fatalf("original tool name = %q, ok=%v", name, ok)
 	}
 }
 
@@ -210,7 +210,7 @@ func TestPluginToolLimitTruncates(t *testing.T) {
 	if pluginToolLimit != 64 {
 		t.Fatalf("limit = %d, want 64", pluginToolLimit)
 	}
-	// 截断逻辑在 syncPluginTools 里；这里用注册表直接验证边界行为：装 70 条，
+	// 截断逻辑在 applyPluginTools 里；这里用注册表直接验证边界行为：装 70 条，
 	// 手工截到 64，确认剩下的都还在、被砍的都是字典序靠后的。
 	total := 70
 	names := make([]string, 0, total)
@@ -326,13 +326,13 @@ func TestPluginRequestHandlerRejectsChannels(t *testing.T) {
 	}
 }
 
-// TestPluginToolNameOfFallback 检查拆不开的名字原样返回。
-func TestPluginToolNameOfFallback(t *testing.T) {
-	if got := pluginToolNameOf("plugin__demo__search"); got != "search" {
-		t.Fatalf("got %q", got)
+// TestSplitPluginToolNameFallback 检查拆不开的名字返回 ok=false。
+func TestSplitPluginToolNameFallback(t *testing.T) {
+	if _, name, ok := plugins.SplitPluginToolName("plugin__demo__search"); !ok || name != "search" {
+		t.Fatalf("got %q ok=%v", name, ok)
 	}
-	if got := pluginToolNameOf("plain"); got != "plain" {
-		t.Fatalf("got %q", got)
+	if _, _, ok := plugins.SplitPluginToolName("plain"); ok {
+		t.Fatal("plain name should not split")
 	}
 }
 

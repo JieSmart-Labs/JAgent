@@ -7,7 +7,7 @@ import (
 )
 
 // 确认框的目标类型：会话、项目、归档会话、提供商、模型、MCP 服务器、
-// 外挂语音引擎的删除与安装，以及需要二次同意的语音语言。
+// 外挂语音引擎的删除与安装、需要二次同意的语音语言，以及插件卸载。
 const (
 	ConfirmConversation = iota
 	ConfirmProject
@@ -19,6 +19,7 @@ const (
 	ConfirmSherpaRedownload
 	ConfirmSherpaInstall
 	ConfirmRemoteLocale
+	ConfirmPlugin
 )
 
 // ConfirmDestructive 报告当前确认是不是删除类操作，视图据此决定按钮措辞与
@@ -123,6 +124,8 @@ func (a *App) ConfirmDelete() {
 		a.RemoveModel()
 	case ConfirmMCPServer:
 		a.RemoveMCPServer(index)
+	case ConfirmPlugin:
+		a.UninstallPlugin(id)
 	case ConfirmSherpa:
 		a.RemoveSherpa()
 	case ConfirmSherpaRedownload:

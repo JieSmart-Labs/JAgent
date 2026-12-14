@@ -292,8 +292,12 @@ func redactHookText(text string) string {
 }
 
 // toolHookPayload 构造工具事件的载荷：只放工具名、参数 JSON、工作区路径与
-// 错误文本。参数里的凭据字段会被隐藏，长文本由 truncateHookPayload 裁到
-// 8KB；会话历史正文不在这里出现。
+// 结果或错误文本。参数里的凭据字段会被隐藏，长文本由 truncateHookPayload 裁
+// 到 8KB；会话历史正文不在这里出现。
+//
+// 成功与失败用不同的键：成功结果进 result，失败原因进 error。两处共用 error
+// 会让插件分不清这次调用到底成功还是失败——PostToolUse 与 PostToolUseFailure
+// 是不同事件，但载荷本身也必须自洽。errText 为空表示成功。
 func (a *App) toolHookPayload(call *ToolCall, errText string) map[string]any {
 	payload := map[string]any{
 		"tool":      call.Name,
@@ -302,6 +306,17 @@ func (a *App) toolHookPayload(call *ToolCall, errText string) map[string]any {
 	}
 	if errText != "" {
 		payload["error"] = errText
+	}
+	return payload
+}
+
+// toolHookResultPayload 构造一次成功工具调用的载荷：输出放在 result 键下。
+func (a *App) toolHookResultPayload(call *ToolCall, result string) map[string]any {
+	payload := map[string]any{
+		"tool":      call.Name,
+		"arguments": redactHookArguments(ToolArguments(call)),
+		"workspace": a.WorkspaceRoot,
+		"result":    result,
 	}
 	return payload
 }

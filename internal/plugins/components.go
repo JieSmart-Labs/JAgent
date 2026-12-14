@@ -14,7 +14,7 @@ import (
 func Skills(list []Plugin) []string {
 	var dirs []string
 	for _, p := range list {
-		if p.State != StateOK || p.Manifest.Skills == "" {
+		if !p.Usable() || p.Manifest.Skills == "" {
 			continue
 		}
 		dirs = append(dirs, filepath.Join(p.Dir, p.Manifest.Skills))
@@ -26,7 +26,7 @@ func Skills(list []Plugin) []string {
 func Agents(list []Plugin) []string {
 	var dirs []string
 	for _, p := range list {
-		if p.State != StateOK || p.Manifest.Agents == "" {
+		if !p.Usable() || p.Manifest.Agents == "" {
 			continue
 		}
 		dirs = append(dirs, filepath.Join(p.Dir, p.Manifest.Agents))
@@ -53,7 +53,7 @@ func MergeMCP(configured []config.MCPServer, list []Plugin) MCPMerge {
 	}
 	merge := MCPMerge{Servers: out}
 	for _, p := range list {
-		if p.State != StateOK {
+		if !p.Usable() {
 			continue
 		}
 		for _, name := range sortedServerNames(p.Manifest.MCPServers) {
@@ -76,7 +76,7 @@ func MergeMCP(configured []config.MCPServer, list []Plugin) MCPMerge {
 func PluginMCPServerNames(list []Plugin) map[string]string {
 	out := make(map[string]string)
 	for _, p := range list {
-		if p.State != StateOK {
+		if !p.Usable() {
 			continue
 		}
 		for name := range p.Manifest.MCPServers {
@@ -96,7 +96,7 @@ func NameForPath(list []Plugin, path string) (string, bool) {
 	}
 	clean := filepath.Clean(path)
 	for _, p := range list {
-		if p.State != StateOK {
+		if !p.Usable() {
 			continue
 		}
 		if insideDir(p.Dir, clean) {
@@ -109,7 +109,7 @@ func NameForPath(list []Plugin, path string) (string, bool) {
 // ComponentCount 统计一个插件带来的声明式组件数量：技能目录、子代理目录与
 // MCP 服务器各计一项，用于 /plugins 与设置页的一行摘要。
 func ComponentCount(p Plugin) (skills, agents, servers int) {
-	if p.State != StateOK {
+	if !p.Usable() {
 		return 0, 0, 0
 	}
 	if p.Manifest.Skills != "" {

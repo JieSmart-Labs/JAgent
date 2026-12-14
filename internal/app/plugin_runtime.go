@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
+	"time"
 
 	"jagent/internal/config"
 	"jagent/internal/logx"
@@ -59,9 +61,13 @@ func (a *App) PluginToolCount() int {
 	return a.pluginToolCount
 }
 
-// reconcilePluginProcs 让进程表与当前发现结果对齐：清单不再可用或已从目录
-// 消失的插件关掉进程，新增的已信任插件起进程，崩溃到 stopped 的重新尝试。
-// 调用点在 /plugins reload：重扫之后、技能与 MCP 都刷新完之后。
+// reconcilePluginProcs 让进程表与当前发现结果对齐：清单不再可用、已从目录
+// 消失、或清单内容变了的插件关掉进程，新增的已信任插件起进程，崩溃到 stopped
+// 的重新尝试。调用点在 /plugins reload：重扫之后、技能与 MCP 都刷新完之后。
+//
+// 清单比对按指纹而不是只看名字：只判名字会让升级版本、改 grants、改 hooks 之后
+// 进程继续跑旧清单，用户点了「信任新版」也不生效，新版删掉的 grant 还会按旧
+// 清单放行。指纹变了就关掉进程，交给后面的 StartPlugins 按新清单重起。
 func (a *App) reconcilePluginProcs() {
 	current := make(map[string]*plugins.Plugin, len(a.Plugins))
 	for i := range a.Plugins {
@@ -70,13 +76,23 @@ func (a *App) reconcilePluginProcs() {
 	kept := make([]*pluginRuntime, 0, len(a.PluginProcs))
 	for _, rt := range a.PluginProcs {
 		p, ok := current[rt.plugin.Name]
-		// 插件消失、变成非法清单、或去掉了 main/runtime 时，进程没有继续存在
-		// 的理由：关掉，工具随之从注册表撤下。
-		if !ok || p.State != plugins.StateOK || p.Manifest.Main == "" || p.Manifest.Runtime == "" {
+		// 插件消失、变成非法清单、或去掉了代码组件时，进程没有继续存在的理由：
+		// 关掉，工具随之从注册表撤下。只管代码组件——声明式 MCP 服务器不进
+		// 进程表，与信任判定分开。
+		if !ok || !p.HasCode() {
 			if err := rt.proc.Close(); err != nil {
 				logx.Warnf("plugin", "%s close: %s", rt.plugin.Name, logx.SafeError(err))
 			}
 			logx.Infof("plugin", "%s removed from discovery, process closed", rt.plugin.Name)
+			continue
+		}
+		if pluginManifestFingerprint(rt.plugin) != pluginManifestFingerprint(*p) {
+			if err := rt.proc.Close(); err != nil {
+				logx.Warnf("plugin", "%s close: %s", rt.plugin.Name, logx.SafeError(err))
+			}
+			logx.Noticef("plugin", "%s manifest changed, process closed for restart", rt.plugin.Name)
+			// 清单变了，那份旧的信任是对旧清单给的，清掉让用户重答一次。
+			a.invalidatePluginTrust(rt.plugin.Name, rt.plugin.Manifest.Version)
 			continue
 		}
 		kept = append(kept, rt)
@@ -85,20 +101,57 @@ func (a *App) reconcilePluginProcs() {
 	a.refreshPluginHookMask()
 	a.StartPlugins()
 	a.RestartStoppedPlugins()
-	a.syncPluginTools()
+	a.refreshPluginTools()
+}
+
+// pluginManifestFingerprint 把影响进程行为的清单字段拼成一行指纹。版本、入口、
+// 运行时、grants、hooks 与声明的 MCP 服务器变了都要重建进程；描述、技能目录
+// 这类只影响声明式组件的字段不算。
+func pluginManifestFingerprint(p plugins.Plugin) string {
+	servers := make([]string, 0, len(p.Manifest.MCPServers))
+	for name, srv := range p.Manifest.MCPServers {
+		servers = append(servers, name+"="+srv.Command+"|"+srv.URL+"|"+strings.Join(srv.Args, ","))
+	}
+	sort.Strings(servers)
+	grants := append([]string(nil), p.Manifest.Grants...)
+	sort.Strings(grants)
+	hooks := append([]string(nil), p.Manifest.Hooks...)
+	sort.Strings(hooks)
+	return strings.Join([]string{
+		p.Manifest.Version,
+		p.Manifest.Main,
+		p.Manifest.Runtime,
+		strings.Join(grants, ","),
+		strings.Join(hooks, ","),
+		strings.Join(servers, ";"),
+	}, "\x00")
+}
+
+// invalidatePluginTrust 清掉一个插件某个版本的信任与拒绝记录，让它在下次
+// 加载时重新询问。清单内容变了但版本号没升时用它：旧信任对应的是旧清单。
+func (a *App) invalidatePluginTrust(name, version string) {
+	key := config.PluginTrustKey(name, version)
+	before := len(a.PluginTrust) + len(a.PluginDeclined)
+	a.PluginTrust = removeKey(a.PluginTrust, key)
+	a.PluginDeclined = removeKey(a.PluginDeclined, key)
+	if len(a.PluginTrust)+len(a.PluginDeclined) != before {
+		logx.Noticef("plugin", "cleared stale trust for %s after manifest change", key)
+		a.savePreferences()
+	}
 }
 
 // StartPlugins 为当前发现结果里可执行的插件起进程。顺序在 StartMCP 之后：
 // 声明式组件（技能、子代理、MCP）先就位，插件进程随后，这样插件在激活时
 // 看到的宿主状态已经是完整的。
 //
-// 只处理清单状态正常、声明了 main + runtime、且用户已信任的插件；其余插件
-// 降级为仅声明式组件。重复调用安全：已在跑的插件跳过。
+// 只处理清单状态正常、带代码组件（main + runtime）、且用户已信任的插件；
+// 其余插件降级为仅声明式组件。MCP 服务器的信任闸门在 mergedMCPServers，
+// 这里只管进程。重复调用安全：已在跑的插件跳过。
 func (a *App) StartPlugins() {
 	trusted := a.pluginTrustSet()
 	var started int
 	for _, p := range a.Plugins {
-		if p.State != plugins.StateOK || p.Manifest.Main == "" || p.Manifest.Runtime == "" {
+		if !p.HasCode() {
 			continue
 		}
 		if !trusted[config.PluginTrustKey(p.Name, p.Manifest.Version)] {
@@ -115,7 +168,7 @@ func (a *App) StartPlugins() {
 		logx.Noticef("plugin", "started %d plugin processes", started)
 	}
 	// 进程起来后立刻同步一次工具表，让首个回合就能看到插件工具。
-	a.syncPluginTools()
+	a.refreshPluginTools()
 }
 
 // startPlugin 起一个插件进程并挂上工具通道。启动失败只记日志：一个坏插件
@@ -143,63 +196,97 @@ func (a *App) startPlugin(p plugins.Plugin) {
 }
 
 // onPluginToolsChanged 在插件工具表变化后请求一次重建。它可能来自插件读取
-// 协程，因此经 onMain 回到主线程再改注册表。
+// 协程，随时可能发生，所以只发一个不阻塞的刷新请求。
 func (a *App) onPluginToolsChanged(name string) {
 	logx.Verbosef("plugin", "%s tool list changed", name)
-	a.onMain(func() { a.syncPluginTools() })
+	a.refreshPluginTools()
 }
 
-// syncPluginTools 用所有在跑插件当前的工具表整批替换注册表里的插件来源。
-// 列表没变时 replaceSource 是空操作，因此可以无条件调用。
-func (a *App) syncPluginTools() {
-	reg := a.toolRegistry()
+// pluginToolsListTimeout 是向单个插件请求 tools/list 的上限。tools/list 走
+// 子进程的读写协程，插件卡住时没有这条上限就会把发起方一起拖住；MCP 侧同类
+// 请求同样是固定上限。超时只影响这一个插件，其余插件的工具照常登记。
+const pluginToolsListTimeout = 5 * time.Second
+
+// refreshPluginTools 重建插件工具表：采集在后台协程上做（`tools/list` 是会
+// 等待子进程应答的 IO，不能在主线程上等），结果经 onMain 回主线程写注册表。
+//
+// 代数用来丢弃过期结果：每次刷新先递增代数，回调时发现代数已变就放弃这次
+// 结果，避免两次刷新交错时旧结果覆盖新结果（例如插件先报 list_changed 又
+// 退出）。调用方可以在任何线程调用。
+func (a *App) refreshPluginTools() {
+	gen := a.pluginToolsGen.Add(1)
+	// 采集前先在主线程取一份进程快照：PluginProcs 只在主线程改，后台协程直接
+	// 读切片会与停插件、卸载交错。
+	var snapshot []*pluginRuntime
+	a.onMainSync(func() {
+		snapshot = append(snapshot, a.PluginProcs...)
+	})
+	go func() {
+		defer a.Guard("plugin", "采集插件工具表")()
+		entries := a.collectPluginTools(snapshot)
+		a.onMain(func() {
+			if a.pluginToolsGen.Load() != gen {
+				// 有更新的刷新在跑，这次结果已过期。
+				return
+			}
+			a.applyPluginTools(entries)
+		})
+	}()
+}
+
+// collectPluginTools 逐个向在跑的插件请求工具表并拼成注册表条目。单个插件
+// 失败或超时只跳过它自己，不影响其它插件。工具名在进注册表时改成
+// plugin__<插件>__<工具>，但执行时用的是插件给出的原名——拼装会清洗非法字符
+// （点号、斜杠、中文、超长截断），拿清洗后的名字回传插件会找不到工具。
+func (a *App) collectPluginTools(procs []*pluginRuntime) []tool.Entry {
 	entries := make([]tool.Entry, 0, 32)
-	for _, rt := range a.PluginProcs {
+	for _, rt := range procs {
 		if rt.proc.State() != plugins.ProcRunning {
 			continue
 		}
-		specs, err := rt.tools.List(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), pluginToolsListTimeout)
+		specs, err := rt.tools.List(ctx)
+		cancel()
 		if err != nil {
 			logx.Warnf("plugin", "%s tools list: %s", rt.plugin.Name, logx.SafeError(err))
 			continue
 		}
 		for _, spec := range specs {
-			full := plugins.PluginToolName(rt.plugin.Name, spec.Name)
+			original := spec.Name
+			full := plugins.PluginToolName(rt.plugin.Name, original)
 			if full == "" {
 				continue
 			}
 			spec.Name = full
-			fullName := spec.Name
 			pluginTools := rt.tools
 			entries = append(entries, tool.Entry{
 				Spec:   spec,
 				Source: tool.SourcePlugin,
 				Owner:  rt.plugin.Name,
 				Handle: func(ctx context.Context, in tool.Input) tool.Result {
-					return pluginTools.Call(ctx, pluginToolNameOf(fullName), ToolArguments(in.Call))
+					return pluginTools.Call(ctx, original, ToolArguments(in.Call))
 				},
 			})
 		}
 	}
+	return entries
+}
+
+// applyPluginTools 把采集结果整批写进注册表。只在主线程调用：注册表只在主
+// 线程重建是既有约定。列表没变时 ReplaceSource 是空操作。
+func (a *App) applyPluginTools(entries []tool.Entry) {
 	if len(entries) > pluginToolLimit {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Spec.Name < entries[j].Spec.Name })
 		logx.Warnf("plugin", "plugin tools exceed %d, truncating %d", pluginToolLimit, len(entries)-pluginToolLimit)
 		entries = entries[:pluginToolLimit]
 	}
+	reg := a.toolRegistry()
 	for _, skipped := range reg.ReplaceSource(tool.SourcePlugin, entries) {
 		logx.Warnf("tool", "plugin tool %q skipped: name already registered", skipped)
 	}
 	a.pluginToolsMu.Lock()
 	a.pluginToolCount = len(entries)
 	a.pluginToolsMu.Unlock()
-}
-
-// pluginToolNameOf 从 plugin__<插件>__<工具> 取回插件侧的原始工具名。
-func pluginToolNameOf(full string) string {
-	if _, name, ok := plugins.SplitPluginToolName(full); ok {
-		return name
-	}
-	return full
 }
 
 // StopPlugins 关闭全部插件进程并清空进程表。先 deactivate 再强杀，与 MCP
@@ -236,7 +323,7 @@ func (a *App) RestartStoppedPlugins() {
 				logx.Warnf("plugin", "%s restart: %s", rt.plugin.Name, logx.SafeError(err))
 				return
 			}
-			a.onMain(func() { a.syncPluginTools() })
+			a.refreshPluginTools()
 		}(rt)
 	}
 }
@@ -250,10 +337,13 @@ func (a *App) pluginTrustSet() map[string]bool {
 	return set
 }
 
-// pluginNeedsTrust 报告一个插件是否需要弹信任确认：清单正常、带可执行组件，
-// 且这次「插件名@版本」既没被信任过也没被拒绝过。
+// pluginNeedsTrust 报告一个插件是否需要弹信任确认：带可执行内容（代码组件或
+// MCP 服务器），且这次「插件名@版本」既没被信任过也没被拒绝过。
+//
+// MCP 服务器与代码组件共用同一个闸门：插件在清单里写一段 command，宿主就会
+// 按它起子进程，风险与插件自己的代码相同，不能因为「只是声明」就跳过确认。
 func (a *App) pluginNeedsTrust(p plugins.Plugin) bool {
-	if p.State != plugins.StateOK || p.Manifest.Main == "" || p.Manifest.Runtime == "" {
+	if !p.HasExecutable() {
 		return false
 	}
 	key := config.PluginTrustKey(p.Name, p.Manifest.Version)
@@ -269,9 +359,12 @@ func (a *App) pluginNeedsTrust(p plugins.Plugin) bool {
 }
 
 // PendingTrustPlugin 返回下一个待确认的插件，没有时返回 nil。界面按它显示
-// 信任弹框，一次只问一个，答完再问下一个。
+// 信任弹框，一次只问一个，答完再问下一个。停用的插件不问：用户已经决定不用它。
 func (a *App) PendingTrustPlugin() *plugins.Plugin {
 	for i := range a.Plugins {
+		if a.Plugins[i].Disabled {
+			continue
+		}
 		if a.pluginNeedsTrust(a.Plugins[i]) {
 			return &a.Plugins[i]
 		}
@@ -279,8 +372,9 @@ func (a *App) PendingTrustPlugin() *plugins.Plugin {
 	return nil
 }
 
-// ResolvePluginTrust 记录用户对一个插件代码的态度。同意后该插件会被起进程
-// （如果应用已就绪），拒绝则降级为仅声明式组件两处都不再询问。
+// ResolvePluginTrust 记录用户对一个插件可执行内容的态度。同意后代码组件会
+// 起进程、声明的 MCP 服务器会连上；拒绝则两者都不运行，技能与子代理照常。
+// 两处都不再询问同一个「插件名@版本」。
 func (a *App) ResolvePluginTrust(name string, allow bool) {
 	var target *plugins.Plugin
 	for i := range a.Plugins {
@@ -301,11 +395,15 @@ func (a *App) ResolvePluginTrust(name string, allow bool) {
 		a.PluginTrust = removeKey(a.PluginTrust, key)
 		a.PluginDeclined = appendUniqueKey(a.PluginDeclined, key)
 		logx.Noticef("plugin", "declined execution for %s; declarative components only", key)
+		// 拒绝必须真正停下已经在跑的东西，否则用户刚点「不运行」，旧代码还在跑。
+		a.stopPluginProc(name)
 	}
 	a.savePreferences()
 	if allow {
 		a.StartPlugins()
 	}
+	// MCP 服务器是否并入取决于信任，允许与拒绝都要重连一次。
+	a.ReloadMCP()
 }
 
 // removeKey 去掉列表里的一个键，返回新切片。

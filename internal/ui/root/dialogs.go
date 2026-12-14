@@ -37,6 +37,8 @@ func confirmLabel(a *app.App) string {
 		return "仍然使用"
 	case app.ConfirmSherpaRedownload, app.ConfirmSherpaInstall:
 		return "下载"
+	case app.ConfirmPlugin:
+		return "卸载"
 	default:
 		return "删除"
 	}
@@ -67,6 +69,12 @@ func confirmCopy(a *app.App) (string, string) {
 			"」的模型列表中移除。此操作不可撤销。"
 	case app.ConfirmMCPServer:
 		return "删除服务器？", "「" + name + "」会从配置中移除，模型将不再看到它提供的工具。此操作不可撤销。"
+	case app.ConfirmPlugin:
+		dir, scope, ok := a.PluginUninstallTarget(name)
+		if !ok {
+			return app.PluginUninstallTitle(), "「" + name + "」的插件目录会被移到废纸篓。"
+		}
+		return app.PluginUninstallTitle(), app.PluginUninstallMessage(name, dir, scope)
 	case app.ConfirmSherpa:
 		return "删除语音引擎？", "「" + name + "」的引擎与模型约 200MB 会从磁盘删除，可以随时重新下载。"
 	case app.ConfirmSherpaRedownload:
@@ -80,19 +88,23 @@ func confirmCopy(a *app.App) (string, string) {
 	}
 }
 
-// trustPluginDialog 是插件代码执行的信任确认框。默认按钮是「不运行」：
-// 没被看着的时候不该有代码跑起来。Escape 与点外部都按不运行处理，与默认
-// 按钮一致。答完由 app 推进到下一个待确认插件。
+// trustPluginDialog 是插件可执行内容的信任确认框。默认按钮是「不运行」：
+// 没被看着的时候不该有代码或 MCP 子进程跑起来。Escape 与点外部都按不运行
+// 处理，与默认按钮一致。答完由 app 推进到下一个待确认插件。
+//
+// AlertDialogWith 在框还开着、尚未作答时返回 -1，它不是一个选择：若把它也
+// 当成「不运行」，弹框会在画出的同一帧被关掉并记下拒绝，用户根本看不到
+// 问题。只有点击（0/1）与 Escape（AlertDismissed）才是答案。
 func trustPluginDialog(a *app.App, c *ui.Context) {
 	if !a.TrustOpen {
 		return
 	}
-	name, version := a.PluginTrustTarget()
+	name, version, hasCode := a.PluginTrustTarget()
 	if name == "" {
 		a.ResolvePluginTrustChoice(false)
 		return
 	}
-	choice := ui.AlertDialogWith(c, &a.TrustOpen, "运行「"+name+"」的代码？",
+	choice := ui.AlertDialogWith(c, &a.TrustOpen, app.PluginTrustTitle(name, hasCode),
 		app.PluginTrustMessage(name, version),
 		ui.AlertButton{Label: "不运行"},
 		ui.AlertButton{Label: "运行"},
@@ -100,10 +112,7 @@ func trustPluginDialog(a *app.App, c *ui.Context) {
 	switch choice {
 	case 1:
 		a.ResolvePluginTrustChoice(true)
-	case ui.AlertDismissed:
-		// Escape 与点外部等于不运行；清掉待答，避免弹框停在半开状态。
-		a.ResolvePluginTrustChoice(false)
-	default:
+	case 0, ui.AlertDismissed:
 		a.ResolvePluginTrustChoice(false)
 	}
 }
@@ -111,6 +120,8 @@ func trustPluginDialog(a *app.App, c *ui.Context) {
 // grantDialog 是插件宿主通道的授权确认框。默认按钮是「不允许」：没被看着
 // 的时候不该有插件读到会话。Escape 与点外部都按不允许处理，与默认按钮一致。
 // 文案由 app 层给出，按 spec 第 9 节写清 grants 只约束宿主通道。
+//
+// 与信任框同一个约束：-1 是「框还开着」，不是答案，必须忽略。
 func grantDialog(a *app.App, c *ui.Context) {
 	if !a.GrantOpen {
 		return
@@ -128,10 +139,7 @@ func grantDialog(a *app.App, c *ui.Context) {
 	switch choice {
 	case 1:
 		a.ResolvePluginGrantChoice(true)
-	case ui.AlertDismissed:
-		// Escape 与点外部等于不允许；清掉待答，避免弹框停在半开状态。
-		a.ResolvePluginGrantChoice(false)
-	default:
+	case 0, ui.AlertDismissed:
 		a.ResolvePluginGrantChoice(false)
 	}
 }

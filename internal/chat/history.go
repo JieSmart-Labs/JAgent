@@ -28,6 +28,13 @@ func RequestHistory(conv *Conversation, last *Message) []Message {
 		if conv.SummaryAt > 0 && m.ID != 0 && m.ID <= conv.SummaryAt {
 			continue
 		}
+		// 插件经 sessions/send 写入的消息角色是 user，但它表达的是宿主状态
+		// （报告进度、工具结果之类），不是用户意图。放进历史会让模型把一串
+		// 路径与状态当成用户发言，所以按来源跳过。子代理汇报（Source 为
+		// "agent"）不走这个前缀，仍按用户消息进历史，那是真实的上下文。
+		if strings.HasPrefix(m.Source, "plugin:") {
+			continue
+		}
 		if m.Role == RoleUser {
 			// 只有图片没有文字也能发：模型看得到图，这里不能按文本为空丢掉。
 			if strings.TrimSpace(m.Text) == "" && len(m.Images) == 0 {

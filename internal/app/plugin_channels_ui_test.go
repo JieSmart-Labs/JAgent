@@ -36,6 +36,50 @@ func TestUserMessageHasNoPluginLabel(t *testing.T) {
 	}
 }
 
+// TestPluginStatusCardRender 检查带状态前缀的插件消息渲染成状态卡：显示状态
+// 标签、正文与可点链接，且不出复制/编辑按钮（这条记录由插件两阶段改写）。
+func TestPluginStatusCardRender(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"running", "[进行中] 正在生成报告…", "生成中"},
+		{"done", "[完成] 报告已生成 http://127.0.0.1:8123/a.html", "已完成"},
+		{"failed", "[失败] 写入失败：权限不足", "失败"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := newTester(t)
+			a.Chat.AddSourced(chatUser, tc.text, chatDone, "plugin:reply-report")
+			tt.Frame()
+			if !tt.HasText(tc.want) {
+				t.Fatalf("缺少状态标签 %q：%q", tc.want, tt.Texts())
+			}
+			if !tt.HasText("来自插件 reply-report") {
+				t.Fatalf("缺少来源标注：%q", tt.Texts())
+			}
+			// 状态卡不是用户气泡，不该出现复制与编辑。
+			if tt.HasText("复制") || tt.HasText("编辑") {
+				t.Fatalf("状态卡不该有复制/编辑按钮：%q", tt.Texts())
+			}
+		})
+	}
+}
+
+// TestPluginStatusCardLink 检查完成态把 URL 单独画成链接文本，正文里不残留。
+func TestPluginStatusCardLink(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat.AddSourced(chatUser, "[完成] 报告已生成 http://127.0.0.1:8123/report.html", chatDone, "plugin:demo")
+	tt.Frame()
+	if !tt.HasText("报告已生成") {
+		t.Fatalf("缺少说明文字：%q", tt.Texts())
+	}
+	if !tt.HasText("http://127.0.0.1:8123/report.html") {
+		t.Fatalf("链接文本缺失：%q", tt.Texts())
+	}
+}
+
 // TestGrantDialogCopy 检查授权框文案按 spec 第 9 节说明事实，标题分通道。
 func TestGrantDialogCopy(t *testing.T) {
 	title := PluginGrantTitle("demo", "sessions.read")

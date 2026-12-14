@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,29 @@ type pluginSessionDetail struct {
 	Title     string                 `json:"title"`
 	UpdatedAt int64                  `json:"updatedAt"`
 	Messages  []pluginSessionMessage `json:"messages"`
+	// Metrics 是这条会话的用量与工作量摘要，只在被读的会话正是前台会话时
+	// 才有值；读历史里的旧会话拿不到，缺省为空。
+	Metrics *pluginSessionMetrics `json:"metrics,omitempty"`
+}
+
+// pluginSessionMetrics 是会话工作量的只读摘要，供插件在状态卡里显示进度。
+// 全部取自现成数据：上下文比例复用 ContextPercent，token 来自助手消息上的
+// Usage，轮数与工具数从 Parts 反推，不新增任何内存状态。
+type pluginSessionMetrics struct {
+	// ContextPercent 是下一次请求预计占模型窗口的百分比，取自 ContextPercent。
+	ContextPercent int `json:"contextPercent"`
+	// InputTokens 与 OutputTokens 是最后一条助手回复的用量，即本轮。
+	InputTokens  int `json:"inputTokens"`
+	OutputTokens int `json:"outputTokens"`
+	// CacheHitPercent 是最后一条助手回复的缓存命中占比。
+	CacheHitPercent int `json:"cacheHitPercent"`
+	// Rounds 是本回合模型请求的轮数，取 Parts 里最大的 Round 加一。
+	Rounds int `json:"rounds"`
+	// ToolCalls 是本回合工具调用次数，数 Parts 里带 Tool 的 PartTool。
+	ToolCalls int `json:"toolCalls"`
+	// SessionInput 与 SessionOutput 是整条会话累计的用量。
+	SessionInput  int `json:"sessionInput"`
+	SessionOutput int `json:"sessionOutput"`
 }
 
 // pluginChannelMethods 是宿主接线的全部通道方法，供未知方法分支与测试共用。
@@ -59,6 +83,7 @@ var pluginChannelMethods = map[string]bool{
 	"sessions/list":      true,
 	"sessions/read":      true,
 	"sessions/send":      true,
+	"sessions/update":    true,
 	"notifications/show": true,
 }
 
@@ -76,7 +101,7 @@ func pluginChannelGrant(method string) string {
 	switch method {
 	case "sessions/list", "sessions/read":
 		return plugins.GrantSessionsRead
-	case "sessions/send":
+	case "sessions/send", "sessions/update":
 		return plugins.GrantSessionsWrite
 	case "notifications/show":
 		return plugins.GrantNotifications
@@ -105,6 +130,8 @@ func (a *App) handlePluginChannel(ctx context.Context, p plugins.Plugin, method 
 		return a.pluginSessionsRead(params)
 	case "sessions/send":
 		return a.pluginSessionsSend(p.Name, params)
+	case "sessions/update":
+		return a.pluginSessionsUpdate(p.Name, params)
 	case "notifications/show":
 		return a.pluginNotify(p.Name, params)
 	}
@@ -199,7 +226,76 @@ func (a *App) pluginSessionsRead(params json.RawMessage) (any, error) {
 		Title:     conv.Title,
 		UpdatedAt: conv.UpdatedAt,
 		Messages:  msgs,
+		Metrics:   a.pluginSessionMetricsFor(id),
 	}, nil
+}
+
+// pluginSessionMetricsFor 汇总一条会话的工作量摘要。只有当请求的会话正是
+// 前台会话、且主线程在等待上限内响应时才给出指标：ContextPercent 依赖
+// App 上的 LastRequestInput 与当前选中的模型，这两样都只对前台会话有意义，
+// 读历史里的旧会话会给出一组对不上号的值，那不如不给。
+//
+// 已知局限：LastRequestInput 是挂在 App 上的全局字段，切换会话或模型后不会
+// 清零，所以 ContextPercent 反映的是「最近一次真实请求」的输入占比，不保证
+// 与当前选中的模型严格同源。状态卡把它标成「上下文占用」而不是精确配额。
+func (a *App) pluginSessionMetricsFor(sessionID string) *pluginSessionMetrics {
+	var metrics *pluginSessionMetrics
+	a.onMainWithin(a.pluginMainWaitTime(), func() {
+		if a.Chat == nil || a.Chat.ID != sessionID {
+			return
+		}
+		metrics = buildSessionMetrics(a.Chat, a.ContextPercent())
+	})
+	return metrics
+}
+
+// buildSessionMetrics 从一条会话的内存消息算出用量摘要。只读，不改任何状态：
+// 视图线程调用它拿快照。没有助手消息时 token 与轮数都为 0，交给调用方显示
+// 「还没有用量记录」。
+func buildSessionMetrics(conv *chat.Conversation, contextPercent int) *pluginSessionMetrics {
+	m := &pluginSessionMetrics{ContextPercent: contextPercent}
+	if conv == nil {
+		return m
+	}
+	for _, msg := range conv.Messages {
+		if msg.Role == chat.RoleAssistant {
+			m.SessionInput += msg.Usage.TotalInput()
+			m.SessionOutput += msg.Usage.OutputTokens
+		}
+	}
+	// 本轮指标取最后一条助手消息：它就是这次回复。
+	for i := len(conv.Messages) - 1; i >= 0; i-- {
+		msg := conv.Messages[i]
+		if msg.Role != chat.RoleAssistant {
+			continue
+		}
+		m.InputTokens = msg.Usage.TotalInput()
+		m.OutputTokens = msg.Usage.OutputTokens
+		m.CacheHitPercent = msg.Usage.HitPercent()
+		m.Rounds, m.ToolCalls = countRoundsAndTools(msg)
+		break
+	}
+	return m
+}
+
+// countRoundsAndTools 从一条助手消息的片段反推轮数与工具调用次数。轮数是
+// 出现过的最大 Round 加一（片段从 0 开始）；工具数数带调用的 PartTool，
+// 每个工具调用恰好一个片段。没有片段时都是 0。
+func countRoundsAndTools(msg *chat.Message) (rounds, tools int) {
+	maxRound := -1
+	for i := range msg.Parts {
+		part := &msg.Parts[i]
+		if part.Round > maxRound {
+			maxRound = part.Round
+		}
+		if part.Kind == chat.PartTool && part.Tool != nil {
+			tools++
+		}
+	}
+	if maxRound < 0 {
+		return 0, tools
+	}
+	return maxRound + 1, tools
 }
 
 // pluginMessageText 取一条消息的正文并截断到 8KB。只取用户与助手的正文，
@@ -278,6 +374,7 @@ func (a *App) pluginSessionsSend(pluginName string, params json.RawMessage) (any
 			}
 			return
 		}
+		outcome.messageID = msg.ID
 		a.ProjectsDirty = true
 	})
 	mu.Lock()
@@ -294,7 +391,7 @@ func (a *App) pluginSessionsSend(pluginName string, params json.RawMessage) (any
 			return nil, &pluginChannelError{code: pluginCodeHostError, message: "写入消息失败：" + result.err.Error()}
 		}
 		logx.Noticef("plugin", "%s sent a message to session %s (live)", pluginName, id)
-		return map[string]any{"id": id, "delivered": true}, nil
+		return map[string]any{"id": id, "messageId": result.messageID, "delivered": true}, nil
 	}
 	if !ran {
 		logx.Warnf("plugin", "sessions/send %s: main thread busy, wrote to store only", id)
@@ -321,14 +418,159 @@ func (a *App) pluginSessionsSend(pluginName string, params json.RawMessage) (any
 		return nil, &pluginChannelError{code: pluginCodeHostError, message: "写入消息失败：" + err.Error()}
 	}
 	logx.Noticef("plugin", "%s sent a message to session %s (shelved)", pluginName, id)
-	return map[string]any{"id": id, "delivered": true}, nil
+	return map[string]any{"id": id, "messageId": msg.ID, "delivered": true}, nil
 }
 
 // pluginSendOutcome 是 sessions/send 前台写入的结果。live 为真表示消息已经
 // 进入 a.Chat 并落库；err 非空表示进了内存但写库失败（内存里已撤回）。
+// messageID 是落库后回填的消息主键，插件拿它去调用 sessions/update 原地改写。
 type pluginSendOutcome struct {
-	live bool
-	err  error
+	live      bool
+	err       error
+	messageID int64
+}
+
+// pluginSessionsUpdate 原地改写插件自己先前经 sessions/send 写入的一条消息，
+// 用于两阶段进度：先写「正在生成」，完成后改成「已生成 + 结果」。
+//
+// 两条硬约束：
+//  1. 只允许改自己写的消息。校验 Source 等于 "plugin:<插件名>"，别的插件或
+//     用户自己写的消息一律拒绝，否则插件能篡改对话里任意一条发言。
+//  2. 只改 Text。插件消息角色是 user，界面气泡与请求历史读的都是 Text，
+//     改它两处立刻生效；不碰 Parts，避免与助手消息的分段渲染打架。
+//
+// 会话在前台时经主线程改内存并落库，界面立刻刷新；不在前台就只改数据库。
+// 与 sessions/send 同样用等待上限降级，避免主线程被 hook 阻塞时互等。
+func (a *App) pluginSessionsUpdate(pluginName string, params json.RawMessage) (any, error) {
+	var in struct {
+		ID        string `json:"id"`
+		MessageID int64  `json:"messageId"`
+		Text      string `json:"text"`
+	}
+	if err := decodePluginParams(params, &in); err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return nil, &pluginChannelError{code: "invalid_params", message: "sessions/update 需要会话 id"}
+	}
+	if in.MessageID <= 0 {
+		return nil, &pluginChannelError{code: "invalid_params", message: "sessions/update 需要 messageId"}
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return nil, &pluginChannelError{code: "invalid_params", message: "sessions/update 的 text 不能为空"}
+	}
+	if a.ChatStore == nil {
+		return nil, &pluginChannelError{code: pluginCodeHostError, message: "会话存储不可用，无法更新消息"}
+	}
+	source := "plugin:" + pluginName
+
+	var (
+		mu        sync.Mutex
+		outcome   pluginUpdateOutcome
+		abandoned bool
+	)
+	a.onMainWithin(a.pluginMainWaitTime(), func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if abandoned || a.Chat == nil || a.Chat.ID != id {
+			return
+		}
+		msg := messageByID(a.Chat, in.MessageID)
+		if msg == nil {
+			outcome.missing = true
+			return
+		}
+		outcome.live = true
+		if msg.Source != source {
+			outcome.forbidden = true
+			return
+		}
+		applyPluginText(msg, text)
+		if err := a.ChatStore.UpdateMessage(a.Chat.ID, msg); err != nil {
+			outcome.err = err
+		}
+	})
+	mu.Lock()
+	result := outcome
+	if !result.live {
+		abandoned = true
+	}
+	mu.Unlock()
+
+	switch {
+	case result.forbidden:
+		logx.Warnf("plugin", "%s tried to update message %d it does not own", pluginName, in.MessageID)
+		return nil, &pluginChannelError{code: "not_owner", message: "只能更新这个插件自己写入的消息"}
+	case result.live && result.err != nil:
+		logx.Warnf("plugin", "sessions/update %s live write: %s", id, logx.SafeError(result.err))
+		return nil, &pluginChannelError{code: pluginCodeHostError, message: "更新消息失败：" + result.err.Error()}
+	case result.live:
+		logx.Verbosef("plugin", "%s updated message %d (live)", pluginName, in.MessageID)
+		return map[string]any{"id": id, "messageId": in.MessageID, "updated": true}, nil
+	case result.missing:
+		return nil, &pluginChannelError{code: pluginCodeNotFound, message: "消息不存在：" + strconv.FormatInt(in.MessageID, 10)}
+	}
+
+	// 不在前台：读库、校验来源、写回。整条会话已在内存里，改一条再 Update。
+	conv, err := a.ChatStore.ConversationByID(id)
+	if err != nil {
+		logx.Warnf("plugin", "sessions/update %s lookup: %s", id, logx.SafeError(err))
+		return nil, &pluginChannelError{code: pluginCodeHostError, message: "读取会话失败：" + err.Error()}
+	}
+	if conv == nil {
+		return nil, &pluginChannelError{code: pluginCodeNotFound, message: "会话不存在：" + id}
+	}
+	msg := messageByID(conv, in.MessageID)
+	if msg == nil {
+		return nil, &pluginChannelError{code: pluginCodeNotFound, message: "消息不存在：" + strconv.FormatInt(in.MessageID, 10)}
+	}
+	if msg.Source != source {
+		logx.Warnf("plugin", "%s tried to update message %d it does not own", pluginName, in.MessageID)
+		return nil, &pluginChannelError{code: "not_owner", message: "只能更新这个插件自己写入的消息"}
+	}
+	applyPluginText(msg, text)
+	if err := a.ChatStore.UpdateMessage(id, msg); err != nil {
+		return nil, &pluginChannelError{code: pluginCodeHostError, message: "更新消息失败：" + err.Error()}
+	}
+	logx.Verbosef("plugin", "%s updated message %d (shelved)", pluginName, in.MessageID)
+	return map[string]any{"id": id, "messageId": in.MessageID, "updated": true}, nil
+}
+
+// pluginUpdateOutcome 是 sessions/update 前台分支的结果。live 表示消息在
+// 前台会话里找到了；forbidden 表示找到了但来源不是本插件；missing 表示没有
+// 这条消息（都在前台会话里判定）。
+type pluginUpdateOutcome struct {
+	live      bool
+	err       error
+	forbidden bool
+	missing   bool
+}
+
+// applyPluginText 把插件消息的正文换成 text，并同步清空 Parts。
+//
+// 必须一起改：ConversationByID 读库时会对每条消息调 EnsureParts 与 Aggregate，
+// 用 Parts 重建 Text。插件消息读回时 Parts 已从旧正文生成，只改 Text 不改
+// Parts，下一次读库会把旧正文覆盖回来——改写看起来成功、重启后又变回原样。
+// 清空 Parts 后，EnsureParts 会用新正文重建一个正文片段。
+func applyPluginText(msg *chat.Message, text string) {
+	msg.Text = text
+	msg.Parts = nil
+}
+
+// messageByID 按数据库主键在一条会话里找消息；找不到返回 nil。用于通道改写，
+// 视图侧的 messageByKey 按列表键查，两者不通用。
+func messageByID(conv *chat.Conversation, id int64) *chat.Message {
+	if conv == nil || id <= 0 {
+		return nil
+	}
+	for _, m := range conv.Messages {
+		if m.ID == id {
+			return m
+		}
+	}
+	return nil
 }
 
 // pluginMainWaitTime 返回等待主线程的上限；测试把它调小，模拟主线程被占住。

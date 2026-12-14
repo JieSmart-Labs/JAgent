@@ -1,9 +1,15 @@
 package app
 
+import "jagent/internal/config"
+
 // Boot 加载配置、偏好与会话；窗口层在创建窗口前调用。会话载入后预热几个
 // 常见开发工具的打开方式图标，首次点开文件时不必再等系统查询。
 func (a *App) Boot() {
 	a.loadConfig()
+	// 停用表要先于插件扫描读入：LoadPlugins 在偏好之前执行，而它需要知道哪些
+	// 插件被停用了。这里只读 plugin_disabled 一个字段，LoadSettings 之后还会
+	// 读一遍全量偏好，值相同。
+	a.LoadPluginDisabled()
 	// 插件先于偏好加载：偏好里的工作区会在 SetWorkspace 里重新扫描插件，
 	// 而插件带来的技能、子代理与 MCP 服务器要在第一次请求前就位。
 	a.LoadPlugins()
@@ -16,6 +22,22 @@ func (a *App) Boot() {
 	// 已信任且带代码的插件在这里起进程。信任弹框要等窗口就绪后再问，
 	// 因此放在 Run 的 WhenReady 里，见 RequestPluginTrust。
 	a.StartPlugins()
+}
+
+// LoadPluginDisabled 只把偏好里的停用插件名读进内存，供 Boot 早期的插件
+// 扫描使用（那时 LoadSettings 还没跑）。它不改其它偏好字段，重复调用安全。
+func (a *App) LoadPluginDisabled() {
+	if a.SettingsFile == "" {
+		a.SettingsFile = settingsFile()
+	}
+	if a.SettingsFile == "" {
+		return
+	}
+	prefs, err := config.ReadPreferences(a.SettingsFile)
+	if err != nil {
+		return
+	}
+	a.PluginDisabled = cleanKeys(prefs.PluginDisabled)
 }
 
 // railWarmExtensions 是启动时预热的扩展名。挑的是常见开发工具会注册的

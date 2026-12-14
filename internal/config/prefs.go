@@ -48,6 +48,11 @@ type Preferences struct {
 	// 保证同一个通道只询问一次：拒绝过的通道保持关闭且不再弹框，卸载或改名
 	// 后记录随之失去意义。
 	PluginGrantDeclined []string `json:"plugin_grant_declined,omitempty"`
+	// PluginDisabled 记住用户停用了哪些插件，键是插件名而不是「名字@版本」：
+	// 停用是关于这个插件的长期决定，升级版本后不该失效。停用的插件整套不生效
+	// （技能、子代理、MCP、代码进程、hook、工具），但信任与授权记录保留，重新
+	// 启用时不必再授权一次。
+	PluginDisabled []string `json:"plugin_disabled,omitempty"`
 }
 
 // PluginTrustKey 返回信任记录的键：插件名与版本。版本缺省时用 0.0.0，

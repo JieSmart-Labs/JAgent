@@ -50,9 +50,13 @@ func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	})
 }
 
-// pluginMessage 是插件经 sessions/send 写进会话的消息。气泡与用户自己写的
-// 完全一致，只在气泡上方加一行来源标注，让用户知道这句话不是自己说的。
+// pluginMessage 是插件经 sessions/send 写进会话的消息。带状态前缀的走状态
+// 卡（pluginStatusCard），其余按用户气泡渲染，只在气泡上方加一行来源标注。
 func pluginMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
+	if status, body, ok := splitPluginStatus(m.Text); ok {
+		pluginStatusCard(a, c, m, status, body)
+		return
+	}
 	t := c.Theme()
 	name := strings.TrimPrefix(m.Source, "plugin:")
 	ui.Row(c).FillWidth().Children(func() {
@@ -64,6 +68,99 @@ func pluginMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 			userBubble(a, c, m)
 		})
 	})
+}
+
+// 插件状态卡的状态前缀。插件在正文第一行写这三者之一，宿主据此选图标与文字
+// 颜色；没有前缀的消息按普通插件消息渲染。约定写在 docs/development.md。
+const (
+	pluginStatusRunning = "[进行中]"
+	pluginStatusDone    = "[完成]"
+	pluginStatusFailed  = "[失败]"
+)
+
+// splitPluginStatus 拆出状态前缀与剩余正文。返回 ok=false 表示这条消息不是
+// 状态卡，调用方按普通插件消息处理。
+func splitPluginStatus(text string) (status, body string, ok bool) {
+	trimmed := strings.TrimSpace(text)
+	for _, candidate := range []string{pluginStatusRunning, pluginStatusDone, pluginStatusFailed} {
+		if strings.HasPrefix(trimmed, candidate) {
+			return candidate, strings.TrimSpace(strings.TrimPrefix(trimmed, candidate)), true
+		}
+	}
+	return "", "", false
+}
+
+// pluginStatusCard 是插件写入的进度状态：一行瘦卡，左侧图标，中间是状态文字
+// 与正文，正文里的 http(s) 地址画成可点链接。它不画复制与编辑按钮——这条
+// 记录由插件两阶段改写，用户手动编辑会与插件的更新打架。
+//
+// 与 kit 里的消息卡片同族：磨砂底、胶囊圆角、元信息字号。状态只影响图标与
+// 颜色，不改变卡片形状。
+func pluginStatusCard(a *app.App, c *ui.Context, m *app.ChatMessage, status, body string) {
+	t := c.Theme()
+	icon, tone := kit.IconLoader, t.TextMuted
+	label := "生成中"
+	switch status {
+	case pluginStatusDone:
+		icon, tone, label = kit.IconCircleCheck, t.Accent, "已完成"
+	case pluginStatusFailed:
+		icon, tone, label = kit.IconCircleAlert, t.Danger, "失败"
+	}
+	name := strings.TrimPrefix(m.Source, "plugin:")
+
+	card := ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).
+		Padding(9, 12).Radius(kit.RadiusPill(18))
+	kit.FrostPanel(card, t, 12)
+	card.Children(func() {
+		if status == pluginStatusRunning {
+			ui.Spinner(c).Size(13, 13).Label(label)
+		} else {
+			kit.AppIcon(c, icon, 14, tone, false)
+		}
+		ui.Column(c).Grow(1).Gap(1).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, label).FontSize(kit.TextMeta).FontWeight(500).TextColor(tone)
+				ui.Text(c, "来自插件 "+name).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+			})
+			pluginStatusBody(c, body, tone)
+		})
+	})
+}
+
+// pluginStatusBody 把正文画成一行：其中的 http(s) 地址单独拆成可点链接，
+// 其余是灰字说明。没有链接时就是一行普通文字。
+func pluginStatusBody(c *ui.Context, body string, tone ui.Color) {
+	t := c.Theme()
+	if body == "" {
+		return
+	}
+	plain, link := splitFirstURL(body)
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+		if plain != "" {
+			ui.Text(c, plain).FontSize(kit.TextSmall).TextColor(t.TextMuted).SingleLine()
+		}
+		if link != "" {
+			ui.Link(c, link, link).FontSize(kit.TextSmall).TextColor(tone)
+		}
+	})
+}
+
+// splitFirstURL 把正文拆成「链接前的一段」与「第一个 http(s) 地址」。链接之后
+// 的内容丢弃：状态卡只留一行，链接放最后最醒目。没有链接时整段都是 plain。
+func splitFirstURL(text string) (plain, link string) {
+	trimmed := strings.TrimSpace(text)
+	for _, prefix := range []string{"https://", "http://"} {
+		if i := strings.Index(trimmed, prefix); i >= 0 {
+			plain = strings.TrimSpace(strings.TrimRight(trimmed[:i], " ··:"))
+			rest := trimmed[i:]
+			// 地址在第一个空白处结束，后面的说明不画。
+			if j := strings.IndexAny(rest, " \t\n"); j > 0 {
+				rest = rest[:j]
+			}
+			return plain, strings.TrimRight(rest, "。，、）)】」")
+		}
+	}
+	return trimmed, ""
 }
 
 // userBubble 画用户消息的气泡本体：图片、文字与下方的复制/编辑操作。

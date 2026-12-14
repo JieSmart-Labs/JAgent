@@ -122,12 +122,25 @@ func TestAppPluginHelperProcess(t *testing.T) {
 		case "lifecycle/deactivate":
 			answer(map[string]any{})
 		case "tools/list":
-			answer(map[string]any{"tools": []map[string]any{{
-				"name":        "echo",
+			// 按插件名区分：JAGENT_APP_PLUGIN_TOOLS_SILENT_<名字大写>=1 时不应答。
+			if os.Getenv("JAGENT_APP_PLUGIN_TOOLS_SILENT_"+strings.ToUpper(pluginName)) == "1" {
+				// 永不回应：宿主 tools/list 的超时与「不冻结主线程」靠它验证。
+				continue
+			}
+			name := os.Getenv("JAGENT_APP_PLUGIN_TOOL_NAME")
+			if name == "" {
+				name = "echo"
+			}
+			item := map[string]any{
+				"name":        name,
 				"description": "回显",
-				"inputSchema": map[string]any{"type": "object"},
 				"readOnly":    true,
-			}}})
+			}
+			// 不写 schema 时验证宿主补空对象 schema，而不是把 null 发给模型。
+			if os.Getenv("JAGENT_APP_PLUGIN_TOOL_NO_SCHEMA") != "1" {
+				item["inputSchema"] = map[string]any{"type": "object"}
+			}
+			answer(map[string]any{"tools": []map[string]any{item}})
 		case "tools/call":
 			var params struct {
 				Name string `json:"name"`

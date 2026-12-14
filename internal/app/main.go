@@ -199,6 +199,10 @@ type App struct {
 	// 两者都不再重复询问，升级版本后重新询问。
 	PluginTrust    []string
 	PluginDeclined []string
+	// PluginDisabled 是用户停用的插件名。停用是整套不生效：技能、子代理、
+	// MCP、代码进程、hook 与工具都不加载，但信任与授权记录保留，启用后不必
+	// 重新授权。键是插件名而非「名字@版本」，升级后停用状态仍然有效。
+	PluginDisabled []string
 	// HookTimeout 覆盖单次 hook 的等待上限，零值用 5 秒。只给测试缩短，
 	// 生产调用点不设置。整链另有总预算（见 hooks.go 的 hookTotalBudget），
 	// 实际取两者较小值，因此缩短它也会缩短整条链。
@@ -246,6 +250,9 @@ type App struct {
 	// 统计值只供 /plugins 与设置页读。
 	pluginToolsMu   sync.Mutex
 	pluginToolCount int
+	// pluginToolsGen 是工具表刷新的代数。每次 refreshPluginTools 递增，后台
+	// 采集结果回主线程时若代数已变就丢弃，避免旧结果覆盖新结果。
+	pluginToolsGen atomic.Uint64
 
 	// MCP 设置页：当前打开的服务器、格式化/JSON 两个视图、传输方式、
 	// 参数草稿、环境变量与 Headers 的键值行与 JSON 提示。

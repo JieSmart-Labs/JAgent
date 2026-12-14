@@ -105,9 +105,13 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // Diagnostic 是一条校验诊断。Field 是清单里的字段路径（如
 // "mcpServers.demo.command"），Problem 是给人看的中文原因。
+//
+// Warning 为真表示这条诊断不阻止插件加载，只是提醒清单里有可疑内容（例如
+// 拼错的字段名被忽略）。State 仍然是 ok。
 type Diagnostic struct {
 	Field   string
 	Problem string
+	Warning bool
 }
 
 // String 把诊断写成一行，供 /plugins 与设置页展示。
@@ -122,17 +126,16 @@ func (d Diagnostic) String() string {
 // 根目录的路径；越界路径在清单非法时被清空，因此调用方拼路径前只看 State
 // 就够了。
 type Manifest struct {
-	Name             string
-	Version          string
-	Description      string
-	EngineJagent     string
-	Skills           string
-	Agents           string
-	MCPServers       map[string]config.MCPServer
-	Main             string
-	Runtime          string
-	ActivationEvents []string
-	Grants           []string
+	Name         string
+	Version      string
+	Description  string
+	EngineJagent string
+	Skills       string
+	Agents       string
+	MCPServers   map[string]config.MCPServer
+	Main         string
+	Runtime      string
+	Grants       []string
 	// Hooks 是插件要求拦截的会话事件名，已去重且按首次出现顺序排列。
 	Hooks []string
 }
@@ -146,14 +149,13 @@ type rawManifest struct {
 	Engines     struct {
 		Jagent string `json:"jagent"`
 	} `json:"engines"`
-	Skills           string                  `json:"skills"`
-	Agents           string                  `json:"agents"`
-	MCPServers       map[string]rawMCPServer `json:"mcpServers"`
-	Main             string                  `json:"main"`
-	Runtime          string                  `json:"runtime"`
-	ActivationEvents []string                `json:"activationEvents"`
-	Grants           []string                `json:"grants"`
-	Hooks            []string                `json:"hooks"`
+	Skills     string                  `json:"skills"`
+	Agents     string                  `json:"agents"`
+	MCPServers map[string]rawMCPServer `json:"mcpServers"`
+	Main       string                  `json:"main"`
+	Runtime    string                  `json:"runtime"`
+	Grants     []string                `json:"grants"`
+	Hooks      []string                `json:"hooks"`
 }
 
 // rawMCPServer 与 config.MCPServer 同构，额外接受 MCP 配置里常见的 type
@@ -182,20 +184,32 @@ func ParseManifest(dirName, dir string, data []byte) (Manifest, State, []Diagnos
 		}}
 	}
 	m := Manifest{
-		Name:             strings.TrimSpace(raw.Name),
-		Version:          strings.TrimSpace(raw.Version),
-		Description:      strings.TrimSpace(raw.Description),
-		EngineJagent:     strings.TrimSpace(raw.Engines.Jagent),
-		Skills:           strings.TrimSpace(raw.Skills),
-		Agents:           strings.TrimSpace(raw.Agents),
-		Main:             strings.TrimSpace(raw.Main),
-		Runtime:          strings.TrimSpace(raw.Runtime),
-		ActivationEvents: raw.ActivationEvents,
-		Grants:           raw.Grants,
+		Name:         strings.TrimSpace(raw.Name),
+		Version:      strings.TrimSpace(raw.Version),
+		Description:  strings.TrimSpace(raw.Description),
+		EngineJagent: strings.TrimSpace(raw.Engines.Jagent),
+		Skills:       strings.TrimSpace(raw.Skills),
+		Agents:       strings.TrimSpace(raw.Agents),
+		Main:         strings.TrimSpace(raw.Main),
+		Runtime:      strings.TrimSpace(raw.Runtime),
+		Grants:       raw.Grants,
 	}
 	var diags []Diagnostic
 	add := func(field, problem string) {
 		diags = append(diags, Diagnostic{Field: field, Problem: problem})
+	}
+	warn := func(field, problem string) {
+		diags = append(diags, Diagnostic{Field: field, Problem: problem, Warning: true})
+	}
+
+	// 未知的顶层字段只警告不阻止加载，但要指出来：把 hooks 写成 hook、grants
+	// 写成 grant 时，插件会静默地什么都不做，作者很难自己找到原因。
+	for _, field := range unknownTopLevelFields(data) {
+		hint := ""
+		if suggestion, ok := closeFieldName(field); ok {
+			hint = fmt.Sprintf("（是否想写 %q？）", suggestion)
+		}
+		warn(field, "未知字段，已忽略"+hint)
 	}
 
 	if m.Name == "" {
@@ -269,7 +283,15 @@ func ParseManifest(dirName, dir string, data []byte) (Manifest, State, []Diagnos
 		}
 	}
 
-	if len(diags) > 0 {
+	// 只有非警告的诊断阻止加载；警告随清单一起返回，但清单仍然可用。
+	hasError := false
+	for _, diag := range diags {
+		if !diag.Warning {
+			hasError = true
+			break
+		}
+	}
+	if hasError {
 		return m, StateInvalid, diags
 	}
 	if m.EngineJagent != "" {
@@ -284,7 +306,81 @@ func ParseManifest(dirName, dir string, data []byte) (Manifest, State, []Diagnos
 			}}
 		}
 	}
-	return m, StateOK, nil
+	return m, StateOK, diags
+}
+
+// knownTopLevelFields 是 plugin.json 允许的顶层字段。新增字段时同步这条表，
+// 否则它会被当成未知字段警告。
+var knownTopLevelFields = map[string]bool{
+	"name":        true,
+	"version":     true,
+	"description": true,
+	"engines":     true,
+	"skills":      true,
+	"agents":      true,
+	"mcpServers":  true,
+	"main":        true,
+	"runtime":     true,
+	"grants":      true,
+	"hooks":       true,
+}
+
+// unknownTopLevelFields 返回清单里本包不认识的顶层字段，按出现顺序。不是对象
+// 的 JSON（如数组或标量）返回空，交给 JSON 解码的错误路径处理。
+func unknownTopLevelFields(data []byte) []string {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil
+	}
+	unknown := make([]string, 0)
+	for field := range top {
+		if !knownTopLevelFields[field] {
+			unknown = append(unknown, field)
+		}
+	}
+	sort.Strings(unknown)
+	return unknown
+}
+
+// closeFieldName 在已知字段里找一个与 misspelled 只差编辑距离 1 的名字，用来
+// 在警告里提示「是否想写 hooks」。找不到返回 false。
+func closeFieldName(misspelled string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(misspelled))
+	if lower == "" {
+		return "", false
+	}
+	for known := range knownTopLevelFields {
+		if known == lower {
+			return "", false
+		}
+		if editDistanceAtMostOne(lower, known) {
+			return known, true
+		}
+	}
+	return "", false
+}
+
+// editDistanceAtMostOne 报告 a 与 b 能否用一次增、删、改或换位变成对方。
+func editDistanceAtMostOne(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	i := 0
+	for i < len(a) && a[i] == b[i] {
+		i++
+	}
+	if len(a) == len(b) {
+		// 等长：允许一处替换（跳过这一位后其余必须相同）。
+		return a[i+1:] == b[i+1:]
+	}
+	// 不等长：允许 b 多一个字符。
+	return a[i:] == b[i+1:]
 }
 
 // checkInside 校验一个相对路径在插件根内，返回 filepath.Clean 之后的相对路径。
@@ -318,6 +414,12 @@ func insideDir(root, abs string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// SameOrInside 报告 abs 是否等于 root 或在 root 之下。卸载插件时用它确认待
+// 删目录确实是插件根下的条目，而不是被改坏的路径。
+func SameOrInside(root, abs string) bool {
+	return insideDir(root, abs)
 }
 
 func validGrant(grant string) bool {

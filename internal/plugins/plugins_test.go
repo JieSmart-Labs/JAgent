@@ -43,7 +43,7 @@ func TestParseManifestClassifies(t *testing.T) {
 		{
 			name:     "full",
 			dirName:  "full",
-			manifest: `{"name":"full","version":"1.2.3","description":"d","skills":"skills","agents":"agents","main":"main.js","runtime":"node","grants":["sessions.read"],"activationEvents":["onAvailable"],"mcpServers":{"demo":{"command":"npx","args":["-y","demo"]}}}`,
+			manifest: `{"name":"full","version":"1.2.3","description":"d","skills":"skills","agents":"agents","main":"main.js","runtime":"node","grants":["sessions.read"],"hooks":["PreToolUse"],"mcpServers":{"demo":{"command":"npx","args":["-y","demo"]}}}`,
 			want:     StateOK,
 		},
 		{
@@ -208,7 +208,7 @@ func TestDiscoverOrderAndDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list := Discover(workspace, Roots(workspace, home))
+	list := Discover(workspace, Roots(workspace, home), nil)
 	if len(list) != 3 {
 		t.Fatalf("discovered %d plugins, want 3: %+v", len(list), list)
 	}
@@ -230,7 +230,7 @@ func TestDiscoverOrderAndDuplicates(t *testing.T) {
 func TestDiscoverMissingRootIsFine(t *testing.T) {
 	workspace := t.TempDir()
 	home := t.TempDir()
-	if list := Discover(workspace, Roots(workspace, home)); len(list) != 0 {
+	if list := Discover(workspace, Roots(workspace, home), nil); len(list) != 0 {
 		t.Fatalf("discovered %d plugins under missing roots", len(list))
 	}
 }
@@ -272,7 +272,7 @@ func TestSkillsAndAgentsDirs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pluginDir, "agents", "a.md"), []byte("---\nname: a\n---\nbody"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	list := Discover("", []string{dir})
+	list := Discover("", []string{dir}, nil)
 	if len(list) != 1 || list[0].State != StateOK {
 		t.Fatalf("discover = %+v", list)
 	}

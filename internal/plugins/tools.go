@@ -88,11 +88,18 @@ func (t *Tools) List(ctx context.Context) ([]tool.Spec, error) {
 		if description == "" {
 			description = "插件 " + t.proc.plugin.Name + " 提供的工具 " + name
 		}
+		// 输入 schema 是模型 API 的必需字段：插件没给时补一个空对象 schema，
+		// 否则请求体里会出现 "parameters": null，整轮请求被服务端拒绝。与 MCP
+		// 工具的空值兜底同一规则。
+		schema := item.InputSchema
+		if schema == nil {
+			schema = tool.ObjectSchema(map[string]any{})
+		}
 		readOnly := item.ReadOnly || item.ReadOnlyHint
 		spec := tool.Spec{
 			Name:        name,
 			Description: description,
-			InputSchema: item.InputSchema,
+			InputSchema: schema,
 			// 插件没标只读时按 MCP 的规则视为会修改，计划模式就不放它进去。
 			Mutating:    item.Mutating || !readOnly,
 			Network:     item.Network,

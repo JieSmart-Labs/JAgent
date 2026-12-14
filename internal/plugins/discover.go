@@ -28,6 +28,31 @@ type Plugin struct {
 	Manifest    Manifest
 	State       State
 	Diagnostics []Diagnostic
+	// Disabled 表示用户停用了这个插件。停用是整套不生效：技能、子代理、MCP、
+	// 代码进程与 hook 都不加载，但插件仍然出现在列表里，可以重新启用。
+	Disabled bool
+}
+
+// Usable 报告插件的声明式组件是否可以加载：清单正常且未被停用。所有组件
+// 收集函数都走它，停用插件因此在声明式层面整体消失。
+func (p Plugin) Usable() bool {
+	return p.State == StateOK && !p.Disabled
+}
+
+// HasCode 报告插件是否声明了可执行组件（main 与 runtime 同时给出）。只有这类
+// 插件需要起子进程；只有声明式组件的插件不走进程层。停用的插件不起进程。
+func (p Plugin) HasCode() bool {
+	return p.Usable() && p.Manifest.Main != "" && p.Manifest.Runtime != ""
+}
+
+// HasExecutable 报告加载这个插件会不会让本机执行外部代码或进程。代码组件与
+// 声明的 MCP 服务器都算：MCP 服务器最后由宿主按清单里的 command 起子进程，
+// 与插件自己的代码同等风险，因此两者共用同一个信任闸门。
+func (p Plugin) HasExecutable() bool {
+	if !p.Usable() {
+		return false
+	}
+	return (p.Manifest.Main != "" && p.Manifest.Runtime != "") || len(p.Manifest.MCPServers) > 0
 }
 
 // Roots 按优先级返回插件根目录：工作区在前，用户目录在后。
@@ -53,7 +78,11 @@ func rootScope(workspace, dir string) Scope {
 // Discover 扫描给定的插件根目录并解析清单。同名插件先到先得：工作区里
 // 已出现的名字会挡住用户目录里的同名插件，被挡掉的写一条调试日志。
 // 非目录与隐藏目录跳过；根目录不存在是正常情况。
-func Discover(workspace string, roots []string) []Plugin {
+//
+// disabled 是用户停用的插件名集合，nil 表示没有停用任何插件。停用的插件照样
+// 进结果并带 Disabled=true：设置页要能列出它、让用户重新启用。它是否会挡住
+// 用户目录里的同名插件取决于先到先得：停用的是一个具体插件，不是这个名字。
+func Discover(workspace string, roots []string, disabled map[string]bool) []Plugin {
 	seen := make(map[string]bool)
 	var out []Plugin
 	for _, root := range roots {
@@ -88,6 +117,7 @@ func Discover(workspace string, roots []string) []Plugin {
 				Manifest:    manifest,
 				State:       state,
 				Diagnostics: diags,
+				Disabled:    disabled[name],
 			})
 		}
 	}
@@ -95,11 +125,12 @@ func Discover(workspace string, roots []string) []Plugin {
 	return out
 }
 
-// OK 返回状态为正常的插件，按名字排序。只有这些插件的组件会被加载。
+// OK 返回状态为正常且未被停用的插件，按名字排序。只有这些插件的组件会被
+// 加载；停用插件仍然由 Discover 返回，供设置页展示与重新启用。
 func OK(list []Plugin) []Plugin {
 	out := make([]Plugin, 0, len(list))
 	for _, p := range list {
-		if p.State == StateOK {
+		if p.Usable() {
 			out = append(out, p)
 		}
 	}

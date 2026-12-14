@@ -14,10 +14,12 @@
 | sherpa 下载安装 | 应用全局 | `sherpaCancel` | `CancelSherpaInstall`、`Shutdown` |
 | 子代理 | 会话 | `stopAllSubagents` | 退出（`closeChat`） |
 | 文件树监听 | 工作区 | `stopExplorerWatch` | 换工作区、退出 |
+| 插件工具表采集 | 应用全局 | `pluginToolsGen`（代数） | 无显式取消：每次刷新自增代数，旧结果回主线程时发现代数已变就丢弃；采集本身按 5 秒超时放弃 |
 
 ## 规则
 
-- 结果写回前先校验来源：`ChatEpoch`、`suggestionSeq`、`voiceSeq` 任一不匹配就丢弃。序号在发起任务时取，切会话或丢弃时自增。
+- 结果写回前先校验来源：`ChatEpoch`、`suggestionSeq`、`voiceSeq`、`pluginToolsGen` 任一不匹配就丢弃。序号在发起任务时取，切会话或丢弃时自增。
+- 插件工具表采集（`refreshPluginTools`）把 `tools/list` 的等待放到后台协程：它会阻塞在子进程应答上，放主线程会让界面冻结。采集前在主线程取一份 `PluginProcs` 快照，结果经 `onMain` 回主线程由 `applyPluginTools` 写注册表（注册表只在主线程改）。
 - 每个后台入口都要 `defer a.Guard(...)`。
 - `Shutdown` 是唯一退出收尾点：新增取消字段必须在这里逐项调用，不能只在某个 UI 动作里取消。取消后旧结果不得再写会话、草稿或提示，只允许清理任务自身的状态字段。
 - 语音识别结果只属于发起它的草稿：换草稿（新建对话、切会话）必须 `discardVoice`，不能把文字插入新草稿。
