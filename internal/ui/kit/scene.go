@@ -34,6 +34,10 @@ var meshFalloff = [...]struct {
 type SceneColors struct {
 	base ui.Color
 	mesh [3]meshFocus
+	// fieldGain 是色场光雾的不透明度增益。色场画在弥散底色之上，原值最高
+	// 到 1.0，会把三团焦点盖成一块纯色；亮色用它给底色留出对比空间，暗色
+	// 取 1 保持夜景原有的层次。
+	fieldGain float32
 
 	hot, midPink, violet, paleTopRight ui.Color
 	lavender, cyan, cyanEdge, cream    ui.Color
@@ -51,13 +55,17 @@ type SceneColors struct {
 
 // SceneLight 是亮色外观下的场景配色。
 var SceneLight = SceneColors{
-	// 实色底是偏白的中性粉，三团焦点在它上面互相渗透；底色本身不参与
+	// 实色底接近白粉，焦点在它上面全额叠加、不被色场稀释；底色本身不参与
 	// 构图，只保证焦点没覆盖到的地方也是同一色系。
-	base: ui.Hex("#f9e2ee"),
+	base:      ui.Hex("#fce8f2"),
+	fieldGain: 0.45,
 	mesh: [3]meshFocus{
-		{color: ui.Hex("#f27fb6"), alpha: 0.58, cx: 0.10, cy: 0.00, reach: 1.18}, // 玫瑰粉：左上
-		{color: ui.Hex("#b9a4ee"), alpha: 0.50, cx: 0.46, cy: 1.10, reach: 1.06}, // 淡紫：底边中部
-		{color: ui.Hex("#5ccbee"), alpha: 0.50, cx: 1.04, cy: 0.52, reach: 1.10}, // 冰青：右侧
+		// 色相顺序刻意折返：粉（330°）— 青（205°）— 紫（265°）。青夹在
+		// 粉与紫之间，色相的数值不再单调，等色线因此弯曲成三团，读不出
+		// 从一端到另一端的轴。
+		{color: ui.Hex("#ef2f8f"), alpha: 0.78, cx: 0.20, cy: 0.16, reach: 0.62}, // 玫瑰粉：左上
+		{color: ui.Hex("#00a0e4"), alpha: 0.58, cx: 0.56, cy: 0.54, reach: 0.42}, // 冰青：中部
+		{color: ui.Hex("#7b3ae8"), alpha: 0.60, cx: 0.78, cy: 0.82, reach: 0.80}, // 淡紫：右下
 	},
 
 	hot:          ui.Hex("#f278b8"),
@@ -100,7 +108,8 @@ var SceneLight = SceneColors{
 var SceneDark = SceneColors{
 	// 夜色底是偏紫的近黑；三团焦点沿用亮色的位置，取深玫、暗紫与深青，
 	// 不透明度比亮色低一档，暗底上仍分得清冷暖，又不会糊成一片。
-	base: ui.Hex("#150b22"),
+	base:      ui.Hex("#150b22"),
+	fieldGain: 1,
 	mesh: [3]meshFocus{
 		{color: ui.Hex("#a02a68"), alpha: 0.44, cx: 0.16, cy: 0.00, reach: 1.14}, // 深玫：左上
 		{color: ui.Hex("#3f3390"), alpha: 0.40, cx: 0.48, cy: 1.06, reach: 1.02}, // 暗紫：底边中部
@@ -171,26 +180,26 @@ func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
 		// 个角，半径取短边的倍数，彼此大面积重叠；每团都在半径处淡出到
 		// 透明，没有圆形边界，也没有从一端到另一端的轴。
 		for _, f := range p.mesh {
-			field(c, f.cx*w, f.cy*h, f.reach*s, meshFade(f))
+			field(c, 1, f.cx*w, f.cy*h, f.reach*s, meshFade(f))
 		}
 
 		// 色域，按 CSS 稿的叠放顺序绘制。
-		field(c, w*-0.05, h*0.62, 0.50*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*-0.05, h*0.62, 0.50*s, []ui.GradientStop{
 			{Color: p.warmLeft.Alpha(0.56), At: 0},
 			{Color: p.warmLeft.Alpha(0), At: 1},
 		})
-		field(c, w*-0.02, h*1.00, 0.52*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*-0.02, h*1.00, 0.52*s, []ui.GradientStop{
 			{Color: p.cream.Alpha(1), At: 0},
 			{Color: p.cream.Alpha(0.88), At: 0.30},
 			{Color: p.cream.Alpha(0.48), At: 0.62},
 			{Color: p.cream.Alpha(0), At: 1},
 		})
-		field(c, w*0.96, h*0.46, 0.36*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.96, h*0.46, 0.36*s, []ui.GradientStop{
 			{Color: p.lavender.Alpha(0.50), At: 0},
 			{Color: p.lavender.Alpha(0.28), At: 0.60},
 			{Color: p.lavender.Alpha(0), At: 1},
 		})
-		field(c, w*1.05, h*1.00, 0.72*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*1.05, h*1.00, 0.72*s, []ui.GradientStop{
 			{Color: p.cyan.Alpha(1.0), At: 0},
 			{Color: p.cyan.Alpha(0.96), At: 0.14},
 			{Color: p.cyan.Alpha(0.85), At: 0.30},
@@ -199,40 +208,40 @@ func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
 			{Color: p.cyan.Alpha(0.18), At: 0.84},
 			{Color: p.cyan.Alpha(0), At: 1},
 		})
-		field(c, w*1.03, h*0.68, 0.26*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*1.03, h*0.68, 0.26*s, []ui.GradientStop{
 			{Color: p.cyanEdge.Alpha(0.55), At: 0},
 			{Color: p.cyanEdge.Alpha(0), At: 1},
 		})
-		field(c, w*-0.02, h*0.06, 0.38*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*-0.02, h*0.06, 0.38*s, []ui.GradientStop{
 			{Color: p.violet.Alpha(0.45), At: 0},
 			{Color: p.violet.Alpha(0.25), At: 0.55},
 			{Color: p.violet.Alpha(0), At: 1},
 		})
-		field(c, w*0.45, h*0.30, 0.40*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.45, h*0.30, 0.40*s, []ui.GradientStop{
 			{Color: p.midPink.Alpha(0.26), At: 0},
 			{Color: p.midPink.Alpha(0.20), At: 0.55},
 			{Color: p.midPink.Alpha(0), At: 1},
 		})
-		field(c, w*0.53, h*-0.02, 0.38*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.53, h*-0.02, 0.38*s, []ui.GradientStop{
 			{Color: p.hot.Alpha(1.0), At: 0},
 			{Color: p.hot.Alpha(0.84), At: 0.35},
 			{Color: p.hot.Alpha(0.50), At: 0.65},
 			{Color: p.hot.Alpha(0.15), At: 0.85},
 			{Color: p.hot.Alpha(0), At: 1},
 		})
-		field(c, w*1.00, h*0.24, 0.30*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*1.00, h*0.24, 0.30*s, []ui.GradientStop{
 			{Color: p.paleTopRight.Alpha(0.35), At: 0},
 			{Color: p.paleTopRight.Alpha(0), At: 1},
 		})
-		field(c, w*0.62, h*0.76, 0.24*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.62, h*0.76, 0.24*s, []ui.GradientStop{
 			{Color: p.mist.Alpha(0.40), At: 0},
 			{Color: p.mist.Alpha(0), At: 1},
 		})
-		field(c, w*0.42, h*1.00, 0.30*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.42, h*1.00, 0.30*s, []ui.GradientStop{
 			{Color: p.bottomWarm.Alpha(0.35), At: 0},
 			{Color: p.bottomWarm.Alpha(0), At: 1},
 		})
-		field(c, w*0.52, h*1.00, 0.38*s, []ui.GradientStop{
+		field(c, p.fieldGain, w*0.52, h*1.00, 0.38*s, []ui.GradientStop{
 			{Color: p.bottomPale.Alpha(0.55), At: 0},
 			{Color: p.bottomPale.Alpha(0), At: 1},
 		})
@@ -379,8 +388,16 @@ func meshFade(f meshFocus) []ui.GradientStop {
 }
 
 // field 是一个柔和的色域：圆形光晕在盒子边缘之前淡出，因此盒子边界不会
-// 显现。
-func field(c *ui.Context, cx, cy, r float32, stops []ui.GradientStop) {
+// 显现。gain 缩放色标的不透明度，用来让画在弥散底色之上的光雾退一档，
+// 底下的三团焦点才透得出来；1 表示保持原浓度。
+func field(c *ui.Context, gain, cx, cy, r float32, stops []ui.GradientStop) {
+	if gain != 1 {
+		scaled := make([]ui.GradientStop, len(stops))
+		for i, s := range stops {
+			scaled[i] = ui.GradientStop{Color: s.Color.Alpha(gain), At: s.At}
+		}
+		stops = scaled
+	}
 	ui.Box(c).Absolute().Left(cx-r).Top(cy-r).Size(2*r, 2*r).PassThrough().
 		RadialGradient(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.5}, Radius: r, Stops: stops})
 }
