@@ -54,9 +54,10 @@ func greeting(a *app.App, c *ui.Context) {
 // 薄染色；菜单打开时用强调色染底。
 func projectChip(a *app.App, c *ui.Context) ui.Element {
 	t := c.Theme()
-	chip := ui.ButtonBase(c).Key("landing-project").Height(26).Padding(0, 10).Gap(5).Radius(13).
+	chip := ui.ButtonBase(c).Key("landing-project").Height(26).Padding(0, 10).Gap(5).
+		Radius(kit.RadiusPill(26)).
 		Label("所属项目").Cursor(ui.CursorPointer).Tooltip(a.LandingProjectRoot())
-	base, hover := ui.Color{}, t.SurfaceHover.Alpha(0.45)
+	base, hover := ui.Color{}, t.SurfaceHover.Alpha(hoverControl)
 	if a.ProjectMenuOpen {
 		base, hover = t.Accent.Alpha(0.12), t.Accent.Alpha(0.12)
 	}
@@ -85,7 +86,7 @@ func branchChip(a *app.App, c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	row := ui.Row(c).Height(26).Padding(0, 10).Radius(13).Center().
+	row := ui.Row(c).Height(26).Padding(0, 10).Radius(kit.RadiusPill(26)).Center().
 		Background(t.SurfaceHover.Alpha(0.28)).Tooltip("当前分支")
 	row.Children(func() {
 		ui.Text(c, branch).FontSize(kit.TextMeta).TextColor(t.TextMuted).
@@ -96,13 +97,19 @@ func branchChip(a *app.App, c *ui.Context) {
 // ProjectMenu 是项目胶囊的下拉：首项「不选择项目」让会话脱离项目，接着列出
 // 全部项目，选中一个给当前会话指定项目；没有项目时说明去哪里建，并给一个
 // 直接新建的入口。两种选择都会同步侧栏选项卡，让两边的状态始终一致。
+//
+// 选中态跟着会话的项目归属走：没有归属时「不选择项目」是当前项，否则归属的
+// 那个项目是当前项。选中项用静态胶囊 SelectedCapsule：形状取行自身已设的
+// RadiusRow，与侧栏当前项同一套质感，但不随行高变成全圆，也没有滑动形变。
 func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 	if anchor == (ui.Element{}) {
 		return
 	}
 	t := c.Theme()
 	ui.PopoverBase(c, anchor, &a.ProjectMenuOpen, func(p ui.Element) {
-		p = p.Width(248).Padding(6).Radius(20).
+		// 与同包 menuPanel 的权限/模型/加号菜单同档：四者都是锚定在输入卡
+		// 附近的一级浮层，取圆角阶梯最高的 RadiusOverlay。
+		p = p.Width(248).Padding(6).Radius(kit.RadiusOverlay).
 			AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).
 			AttachEdgeMargin(8).MarginBottom(8).Key("landing-project-menu").
 			Transition(ui.ElementTransition{
@@ -115,8 +122,9 @@ func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 				ui.Text(c, "选择项目").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
 			})
 			clear := kit.MenuRow(c, kit.IconX, "不选择项目", "", ui.Color{})
-			if a.Chat != nil && a.Chat.ProjectID != "" {
-				kit.SelectedPane(clear, t)
+			// 没有项目归属时会话就在「不选择项目」这一项上。
+			if a.Chat != nil && a.Chat.ProjectID == "" {
+				kit.SelectedCapsule(clear, t)
 			}
 			if clear.Clicked() {
 				a.MoveOutOfProject()
@@ -133,6 +141,10 @@ func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 						// 侧栏里，光靠文字无法区分是菜单项还是侧栏行。
 						row := kit.MenuRow(c, kit.IconFolder, group.Name, group.Root, ui.Color{}).
 							Label("选择 " + group.Name)
+						// 会话已经在这个项目里时，这一行就是当前项。
+						if selected := a.Chat != nil && a.Chat.ProjectID == group.ID; selected {
+							kit.SelectedCapsule(row, t)
+						}
 						if row.Clicked() {
 							a.MoveIntoProject(group)
 							a.Section = app.SidebarProject
@@ -150,7 +162,7 @@ func ProjectMenu(a *app.App, c *ui.Context, anchor ui.Element) {
 			ui.Divider(c).Margin(6, 4)
 			add := ui.Row(c).Height(32).Padding(8, 10).Gap(8).Radius(kit.RadiusControl).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			add.Background(kit.HoverTint(add, ui.Color{}, t.SurfaceHover.Alpha(0.7)))
+			add.Background(kit.HoverTint(add, ui.Color{}, t.SurfaceHover.Alpha(hoverRow)))
 			add.Children(func() {
 				kit.AppIcon(c, kit.IconPlus, 15, t.TextMuted, add.Hovered())
 				ui.Text(c, "新建项目").FontSize(kit.TextSmall).TextColor(t.Text)

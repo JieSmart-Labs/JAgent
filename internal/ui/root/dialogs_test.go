@@ -101,11 +101,15 @@ func TestGrantDialogKeepsOpenAcrossFrames(t *testing.T) {
 	}
 }
 
-// trustApp 造一个插件状态已清空的 App，供两个对话框测试使用。
+// trustApp 造一个插件状态已清空的 App，供两个对话框测试使用。HOME 必须在
+// NewApp 之前指向临时目录：NewApp 在构造期就按 home 扫描插件、技能、子代理
+// 与 AGENTS.md，晚设会先读到真实的 ~/.jagent。
 func trustApp(t *testing.T) *app.App {
 	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := app.NewApp()
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.Plugins = nil
 	a.PluginTrust = nil

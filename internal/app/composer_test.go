@@ -13,9 +13,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// contextLabel 是上下文圆环的稳定标签；百分比目前是占位的 0。
+// contextLabel 是上下文圆环的稳定标签，与输入卡上的按钮名一致。
 func contextLabel(a *App) string {
-	return fmt.Sprintf("Context %d%%", a.ContextPercent())
+	return fmt.Sprintf("上下文 %d%%", a.ContextPercent())
 }
 
 // repoRoot 从测试运行目录向上找到模块根，供需要仓库内 fixture 的测试使用。
@@ -140,7 +140,7 @@ func TestPlanMode(t *testing.T) {
 	if got := a.Doc.Text().PlainText(); got != "" {
 		t.Fatalf("draft %q", got)
 	}
-	if !tt.HasText("Plan Mode") {
+	if !tt.HasText("计划模式") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	tt.Type("排个计划")

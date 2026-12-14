@@ -22,6 +22,10 @@ const (
 	ringSize    = 64
 )
 
+// hoverAction 是底部胶囊按钮的悬停薄膜：胶囊浮在磨砂卡上，比安静的小按钮
+// 看得清一点，与 chat 包审批按钮同一档。
+const hoverAction float32 = 0.6
+
 // View 画通话浮层。通话没开时什么也不画。
 func View(a *app.App, c *ui.Context) {
 	if !a.CallActive() {
@@ -40,9 +44,7 @@ func View(a *app.App, c *ui.Context) {
 	panel.Children(func() {
 		ring(a, c)
 		statusBlock(a, c)
-		if tasks, ok := backgroundTasks(a); ok {
-			taskList(a, c, tasks)
-		}
+		taskList(a, c)
 		buttons(a, c)
 	})
 }
@@ -122,49 +124,67 @@ type task struct {
 // backgroundTasks 从会话的活动汇总里取正在跑的命令与子代理，以及待办进度。
 //
 // 它读的是 CurrentActivity()，与输入卡上方的三颗胶囊同源：浮层只是换一个
-// 更紧凑的说法，不另做一份计数。
-func backgroundTasks(a *app.App) ([]task, bool) {
+// 更紧凑的说法，不另做一份计数。命令与子代理在 live 里，待办单独放在 todo：
+// 待办是进度而不是「正在跑的工作」，不该占掉三条任务里的一条。
+func backgroundTasks(a *app.App) (live []task, todo *task) {
 	act := a.CurrentActivity()
-	var list []task
 	for _, item := range act.Items {
 		if !item.Live {
 			continue
 		}
-		list = append(list, task{title: item.Title, detail: item.Detail, live: true})
-		if len(list) >= 3 {
-			break
-		}
+		live = append(live, task{title: item.Title, detail: item.Detail, live: true})
 	}
 	if t := act.Todo; t != nil && t.Total > 0 && t.Done < t.Total {
-		list = append(list, task{
-			title:  "待办 " + itoa(t.Done) + "/" + itoa(t.Total),
-			detail: "",
-			live:   true,
-		})
+		todo = &task{title: "待办 " + itoa(t.Done) + "/" + itoa(t.Total), live: true}
 	}
-	return list, len(list) > 0
+	return live, todo
 }
 
-// taskList 画后台任务：每行一句标题与状态，最多三条，多出来的折成一句
-// 「另有 N 项」。
-func taskList(a *app.App, c *ui.Context, tasks []task) {
+// taskRow 画一条后台工作：状态图标、标题与可选详情。
+func taskRow(c *ui.Context, t *ui.Theme, item task) {
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
+		color := t.Accent
+		if !item.live {
+			color = t.TextMuted
+		}
+		kit.AppIcon(c, kit.IconCircleDotDashed, 12, color, false)
+		ui.Text(c, item.title).FontSize(kit.TextMeta).TextColor(t.Text).
+			Grow(1).SingleLine().Ellipsis("…")
+		if item.detail != "" {
+			ui.Text(c, item.detail).FontSize(kit.TextMeta).
+				TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		}
+	})
+}
+
+// taskList 画后台任务：命令与子代理每行一句标题与状态，最多三条，多出来的
+// 折成一句「另有 N 项」；待办进度另占最后一行，不参与三条的计数。浮层只给
+// 一眼可读的摘要，不在这里翻全量清单。
+func taskList(a *app.App, c *ui.Context) {
 	t := c.Theme()
+	live, todo := backgroundTasks(a)
+	if len(live) == 0 && todo == nil {
+		return
+	}
+	const shown = 3
+	visible := live
+	if len(visible) > shown {
+		visible = visible[:shown]
+	}
 	ui.Column(c).FillWidth().Gap(2).Radius(kit.RadiusControl).
 		Padding(8, 10).Background(t.Surface.Alpha(0.30)).Children(func() {
-		for _, item := range tasks {
+		for _, item := range visible {
+			taskRow(c, t, item)
+		}
+		if rest := len(live) - len(visible); rest > 0 {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
-				color := t.Accent
-				if !item.live {
-					color = t.TextMuted
-				}
-				kit.AppIcon(c, kit.IconCircleDotDashed, 12, color, false)
-				ui.Text(c, item.title).FontSize(kit.TextMeta).TextColor(t.Text).
-					Grow(1).SingleLine().Ellipsis("…")
-				if item.detail != "" {
-					ui.Text(c, item.detail).FontSize(kit.TextMeta).
-						TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				}
+				kit.AppIcon(c, kit.IconCircleDotDashed, 12, t.TextMuted, false)
+				ui.Text(c, "另有 "+itoa(rest)+" 项").FontSize(kit.TextMeta).
+					TextColor(t.TextMuted).SingleLine()
 			})
+		}
+		if todo != nil {
+			taskRow(c, t, *todo)
 		}
 	})
 }
@@ -174,28 +194,34 @@ func buttons(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(8).Justify(ui.Center).Children(func() {
 		// 停止工作只在真的有后台任务时出现：没有可停的东西时按钮是噪音。
-		if _, ok := backgroundTasks(a); ok {
-			stop := pill(c, "停止工作", t.Text, t.SurfaceHover.Alpha(0.5))
+		if live, todo := backgroundTasks(a); len(live) > 0 || todo != nil {
+			stop := pill(c, "停止工作", nil, t.Text, t.TextMuted, t.SurfaceHover.Alpha(hoverAction))
 			if stop.Clicked() {
 				a.StopAllWork()
 			}
 		}
-		hang := pill(c, "挂断", t.Danger, t.Danger.Alpha(0.14))
+		hang := pill(c, "挂断", kit.IconPhoneHangUp, t.Danger, t.Danger, t.Danger.Alpha(0.14))
 		if hang.Clicked() {
 			a.StopVoiceCall()
 		}
 	})
 }
 
-// pill 画一颗底部胶囊按钮。
-func pill(c *ui.Context, label string, color ui.Color, background ui.Color) ui.Element {
+// pill 画一颗底部胶囊按钮：可选的图标、文字与底色由调用方给，悬停时底色向
+// 文字色加深一档，按下回缩。底色走 HoverTint 而不是 Background，指针进出才
+// 是补间而不是硬切。按钮的 key 取动作名，同一帧里两个按钮不会争一段动效。
+func pill(c *ui.Context, label string, icon kit.Icon, color, iconTint, background ui.Color) ui.Element {
 	b := ui.ButtonBase(c).Key("call-"+label).Height(30).Padding(0, 16).
-		Radius(kit.RadiusPill(30)).AlignItems(ui.Center).
-		Label(label).Cursor(ui.CursorPointer).Background(background)
+		Radius(kit.RadiusPill(30)).Gap(6).AlignItems(ui.Center).
+		Label(label).Cursor(ui.CursorPointer)
+	b.Background(kit.HoverTint(b, background, background.Mix(color, 0.16)))
 	b.Children(func() {
+		if icon != nil {
+			kit.AppIcon(c, icon, 14, iconTint, b.Hovered())
+		}
 		ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(color)
 	})
-	return b
+	return kit.PressFeedback(b)
 }
 
 // itoa 是小整数的十进制写法，避免为两处数字引入 strconv 的调用噪音。
