@@ -42,15 +42,20 @@ type Config struct {
 	FeishuAppID  string
 	FeishuSecret string
 	FeishuDomain string
+	// QQ 相关。AppID 与 AppSecret 来自 QQ 开放平台管理端。
+	QQAppID     string
+	QQAppSecret string
 	// CursorFile 是游标持久化文件；为空时游标只留在内存里。
 	CursorFile string
 }
 
 // Cursors 是持久化的平台游标。不同平台需要的字段不同：Telegram 用 offset，
-// 微信用 buf，所以分开存，互不干扰。
+// 微信用 buf，QQ 用网关会话 id 与事件序号，所以分开存，互不干扰。
 type Cursors struct {
 	TelegramOffset *int64 `json:"telegram_offset,omitempty"`
 	WeixinBuf      string `json:"weixin_buf,omitempty"`
+	QQSessionID    string `json:"qq_session_id,omitempty"`
+	QQSeq          *int64 `json:"qq_seq,omitempty"`
 }
 
 // Runnable 报告这条配置是否具备启动条件。缺必填凭证时返回 false 与原因，
@@ -71,6 +76,10 @@ func (c Config) Runnable() (bool, string) {
 	case PlatformFeishu:
 		if c.FeishuAppID == "" || c.FeishuSecret == "" {
 			return false, "缺少 App ID 或 App Secret"
+		}
+	case PlatformQQ:
+		if c.QQAppID == "" || c.QQAppSecret == "" {
+			return false, "缺少 AppID 或 AppSecret"
 		}
 	}
 	return true, ""
@@ -364,6 +373,12 @@ func buildAdapter(cfg Config) (Adapter, error) {
 			Domain:      cfg.FeishuDomain,
 			AccountName: cfg.Account,
 		}, nil
+	case PlatformQQ:
+		return &QQAdapter{
+			AppID:       cfg.QQAppID,
+			AppSecret:   cfg.QQAppSecret,
+			AccountName: cfg.Account,
+		}, nil
 	}
 	return nil, errors.New("没有可用的适配器：" + string(cfg.Platform))
 }
@@ -389,6 +404,8 @@ func (m *Manager) loadCursor(cfg Config, adapter Adapter) error {
 		a.Offset = cursors.TelegramOffset
 	case *WeixinAdapter:
 		a.Buf = cursors.WeixinBuf
+	case *QQAdapter:
+		a.setCursor(cursors.QQSessionID, cursors.QQSeq)
 	}
 	return nil
 }
@@ -404,6 +421,12 @@ func (m *Manager) persistCursor(cfg Config, adapter Adapter) error {
 		cursors.TelegramOffset = a.Offset
 	case *WeixinAdapter:
 		cursors.WeixinBuf = a.Buf
+	case *QQAdapter:
+		sessionID, seq := a.cursor()
+		cursors.QQSessionID = sessionID
+		if _, ok := a.seq(); ok {
+			cursors.QQSeq = &seq
+		}
 	}
 	data, err := json.MarshalIndent(cursors, "", "  ")
 	if err != nil {

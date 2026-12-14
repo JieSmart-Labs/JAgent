@@ -77,6 +77,9 @@ func (a *App) imConfigOf(channel IMChannel) im.Config {
 		cfg.FeishuAppID = strings.TrimSpace(channel.AppID)
 		cfg.FeishuSecret = strings.TrimSpace(channel.Secret)
 		cfg.FeishuDomain = strings.TrimSpace(channel.Domain)
+	case im.PlatformQQ:
+		cfg.QQAppID = strings.TrimSpace(channel.AppID)
+		cfg.QQAppSecret = strings.TrimSpace(channel.Secret)
 	}
 	if dir := a.imCursorDir(); dir != "" && channel.Name != "" {
 		cfg.CursorFile = filepath.Join(dir, safeFileName(channel.Name)+".json")

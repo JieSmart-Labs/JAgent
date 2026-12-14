@@ -19,7 +19,7 @@ main.go                     启动入口
 internal/
   app/      App 状态、agent 循环、工具、命令、MCP 编排、持久化、配置
   asr/      原生语音识别模块（MyGo native；细则见 asr/AGENTS.md）
-  im/       消息通道：统一类型、Telegram/微信适配器、通道运行时
+  im/       消息通道：统一类型、Telegram/微信/飞书/QQ 适配器、通道运行时
   voice/    语音支撑包：recorder 用 ffmpeg 录音，sherpa 管外挂引擎的下载与运行（细则见 voice/AGENTS.md）
   ui/
     kit/        字号/圆角 token、主题、毛玻璃、图标与动效、场景、通用控件

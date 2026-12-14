@@ -1,4 +1,4 @@
-// Package im 把消息通道（Telegram、飞书、微信 iLink）接成一套统一接口：
+// Package im 把消息通道（Telegram、飞书、微信 iLink、QQ）接成一套统一接口：
 // 平台适配器只管「收一条文本、发一条文本」，游标持久化、重连退避与状态上报由
 // 通道运行时负责。
 //
@@ -21,6 +21,8 @@ const (
 	PlatformWeixin Platform = "weixin"
 	// PlatformFeishu 是飞书（含 Lark），长连接收消息。
 	PlatformFeishu Platform = "feishu"
+	// PlatformQQ 是 QQ 机器人开放平台，WebSocket 网关收消息。
+	PlatformQQ Platform = "qq"
 )
 
 // Label 返回平台的中文显示名。
@@ -32,6 +34,8 @@ func (p Platform) Label() string {
 		return "微信"
 	case PlatformFeishu:
 		return "飞书"
+	case PlatformQQ:
+		return "QQ"
 	}
 	return string(p)
 }
@@ -39,7 +43,7 @@ func (p Platform) Label() string {
 // Valid 报告平台取值是否受支持。
 func (p Platform) Valid() bool {
 	switch p {
-	case PlatformTelegram, PlatformWeixin, PlatformFeishu:
+	case PlatformTelegram, PlatformWeixin, PlatformFeishu, PlatformQQ:
 		return true
 	}
 	return false

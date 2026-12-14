@@ -1,13 +1,13 @@
 # internal/im
 
-消息通道包。把 Telegram、微信（iLink）、飞书、企业微信接成一套统一接口。
+消息通道包。把 Telegram、微信（iLink）、飞书、QQ 接成一套统一接口。
 
 ## 三层结构
 
 | 文件 | 职责 |
 |---|---|
 | `adapter.go` | 契约：`Platform`/`Inbound`/`Outbound`/`Adapter`/`State`/`Status` |
-| `telegram.go`、`weixin.go`、`feishu.go` | 平台适配器：只管「收一条文本、发一条文本」 |
+| `telegram.go`、`weixin.go`、`feishu.go`、`qq.go` | 平台适配器：只管「收一条文本、发一条文本」 |
 | `manager.go` | 通道运行时：启停、状态、游标持久化、收件转发 |
 
 形状参考智谱官方开源的 ZCode（`packages/services/src/bots/`）。
@@ -23,9 +23,12 @@
 
 1. 在 `adapter.go` 的 `Platform` 常量与 `Label`/`Valid` 里加取值。
 2. 新建 `internal/im/<platform>.go`，实现 `Adapter` 的三个方法。
-3. 在 `manager.go` 的 `buildAdapter` 与 `loadCursor`/`persistCursor` 里加分支。
-4. 在 `internal/config` 的 `IMChannel` 里补该平台需要的凭据字段。
+3. 在 `manager.go` 的 `buildAdapter` 与 `loadCursor`/`persistCursor` 里加分支，
+   在 `Config`/`Runnable` 与 `Cursors` 里补该平台的字段。
+4. 在 `internal/config` 的 `IMChannel` 里补该平台需要的凭据字段（若与既有平台
+   语义一致，复用同一字段并在注释里写明，例如 QQ 复用飞书的 AppID/Secret）。
 5. 在 `internal/ui/settings/im.go` 的 `imPlatforms` 与编辑器里加字段。
+6. 在 `internal/app/im_runtime.go` 的 `imConfigOf` 里把配置字段搬到 `im.Config`。
 
 ## 三条硬约束
 
@@ -72,6 +75,34 @@
   形成自问自答的死循环。
 - 飞书应用侧要求在开放平台开启「长连接」事件订阅并订阅 `im.message.receive_v1`，
   否则连上了也收不到消息。
+
+## QQ
+
+`qq.go` 自己实现官方协议，不引 SDK（官方 botgo/botpy 的 WebSocket 维护停在
+2024-12，协议本身在文档里仍在「WebSocket 方式」下有效）。全部字段名、路径与
+错误码来自官方文档 `bot.q.qq.com/wiki/develop/api-v2`：
+
+- 换凭证：`POST https://api.bot.qq.com/app/getAppAccessToken`，
+  `{appId, clientSecret}` → `{access_token, expires_in}`。**业务错误 HTTP 200
+  也在 `code` 里**（100007/100016/10004 等），按 `code` 判成败，这几类重试
+  不可能成功，映射成 `qqFatalError` 让运行时停止重连。
+- OpenAPI 鉴权头是 `Authorization: QQBot <access_token>`。
+- 网关：`GET /gateway/bot` → `url`；WebSocket 首包 Hello(op10) 给
+  `heartbeat_interval`，Identify(op2) 带 `token: "QQBot <token>"`、`intents`、
+  `shard`。断线走 Resume(op6) 带 `session_id` 与 `seq`。
+- 订阅 `GROUP_AND_C2C_EVENT`（`1<<25`）拿 `GROUP_AT_MESSAGE_CREATE` 与
+  `C2C_MESSAGE_CREATE`。
+- 发消息：`POST /v2/groups/{group_openid}/messages` 或
+  `POST /v2/users/{user_openid}/messages`，`msg_type: 0` + `content`。被动回复
+  带 `msg_id`，同一 `msg_id` 的多条回复必须用不同 `msg_seq`（判重 40054005）。
+  被动回复还有次数上限（单聊 4 次、群聊 5 次），`qqMaxReplyChunks` 取 4，
+  超出截断并标注「已截断」，不装作发全了。
+- 群/单聊 openid 是两套命名空间，`ChatID` 因此带 `group:`/`user:` 前缀；发消息
+  时按前缀选接口，没有前缀直接报错（`parseQQChatID`），不猜。
+- 并发：gorilla 只允许一个读协程与一个并发写者。本文件用 `qqWSWriter` 把心跳与
+  Identify/Resume 的写串行化；读只有 `runSession` 一处。
+- 游标：`session_id` 与 `seq` 在消息交给上层之后才推进（`setSeq`），并由
+  `manager.go` 落进 `Cursors.QQSessionID`/`QQSeq`。
 
 ## 飞书扫码创建应用
 

@@ -137,6 +137,8 @@ func imChannelEditor(a *app.App, c *ui.Context, t *ui.Theme) {
 				imWeixinLoginBlock(a, c, t, a.IMEditIndex)
 			case im.PlatformFeishu:
 				imFeishuBlock(a, c, t, a.IMEditIndex)
+			case im.PlatformQQ:
+				imQQBlock(a, c, t, a.IMEditIndex)
 			default:
 				ui.Text(c, platform.Label()+" 通道尚未实现，配置会保存但不会连接。").
 					FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(6)
@@ -174,6 +176,7 @@ var imPlatforms = []im.Platform{
 	im.PlatformTelegram,
 	im.PlatformWeixin,
 	im.PlatformFeishu,
+	im.PlatformQQ,
 }
 
 // imPlatformLabels 返回平台下拉框的显示文本。
@@ -325,4 +328,27 @@ func imSyncFeishuDomain(a *app.App) {
 	} else {
 		a.IMFeishuDomain = "飞书"
 	}
+}
+
+// imQQBlock 是 QQ 通道的凭证区。
+//
+// QQ 开放平台没有设备码或扫码创应用的公开流程，机器人必须在管理端先建好，
+// 因此这里只做手填 AppID / AppSecret。凭据语义与飞书一致，复用同一组字段。
+func imQQBlock(a *app.App, c *ui.Context, t *ui.Theme, index int) {
+	channel := &a.IMChannels[index]
+
+	kit.ConfigLabel(c, "AppID")
+	kit.ConfigInput(c, "im-qq-appid", channel.AppID, "开放平台管理端里的机器人 AppID", &channel.AppID).FillWidth()
+	kit.ConfigLabel(c, "AppSecret")
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		key := kit.ConfigInput(c, "im-qq-secret", "", "机器人 AppSecret", &channel.Secret).Grow(1)
+		if !a.ConfigReveal {
+			key.Password()
+		}
+		revealIM(a, c)
+	})
+
+	ui.Text(c, "凭据明文保存在 ~/.jagent/config.json。机器人要先在 q.qq.com 建好并拿到 AppID/AppSecret；收消息走官方 WebSocket 网关，"+
+		"平台侧需为机器人开通单聊与群 @ 消息权限，否则连上也收不到消息。").
+		FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(4).LineHeight(1.4)
 }

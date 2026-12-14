@@ -113,7 +113,7 @@ type MCPServer struct {
 type IMChannel struct {
 	// Name 是通道显示名，同时作为运行时的唯一键。
 	Name string `json:"name"`
-	// Kind 是平台：telegram | weixin | feishu。
+	// Kind 是平台：telegram | weixin | feishu | qq。
 	Kind string `json:"kind"`
 	// Enabled 控制是否在启动时连接。
 	Enabled bool `json:"enabled"`
@@ -122,6 +122,7 @@ type IMChannel struct {
 	// 微信 iLink 用扫码得到的 Token，SelfUserID 是机器人自己的 id。
 	SelfUserID string `json:"self_user_id,omitempty"`
 	// 飞书用 AppID 与 Secret。Domain 是 feishu 或 lark，空表示飞书。
+	// QQ 同样用 AppID 与 Secret：两平台的凭据语义一致，复用这两个字段。
 	AppID  string `json:"app_id,omitempty"`
 	Secret string `json:"secret,omitempty"`
 	Domain string `json:"domain,omitempty"`
