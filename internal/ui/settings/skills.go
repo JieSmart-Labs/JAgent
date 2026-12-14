@@ -43,10 +43,12 @@ func skillsSettings(a *app.App, c *ui.Context) {
 }
 
 // skillSettingRow 是技能列表中的一条：名称、描述与来源路径，点击插入 $名字。
+// 行是按钮，名字取技能名与描述，读屏能读出点它会发生什么。
 func skillSettingRow(a *app.App, c *ui.Context, s app.Skill) {
 	t := c.Theme()
 	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(10).Radius(12).AlignItems(ui.Start).
-		Cursor(ui.CursorPointer).Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.18))
+		Cursor(ui.CursorPointer).Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.18)).
+		Role(ui.RoleButton).Label("插入技能 " + s.Name + "：" + s.Description)
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
 	row.Children(func() {
 		kit.AppIcon(c, kit.IconSparkles, 15, t.TextMuted, row.Hovered()).MarginTop(1)

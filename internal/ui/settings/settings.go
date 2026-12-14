@@ -247,7 +247,8 @@ func voiceSettings(a *app.App, c *ui.Context) {
 func voiceEngineCard(a *app.App, c *ui.Context, t *ui.Theme) {
 	ui.Text(c, "识别引擎").FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(16)
 	ui.Box(c).FillWidth().MarginTop(6).Radius(kit.RadiusCard).Clip().
-		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
+		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).
+		Role(ui.RoleRadioGroup).Label("识别引擎").Children(func() {
 		engineRow(a, c, t, app.EngineApple, "系统语音识别",
 			"零配置，使用系统自带的识别引擎。")
 		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
@@ -259,11 +260,13 @@ func voiceEngineCard(a *app.App, c *ui.Context, t *ui.Theme) {
 	})
 }
 
-// engineRow 是一行引擎选项：左侧单选圆点与名称，右侧一句说明。
+// engineRow 是一行引擎选项：左侧单选圆点与名称，右侧一句说明。行是单选
+// 按钮，选中态用 Checked 告诉读屏；说明并进名字，读屏一句读完。
 func engineRow(a *app.App, c *ui.Context, t *ui.Theme, kind app.EngineKind, title, detail string) {
 	selected := a.VoiceEngine == kind
 	row := ui.Row(c).FillWidth().MinHeight(58).Padding(12, 14).Gap(12).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Role(ui.RoleRadio).Checked(selected).Label(title + "，" + detail)
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	row.Children(func() {
 		mark := ui.Box(c).Size(16, 16).Shrink(0).Radius(8).Center()
@@ -931,8 +934,12 @@ func modelRow(a *app.App, c *ui.Context, mi int) {
 	note, hasNote := a.ConfigNotes[app.TestKey(a.ConfigProvider, mi)]
 	running := a.ConfigRunning[app.TestKey(a.ConfigProvider, mi)]
 
+	// 行内还有「测试」按钮，所以只给 Label 不给叶子的 Button 角色：按钮
+	// 类的叶子角色会把内层按钮从无障碍树里摘掉。有名字的分组同样被读屏
+	// 读到，并保留里面的测试按钮。
 	row := ui.Row(c).FillWidth().MinHeight(56).Padding(8, 12).Gap(8).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Label("模型 " + app.DisplayModelName(*m) + "，" + app.ModelMeta(*m))
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	row.Children(func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
@@ -1375,7 +1382,8 @@ func mcpServerRow(a *app.App, c *ui.Context, i int, status app.McpServerStatus) 
 		if open.Clicked() {
 			a.OpenMCPServer(i)
 		}
-		if ui.Switch(c.Key(fmt.Sprintf("mcp-enabled-%d", i)), &cfg.Enabled).Changed() {
+		if ui.Switch(c.Key(fmt.Sprintf("mcp-enabled-%d", i)), &cfg.Enabled).
+			Label("启用 " + name).Changed() {
 			a.SaveConfig()
 			a.ReloadMCP()
 		}

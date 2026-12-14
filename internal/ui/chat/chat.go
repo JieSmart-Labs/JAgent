@@ -431,7 +431,19 @@ func workSegment(a *app.App, c *ui.Context, m *app.ChatMessage, keys []int) {
 		return
 	}
 	card.Children(func() {
-		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		// 段头是一枚可折叠的按钮：读屏读出「展开/收起工作过程」与摘要，
+		// 展开状态由 Expanded 告诉辅助技术。头行是叶子角色，内层图标与
+		// 滚动文字不再各自成节点，名字由标签统一给出。
+		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+			Role(ui.RoleButton).Expanded(expanded)
+		// 有工具等批准时段头强制展开、点它不收，名字就不说「收起」，
+		// 只说这一段在做什么。
+		action := toggleAction(expanded, "工作过程")
+		if awaiting {
+			action = "工作过程"
+		}
+		summary, _ := segmentLabel(m, keys)
+		head.Label(toggleLabel(action, summary))
 		head.Children(func() {
 			icon, tint := segmentStatusIcon(m, keys, t)
 			kit.AppIcon(c, icon, 13, tint, head.Hovered())
@@ -461,6 +473,24 @@ func workSegment(a *app.App, c *ui.Context, m *app.ChatMessage, keys []int) {
 			}
 		}
 	})
+}
+
+// toggleAction 返回折叠头的动作词：收起时是「展开 X」，展开后是「收起 X」。
+// 读屏读「展开工作过程」，而不是「工作过程展开按钮」。
+func toggleAction(expanded bool, what string) string {
+	if expanded {
+		return "收起" + what
+	}
+	return "展开" + what
+}
+
+// toggleLabel 把动作词与摘要合成折叠头的无障碍名。没有摘要时只用动作词，
+// 名字仍能表达点击会发生什么。
+func toggleLabel(action, summary string) string {
+	if summary == "" {
+		return action
+	}
+	return action + "，" + summary
 }
 
 // soleThinking 报告本段是否只有一段思考，是则返回它的下标，否则 -1。
@@ -655,11 +685,14 @@ func subagentLine(a *app.App, c *ui.Context, call *app.ToolCall) {
 	openable := call.ChildID != ""
 
 	ui.Column(c).FillWidth().Children(func() {
+		// 可开的子代理行是按钮：名字是子代理与任务标题，读屏另外说明「在
+		// 右栏查看」。行内没有别的控件，叶子角色不会吞掉任何可点元素。
 		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Padding(2, 4).
 			Radius(kit.RadiusChip + 1).Cursor(ui.CursorPointer)
 		if openable {
 			head.Background(kit.HoverFilmTint(head, t, ui.Color{}))
 			head.Tooltip("在右栏查看子代理过程")
+			head.Role(ui.RoleButton).Label(name + "：" + title + "，在右栏查看")
 		}
 		head.Children(func() {
 			kit.AppIcon(c, kit.IconSparkles, 13, subagentTint(sub, call, t), head.Hovered())
@@ -804,7 +837,10 @@ func thinkingRow(a *app.App, c *ui.Context, m *app.ChatMessage, at int, text str
 		BorderWidth(0, 0, 0, 2).BorderColor(t.Border.Alpha(0.7)).MarginTop(2)
 	box.Children(func() {
 		ui.Column(c).FillWidth().Gap(3).Padding(0, 0, 0, 8).Children(func() {
-			head := ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+			// 思考头同样是可折叠按钮：读屏读「展开思考过程」，展开状态由
+			// Expanded 给出；头行是叶子角色，滚动预览不再单独成节点。
+			head := ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+				Role(ui.RoleButton).Label(toggleAction(expanded, "思考过程")).Expanded(expanded)
 			head.Children(func() {
 				kit.AppIcon(c, kit.IconBrain, 11, t.TextMuted, head.Hovered())
 				ui.Text(c, "思考").FontSize(kit.TextMeta).FontWeight(500).
@@ -986,7 +1022,18 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 	// 这里据此跳过展开/折叠，避免「点开文件」顺带把工具行也翻开。
 	opened := false
 	row.Children(func() {
-		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		// 工具卡头不给 Role 只给 Label：头行里套着「打开 xxx」按钮与状态
+		// 文本，按钮与列表项等是叶子角色，给头行加 Button 会让内层按钮从
+		// 无障碍树里消失（ARIA 的 leaf role 规则）。只给 Label 时头行按
+		// 规则成为带名字的分组，内层按钮仍在树里，读屏也能读出这一行是
+		// 哪个工具。Expanded 是纯状态，不改变角色，仍然可给。
+		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+			Expanded(expanded)
+		if call.Status == app.ToolAwaiting {
+			head.Label("工具调用，" + toolHeadline(call) + "，等待批准")
+		} else {
+			head.Label(toggleAction(expanded, "工具详情") + "，" + toolHeadline(call))
+		}
 		head.Children(func() {
 			kit.AppIcon(c, toolIcon(call), 13, toolTint(call, t), head.Hovered())
 			if toolFilePath(call) != "" {

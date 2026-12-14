@@ -119,6 +119,9 @@ func suggestionRow(a *app.App, c *ui.Context) {
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
 	if a.SuggestionText() != "" {
 		row.Cursor(ui.CursorPointer)
+		// 这一行可点即采纳；文字本身已说明是预测，名字只补「采纳」与键。
+		row.Role(ui.RoleButton).Label("采纳下一条消息预测："+a.SuggestionText()).
+			KeyShortcuts(0, ui.KeyRight)
 	}
 	row.Children(func() {
 		kit.AppIcon(c, kit.IconSparkles, 13, t.Accent.Alpha(0.85), row.Hovered())
@@ -543,11 +546,21 @@ func CompletionPanel(a *app.App, c *ui.Context, card ui.Element) {
 			ui.Row(c).FillWidth().Padding(2, 6).Children(func() {
 				ui.Text(c, completionSection(a.Completion.Kind)).FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
 			})
-			ui.Scroll(c).Shrink(1).Children(func() {
+			// 列表是 listbox，行是 option；名字取分组标题，读屏据此说明
+			// 「技能」「文件」等。焦点仍在编辑器上，编辑器用它指向高亮行
+			// （ActiveDescendant），方向键移动高亮时读屏跟着读。
+			list := ui.Scroll(c).Shrink(1).Role(ui.RoleListBox).Label(completionSection(a.Completion.Kind))
+			var active ui.Element
+			list.Children(func() {
 				for i, item := range items {
-					completionRow(a, c, i, item)
+					if row := completionRow(a, c, i, item); i == a.Completion.Index {
+						active = row
+					}
 				}
 			})
+			if editor := c.Resolve(a.Composer); active.Valid() {
+				editor.ActiveDescendant(active)
+			}
 		})
 	})
 	if wasOpen && panel.Dismissed() {
@@ -576,11 +589,16 @@ func completionSection(kind app.TriggerKind) string {
 		return "建议"
 	}
 }
-func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) {
+
+// completionRow 画补全列表的一行，返回它供调用方设为编辑器的 ActiveDescendant。
+// 行是 listbox 的一项（option），选中态用 Checked 告诉读屏，不额外画别的东西。
+func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) ui.Element {
 	t := c.Theme()
 	row := ui.Row(c).Height(36).Padding(0, 8).Gap(10).Radius(10).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if i == a.Completion.Index {
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleOption)
+	selected := i == a.Completion.Index
+	row.Checked(selected)
+	if selected {
 		kit.SelectedPane(row, t)
 	} else {
 		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover))
@@ -620,6 +638,7 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) {
 		a.Completion.Index = i
 		a.ChooseCompletion()
 	}
+	return row
 }
 
 // completionIcon 返回非命令行补全项的图标与颜色：文件用文件图标，子代理用
