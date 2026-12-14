@@ -2,10 +2,38 @@ package kit
 
 import "github.com/egoist/mygo/ui"
 
+// meshFocus 是弥散底色里的一团焦点：颜色、核心处的不透明度、圆心按窗口
+// 宽高的比例位置，以及半径按短边 s 的倍数。半径在到达之前淡出到透明，因此
+// 焦点不会留下圆形边界。
+type meshFocus struct {
+	color  ui.Color
+	alpha  float32
+	cx, cy float32
+	reach  float32
+}
+
+// meshFalloff 是三团焦点共用的衰减曲线：at 是半径内的位置，keep 是该处
+// 保留的不透明度比例（乘在 meshFocus.alpha 上）。曲线在 1 处归零，焦点
+// 因此不会在半径上留下可见的边缘；前段收得慢、后段收得快，混合区才够宽。
+var meshFalloff = [...]struct {
+	at, keep float32
+}{
+	{0, 1},
+	{0.34, 0.72},
+	{0.64, 0.40},
+	{0.86, 0.14},
+	{1, 0},
+}
+
 // SceneColors 描述页面背景：底色、玻璃透出的色域、巨大的失焦圆盘和三个
 // 气泡。浅色组是粉色壁纸；深色组是同一场景的夜景，两种外观共用一套构图。
+//
+// 底色不是两端色标的方向渐变，而是实色铺底再叠三团大半径焦点：三团颜色
+// 取自相邻的品牌色系（玫瑰粉 / 冰青 / 淡紫），彼此大面积重叠，页面上任何
+// 一点都是几团颜色混合的结果，看不出从哪到哪的轴，也没有色带边界。
 type SceneColors struct {
-	top, bottom ui.Color
+	base ui.Color
+	mesh [3]meshFocus
 
 	hot, midPink, violet, paleTopRight ui.Color
 	lavender, cyan, cyanEdge, cream    ui.Color
@@ -23,8 +51,14 @@ type SceneColors struct {
 
 // SceneLight 是亮色外观下的场景配色。
 var SceneLight = SceneColors{
-	top:    ui.Hex("#f6c2da"),
-	bottom: ui.Hex("#f9dae4"),
+	// 实色底是偏白的中性粉，三团焦点在它上面互相渗透；底色本身不参与
+	// 构图，只保证焦点没覆盖到的地方也是同一色系。
+	base: ui.Hex("#f9e2ee"),
+	mesh: [3]meshFocus{
+		{color: ui.Hex("#f27fb6"), alpha: 0.58, cx: 0.10, cy: 0.00, reach: 1.18}, // 玫瑰粉：左上
+		{color: ui.Hex("#b9a4ee"), alpha: 0.50, cx: 0.46, cy: 1.10, reach: 1.06}, // 淡紫：底边中部
+		{color: ui.Hex("#5ccbee"), alpha: 0.50, cx: 1.04, cy: 0.52, reach: 1.10}, // 冰青：右侧
+	},
 
 	hot:          ui.Hex("#f278b8"),
 	midPink:      ui.Hex("#f396c5"),
@@ -64,8 +98,14 @@ var SceneLight = SceneColors{
 
 // SceneDark 是暗色外观下的场景配色。
 var SceneDark = SceneColors{
-	top:    ui.Hex("#2b1036"),
-	bottom: ui.Hex("#0b0c1a"),
+	// 夜色底是偏紫的近黑；三团焦点沿用亮色的位置，取深玫、暗紫与深青，
+	// 不透明度比亮色低一档，暗底上仍分得清冷暖，又不会糊成一片。
+	base: ui.Hex("#150b22"),
+	mesh: [3]meshFocus{
+		{color: ui.Hex("#a02a68"), alpha: 0.44, cx: 0.16, cy: 0.00, reach: 1.14}, // 深玫：左上
+		{color: ui.Hex("#3f3390"), alpha: 0.40, cx: 0.48, cy: 1.06, reach: 1.02}, // 暗紫：底边中部
+		{color: ui.Hex("#17698f"), alpha: 0.40, cx: 1.00, cy: 0.52, reach: 1.06}, // 深青：右侧
+	},
 
 	hot:          ui.Hex("#b3226a"),
 	midPink:      ui.Hex("#8f2d5a"),
@@ -122,11 +162,18 @@ func ScenePaletteFor(appearance int) SceneColors {
 // PageScene 在父元素上绘制背景：底色、色域、巨大圆盘和三个气泡，全部使用
 // 父元素的坐标。应在父元素的子元素中最先调用，并传入父元素将要采用的尺寸。
 func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
-	parent.Gradient(p.top, p.bottom, 170)
+	parent.Background(p.base)
 	s := min(w, h)
 	ref := s / 736
 
 	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Cache().PassThrough().Children(func() {
+		// 弥散底色：三团大半径焦点叠在实色底上。圆心按窗口宽高比例放在三
+		// 个角，半径取短边的倍数，彼此大面积重叠；每团都在半径处淡出到
+		// 透明，没有圆形边界，也没有从一端到另一端的轴。
+		for _, f := range p.mesh {
+			field(c, f.cx*w, f.cy*h, f.reach*s, meshFade(f))
+		}
+
 		// 色域，按 CSS 稿的叠放顺序绘制。
 		field(c, w*-0.05, h*0.62, 0.50*s, []ui.GradientStop{
 			{Color: p.warmLeft.Alpha(0.56), At: 0},
@@ -320,6 +367,15 @@ func PageScene(c *ui.Context, parent ui.Element, w, h float32, p SceneColors) {
 	// 整个背景上覆一层浅浅的磨砂：壁纸在界面后显得柔和，又不失颜色。
 	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().
 		Material(FrostMaterial{blur: 3, films: []ui.Color{p.veil}})
+}
+
+// meshFade 把一团焦点的颜色与不透明度铺成径向渐变的色标。
+func meshFade(f meshFocus) []ui.GradientStop {
+	stops := make([]ui.GradientStop, len(meshFalloff))
+	for i, s := range meshFalloff {
+		stops[i] = ui.GradientStop{Color: f.color.Alpha(f.alpha * s.keep), At: s.at}
+	}
+	return stops
 }
 
 // field 是一个柔和的色域：圆形光晕在盒子边缘之前淡出，因此盒子边界不会

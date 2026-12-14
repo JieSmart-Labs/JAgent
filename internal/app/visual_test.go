@@ -712,3 +712,21 @@ func TestVisualSubagentCard(t *testing.T) {
 	tt.Frame()
 	saveShot(t, tt, "/tmp/jagent-subagent-report-v2.png")
 }
+
+// TestVisualSceneMesh 只截空会话的整窗背景，用来核对弥散底色：实色底上
+// 三团焦点互相渗透，没有接缝、没有方形边界，也没有从一端到另一端的轴。
+// 亮暗各一张，暗色下三团仍分得清冷暖。
+func TestVisualSceneMesh(t *testing.T) {
+	a, tt := newTester(t)
+	a.Voice = visualVoice{}
+
+	a.Appearance = kit.AppearanceLight
+	tt.SetDark(false)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-scene-mesh-light.png")
+
+	a.Appearance = kit.AppearanceDark
+	tt.SetDark(true)
+	tt.Frame()
+	saveShot(t, tt, "/tmp/jagent-scene-mesh-dark.png")
+}
