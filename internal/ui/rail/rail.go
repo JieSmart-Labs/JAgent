@@ -185,7 +185,7 @@ func railTabChip(a *app.App, c *ui.Context, tab app.RailTab, i int, width float3
 	t := c.Theme()
 	active := i == a.RailActive
 	chip := ui.ButtonBase(c).Key(tab.Key).Height(railBandHeight).Width(width).
-		Radius(8).Gap(5).AlignItems(ui.Center).PaddingLeft(9).PaddingRight(4).
+		Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).Gap(5).AlignItems(ui.Center).PaddingLeft(9).PaddingRight(4).
 		Label(tab.Label()).Tooltip(tab.Label()).Cursor(ui.CursorPointer)
 	base := ui.Color{}
 	if active {
@@ -206,7 +206,8 @@ func railTabChip(a *app.App, c *ui.Context, tab app.RailTab, i int, width float3
 			TextColor(t.Text).SingleLine().Ellipsis("…").Shrink(1)
 
 		// 关闭钮不收缩，否则压到点不中。
-		close := ui.ButtonBase(c).Size(18, 18).Radius(5).Center().Shrink(0).
+		close := ui.ButtonBase(c).Size(18, 18).
+			Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).Center().Shrink(0).
 			Label("关闭标签页").Tooltip("关闭标签页").Cursor(ui.CursorPointer)
 		close.Background(kit.HoverTint(close, ui.Color{}, t.SurfaceHover.Alpha(0.8)))
 		close.Children(func() {
@@ -232,7 +233,7 @@ func railTabChip(a *app.App, c *ui.Context, tab app.RailTab, i int, width float3
 // 构建结束后执行，避免在构建中途追加切片。
 func railPlusButton(a *app.App, c *ui.Context, pending *pendingRail) {
 	t := c.Theme()
-	plus := ui.ButtonBase(c).Key("rail-plus").Size(railPlusSize, railPlusSize).Radius(7).Center().
+	plus := ui.ButtonBase(c).Key("rail-plus").Size(railPlusSize, railPlusSize).Radius(kit.RadiusChip).Center().
 		Label("新建标签页").Tooltip("新建标签页").Cursor(ui.CursorPointer)
 	// 与标签胶囊同理：磨砂自带染色，不能再叠 Background。
 	plus = kit.FrostInteractive(plus, t, 20, ui.Color{}, t.SurfaceHover.Alpha(0.6), t.SurfaceHover)
@@ -264,7 +265,8 @@ func railChooserView(a *app.App, c *ui.Context, width float32) {
 // 胶囊。整张卡片都是按钮，点胶囊与点卡片其余部分效果一致。
 func railViewCard(a *app.App, c *ui.Context, icon kit.Icon, title, subtitle string, compact bool, open func()) {
 	t := c.Theme()
-	card := ui.ButtonBase(c).Key("rail-view-"+title).FillWidth().Padding(10, 10).Gap(10).Radius(12).
+	card := ui.ButtonBase(c).Key("rail-view-"+title).FillWidth().Padding(10, 10).Gap(10).
+		Radius(12 /* TODO(kit): 换 kit.RadiusRow(12) */).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.5)).
 		Label("打开" + title).Tooltip("打开" + title).Cursor(ui.CursorPointer)
 	// 卡片落在玻璃洞里，磨砂自带状态染色：常态压一层淡 Surface，悬停提亮。
@@ -272,7 +274,7 @@ func railViewCard(a *app.App, c *ui.Context, icon kit.Icon, title, subtitle stri
 		t.SurfaceHover.Alpha(0.55), t.SurfaceHover)
 	card = kit.PressFeedback(card)
 	card.Children(func() {
-		ui.Box(c).Width(36).Height(36).Radius(10).Center().
+		ui.Box(c).Width(36).Height(36).Radius(kit.RadiusControl).Center().
 			Background(t.SurfaceHover.Alpha(0.5)).Children(func() {
 			kit.AppIcon(c, icon, 18, t.Text, card.Hovered())
 		})
@@ -286,7 +288,7 @@ func railViewCard(a *app.App, c *ui.Context, icon kit.Icon, title, subtitle stri
 			return
 		}
 
-		pill := ui.Box(c).Height(26).Padding(0, 10).Radius(13).Center().
+		pill := ui.Box(c).Height(26).Padding(0, 10).Radius(kit.RadiusPill(26)).Center().
 			Border(1, t.Border.Alpha(0.45))
 		pill.Background(kit.HoverTintKey(card, "pill-hover",
 			t.SurfaceHover.Alpha(0.55), t.SurfaceHover.Alpha(0.9)))
@@ -458,7 +460,8 @@ func railAddLineButton(a *app.App, c *ui.Context, ed *editor.State, file *app.Ra
 		return
 	}
 	el := ui.ButtonBase(c).Key(fmt.Sprintf("rail-add-line-%d", line)).
-		Absolute().Left(0).Top(r.Y).Width(gutterX).Height(r.H).Radius(4).Center().
+		Absolute().Left(0).Top(r.Y).Width(gutterX).Height(r.H).
+		Radius(4 /* TODO(kit): 无 4 档，待 kit 定档后再换 */).Center().
 		Label(fmt.Sprintf("把第 %d 行添加到对话", line+1)).
 		Tooltip("添加到对话").Cursor(ui.CursorPointer)
 	// 底色随悬停加深：指针本来就在这一行上，常态也该看得出这是可点的加号。
@@ -482,7 +485,7 @@ func railAddSelectionBubble(a *app.App, c *ui.Context, ed *editor.State, file *a
 	toLine := ed.Buffer.Pos(to).Line + 1
 	el := ui.ButtonBase(c).Key("rail-add-selection").
 		Absolute().Right(8).Top(max(0, r.Y-30)).Height(24).Padding(0, 10).Gap(5).
-		Radius(12).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Radius(12 /* TODO(kit): 换 kit.RadiusRow(12) */).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Label(fmt.Sprintf("把第 %d–%d 行添加到对话", fromLine, toLine)).
 		Tooltip("添加到对话")
 	// 气泡浮在玻璃洞上，磨砂自带常态染色与悬停提亮。
@@ -590,6 +593,13 @@ func railTerminalView(a *app.App, c *ui.Context, tab *app.RailTab) {
 
 // railSubagentView 是子代理标签页：一行身份与运行状态，下面是只读过程。
 // 过程复用子代理页的对话列表，这样两处看到的内容与折叠状态完全一致。
+//
+// 这条复用让本包 import 了 internal/ui/subagent，超出根 AGENTS.md 里
+// 「rail → {explorer, terminal}」的白名单。替代方案都要动别的包：把
+// subagent.Conversation 下沉到 kit 会让 kit 认识 app.Conversation；下沉到
+// ui/chat 只是把这条边换成 rail → chat，同样跨域。因此保留这条单向依赖
+// （rail → subagent → chat，不成环）；白名单应扩成
+// 「rail → {explorer, subagent, terminal}」，由文档工作树处理。
 func railSubagentView(a *app.App, c *ui.Context, tab *app.RailTab) {
 	t := c.Theme()
 	sub := a.SubagentByID(tab.Sub)
@@ -702,7 +712,7 @@ func railPathBar(a *app.App, c *ui.Context, tab *app.RailTab, width float32) {
 func railViewSourceButton(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Key("rail-view-source").Height(railBandHeight).Padding(0, 9).
-		Radius(8).AlignItems(ui.Center).Shrink(0).Label("查看源码").
+		Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).AlignItems(ui.Center).Shrink(0).Label("查看源码").
 		Tooltip("切回源码并跳到这次改动的位置").Cursor(ui.CursorPointer)
 	b = kit.FrostInteractive(b, t, 20, ui.Color{}, t.SurfaceHover.Alpha(0.55), t.SurfaceHover)
 	b.Children(func() {
@@ -740,9 +750,11 @@ func railOpenerButton(a *app.App, c *ui.Context, path string) {
 	split := ui.SplitButton(c, "")
 	split.Group.Height(railBandHeight)
 	split.Group = kit.FrostSurface(split.Group, c.Theme(), 20)
-	split.Button.Key("rail-opener-open").Height(railBandHeight).Padding(0, 8).Radius(8).
+	split.Button.Key("rail-opener-open").Height(railBandHeight).Padding(0, 8).
+		Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).
 		Label(railOpenerLabel(def, openers)).Tooltip(railOpenerTooltip(def, openers))
-	split.Arrow.Key("rail-opener-menu").Height(railBandHeight).Radius(8).
+	split.Arrow.Key("rail-opener-menu").Height(railBandHeight).
+		Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).
 		Label("选择打开方式").Tooltip("选择打开方式")
 	split.Button.Children(func() {
 		railOpenerIcon(a, c, def, 18)
@@ -794,7 +806,7 @@ func railOpenerIcon(a *app.App, c *ui.Context, opener *app.RailOpener, size floa
 	}
 	src := a.RailOpenerIcon(opener.Path, opener.Icon).Picture
 	if src == nil {
-		ui.Box(c).Size(size, size).Radius(3).Background(t.TextMuted.Alpha(0.18))
+		ui.Box(c).Size(size, size).Radius(3 /* TODO(kit): 无 3 档，待 kit 定档后再换 */).Background(t.TextMuted.Alpha(0.18))
 		return
 	}
 	ui.Image(c, src).Size(size, size).Fit(ui.Contain)

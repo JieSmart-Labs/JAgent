@@ -75,6 +75,7 @@ func View(a *app.App, c *ui.Context) {
 	// 界面缩放：视图按 1/z 布局、按 z 倍绘制，c.Size() 仍是内容 DIP，所以
 	// 下面所有布局数值都不随档位变化。同值调用在框架里直接返回，不会重建。
 	c.SetZoom(a.UIScale)
+	// TODO(kit): 换 kit.SetMotionOn(...)，kit 合并后这个变量不再直接赋值。
 	kit.MotionEnabled = a.Win != nil && !c.Preferences().ReduceMotion
 	startThemeFade(a, c)
 	kit.ApplyBrandTheme(c)
@@ -477,27 +478,33 @@ func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context,
 
 // topRightIcons 把终端开关放在对话洞的右上角；右侧栏展开时，右侧栏开关
 // 放在文件浏览洞的右上角，收起时两个图标一起放在对话洞的右上角。
+//
+// 右侧定位必须让开窗口控件占的宽度：macOS 的交通灯在左边，Linux/Windows
+// 的窗口按钮在右边并铺满整条标题带，把按钮顶到窗前会点不到。bar.Right 是
+// 控件从右边缘向内占的宽度，右侧内衬都加在它之后。
 func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen bool) {
 	t := c.Theme()
 	const size = float32(26)
 	const inset = float32(8)
 	w, _ := c.Size()
+	// 窗口控件在右边缘占的宽度；没有控件（全屏、视图测试）时为零。
+	controlsRight := c.TitleBar().Right
 
 	// 右侧栏收起时，两个图标都在对话洞右上角，从左到右是终端、侧边展开；
 	// 展开时开关移到文件浏览洞的右上角，终端占据对话洞的最右。
-	explorerRight := w - (dialog.X + dialog.W) + inset
+	explorerRight := w - (dialog.X + dialog.W) + inset + controlsRight
 	explorerTop := dialog.Y + inset
 	termRight := explorerRight
 	termTop := dialog.Y + inset
 	if filesOpen {
-		explorerRight = w - (files.X + files.W) + inset
+		explorerRight = w - (files.X + files.W) + inset + controlsRight
 		explorerTop = files.Y + inset
 	} else {
 		termRight += size + 4
 	}
 
 	term := ui.ButtonBase(c).Key("terminal-toggle").Absolute().
-		Right(termRight).Top(termTop).Size(size, size).Radius(7).Center().
+		Right(termRight).Top(termTop).Size(size, size).Radius(kit.RadiusChip).Center().
 		Label("终端").Cursor(ui.CursorPointer).Tooltip("终端")
 	iconToggleState(term, t, a.TermOpen)
 	term.Children(func() {
@@ -518,7 +525,7 @@ func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen b
 
 	// 右侧栏开关：收起时在对话洞最右。
 	explorer := ui.ButtonBase(c).Key("explorer-toggle").Absolute().
-		Right(explorerRight).Top(explorerTop).Size(size, size).Radius(7).Center().
+		Right(explorerRight).Top(explorerTop).Size(size, size).Radius(kit.RadiusChip).Center().
 		Label(a.ExplorerLabel()).Cursor(ui.CursorPointer).Tooltip(a.ExplorerLabel())
 	iconToggleState(explorer, t, a.ExplorerOpen)
 	explorer.Children(func() {

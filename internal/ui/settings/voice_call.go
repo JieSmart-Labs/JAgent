@@ -25,11 +25,12 @@ func voiceCallSettings(a *app.App, c *ui.Context) {
 		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).
 		Children(func() {
 			settingsRow(a, c, "音色", "系统语音合成的嗓音。留空用系统默认。", func() {
-				ui.Select(c, &a.VoiceCallVoicePick, a.VoiceCallVoiceOptions()).
-					Width(178).Height(32).Label("音色").Changed()
-				a.SetVoiceCallVoice(a.VoiceCallVoiceOfLabel(a.VoiceCallVoicePick))
+				if ui.Select(c, &a.VoiceCallVoicePick, a.VoiceCallVoiceOptions()).
+					Width(178).Height(32).Label("音色").Changed() {
+					a.SetVoiceCallVoice(a.VoiceCallVoiceOfLabel(a.VoiceCallVoicePick))
+				}
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+			settingsDivider(c, 0.4)
 			settingsRow(a, c, "判停灵敏度", "越大等得越久。调小更快回应，但说话中途的换气可能被当成说完。", func() {
 				ui.Column(c).Width(178).Gap(4).Children(func() {
 					// 用自带外观的滑杆：只有值变了才落盘，拖动过程中不写文件。
@@ -41,9 +42,14 @@ func voiceCallSettings(a *app.App, c *ui.Context) {
 						FontSize(kit.TextMeta).TextColor(t.TextMuted)
 				})
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+			settingsDivider(c, 0.4)
 			settingsRow(a, c, "朗读后台任务", "工作通道的进度与结论也念出来；关掉只念对话回答。", func() {
-				if ui.Switch(c.Key("call-speak-work"), &a.VoiceCallSpeakWork).Changed() {
+				// 开关绑定的是字段本身，Changed 为真时字段已是新值，所以这里
+				// 传进去的确实是刚翻过来的那一侧。落盘依赖 setter 不做「值与
+				// 现状相同就返回」的前置判断：那种判断在这一处恒真，会把
+				// 保存整个吞掉。
+				if ui.Switch(c.Key("call-speak-work"), &a.VoiceCallSpeakWork).
+					Label("朗读后台任务").Changed() {
 					a.SetVoiceCallSpeakWork(a.VoiceCallSpeakWork)
 				}
 			})

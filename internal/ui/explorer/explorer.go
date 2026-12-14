@@ -26,7 +26,7 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 			open := a.ExplorerExpanded[entry.Path]
 			// ButtonBase 默认把子元素居中，树行必须显式靠左，否则窄栏里
 			// 图标与名字会飘到中间。
-			row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
+			row := ui.ButtonBase(c).FillWidth().Height(26).Radius(kit.RadiusChip).
 				AlignItems(ui.Center).Justify(ui.Start).Gap(5).
 				Label(entry.Name).Cursor(ui.CursorPointer).
 				PaddingY(0).PaddingLeft(indent).PaddingRight(2)
@@ -62,7 +62,7 @@ func explorerDir(a *app.App, c *ui.Context, dir string, depth int) {
 func explorerFileRow(a *app.App, c *ui.Context, entry app.ExplorerEntry, indent float32, active string) {
 	t := c.Theme()
 	selected := active != "" && entry.Path == active
-	row := ui.ButtonBase(c).FillWidth().Height(26).Radius(7).
+	row := ui.ButtonBase(c).FillWidth().Height(26).Radius(kit.RadiusChip).
 		AlignItems(ui.Center).Justify(ui.Start).Gap(5).
 		Label(entry.Name).Tooltip(entry.Name).
 		Cursor(ui.CursorPointer).PaddingY(0).PaddingLeft(indent).PaddingRight(2)
@@ -72,7 +72,14 @@ func explorerFileRow(a *app.App, c *ui.Context, entry app.ExplorerEntry, indent 
 		color = t.Text
 		base = t.Accent.Alpha(0.14)
 	}
-	row.Background(kit.HoverTint(row, base, t.SurfaceHover.Alpha(0.35)))
+	// 选中行的悬停色是「选中底 + 悬停膜」的合成色，不是那一层薄膜本身：
+	// 底色与悬停色只能各自经同一个 Background 画出来，换色就等于抽掉那层
+	// 玫瑰底，指针扫过时选中标记会消失。未选中行没有底色，悬停就是薄膜。
+	hover := t.SurfaceHover.Alpha(0.35)
+	if selected {
+		hover = blendOver(t.SurfaceHover.Alpha(0.35), base)
+	}
+	row.Background(kit.HoverTint(row, base, hover))
 	row.Children(func() {
 		ui.Box(c).Width(9)
 		kit.AppIcon(c, fileIcon(entry.Name), 14, color, row.Hovered() && !selected)
@@ -102,6 +109,23 @@ func explorerFileRow(a *app.App, c *ui.Context, entry app.ExplorerEntry, indent 
 			a.CopyRailFilePath(entry.Path, true)
 		}
 	})
+}
+
+// blendOver 把 film 叠在 base 之上，返回一层可以直接画的半透明颜色。两者
+// 都带 alpha，按预乘方式合成：结果是「先画 base、再盖 film」后从同一处透过
+// 去看的颜色，因此可以用一次 Background 表达两层底色。
+func blendOver(film, base ui.Color) ui.Color {
+	fa := float32(film.A) / 255
+	ba := float32(base.A) / 255
+	a := fa + ba*(1-fa)
+	if a <= 0 {
+		return ui.Color{}
+	}
+	channel := func(f, b uint8) uint8 {
+		v := (float32(f)*fa + float32(b)*ba*(1-fa)) / a
+		return uint8(max(0, min(v+0.5, 255)))
+	}
+	return ui.RGBA(channel(film.R, base.R), channel(film.G, base.G), channel(film.B, base.B), a)
 }
 
 // activeFile 返回文件标签正在看的文件路径，供树高亮那一行。

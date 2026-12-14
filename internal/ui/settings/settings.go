@@ -90,6 +90,64 @@ func settingsWide(width float32) bool {
 	return width >= 960
 }
 
+// monoFont 是设置分区里等宽文本的统一字体栈：路径、模型 ID、参数与 JSON
+// 都读同一套字，换栈只改这里。
+const monoFont = "SF Mono, Menlo, monospace"
+
+// settingsDivider 是设置分区里组内每行之间的 1px 分隔线。它不直接用
+// ui.Divider：那个用的是整份 Border 色，在设置卡片里偏重；这里按分组层级
+// 只取 Border 的一部分透明度，alpha 由调用方按所在卡片给。
+func settingsDivider(c *ui.Context, alpha float32) ui.Element {
+	return ui.Box(c).FillWidth().Height(1).Background(c.Theme().Border.Alpha(alpha))
+}
+
+// emptyState 是各分区没有条目时的整块提示：一枚染了强调色的图标圆、一行
+// 标题、一段说明，以及可选的动作按钮。Grow 让它取满剩余高度并居中，所以
+// 调用方把它放在分区内容里即可，不必自己排空态。
+func emptyState(c *ui.Context, t *ui.Theme, icon kit.Icon, title, detail string, action func()) {
+	ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).
+		Padding(28, 20).Gap(6).Children(func() {
+		ui.Box(c).Size(52, 52).Radius(kit.RadiusPill(52)).Center().MarginBottom(4).
+			Background(t.Accent.Alpha(0.12)).Children(func() {
+			kit.AppIcon(c, icon, 22, t.Accent, false)
+		})
+		ui.Text(c, title).FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text).Center()
+		ui.Text(c, detail).FontSize(kit.TextMeta).TextColor(t.TextMuted).
+			MaxWidth(320).LineHeight(1.5).Center()
+		if action != nil {
+			action()
+		}
+	})
+}
+
+// configDangerLink 是设置页危险动作的统一入口。没有图标时直接返回
+// kit.ConfigButton 的 ConfigDanger 那颗胶囊，尺寸、配色、悬停与按压反馈都由
+// kit 给；需要图标时（删除模型、删除提供商要在保存栏里一眼认出是删除）才在
+// 这里补一层——kit 的 ConfigButton 没有图标位，但底色、悬停加深与按压回缩
+// 仍与它同一套数值。label 是画出来的字，name 是读屏与测试找它的名字，空串
+// 表示与 label 相同。
+func configDangerLink(c *ui.Context, icon kit.Icon, label, name string) ui.Element {
+	if icon == nil {
+		b := kit.ConfigButton(c, label, kit.ConfigDanger, false)
+		if name != "" && name != label {
+			b.Label(name)
+		}
+		return b
+	}
+	t := c.Theme()
+	if name == "" {
+		name = label
+	}
+	b := ui.ButtonBase(c).Height(26).Padding(0, 10).Radius(kit.RadiusPill(26)).Gap(5).
+		AlignItems(ui.Center).Label(name).Cursor(ui.CursorPointer)
+	b.Background(kit.HoverTint(b, t.Danger.Alpha(0.10), t.Danger.Alpha(0.18)))
+	b.Children(func() {
+		kit.AppIcon(c, icon, 12, t.Danger, false)
+		ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Danger).SingleLine()
+	})
+	return kit.PressFeedback(b)
+}
+
 // settingsSectionTint 是让分区列与内容区分开的淡淡色调：只上一层淡色而
 // 非整块底板，因为对话框自身的薄膜已经承载了卡片。
 func settingsSectionTint(t *ui.Theme) ui.Color {
@@ -103,11 +161,12 @@ func settingsSectionTint(t *ui.Theme) ui.Color {
 func settingsSections(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Width(200).FillHeight().Padding(14, 10, 14, 10).Gap(2).
-		Background(settingsSectionTint(t)).Radius(20, 0, 0, 20).Children(func() {
+		Background(settingsSectionTint(t)).
+		Radius(kit.RadiusDialog, 0, 0, kit.RadiusDialog).Children(func() {
 		ui.Row(c).FillWidth().Height(30).Padding(0, 4, 0, 8).
 			AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "设置").FontSize(kit.TextHeading).FontWeight(600).TextColor(t.Text).Grow(1)
-			close := kit.IconButton(c, kit.IconX, 24, 12, "关闭设置")
+			close := kit.IconButton(c, kit.IconX, 24, kit.RadiusPill(24), "关闭设置")
 			if close.Clicked() {
 				a.RequestCloseSettings()
 			}
@@ -126,7 +185,7 @@ func settingsSections(a *app.App, c *ui.Context) {
 			{Label: "MCP", Icon: kit.IconBlocks},
 			{Label: "通话", Icon: kit.IconPhone},
 			{Label: "消息通道", Icon: kit.IconMessageSquareDot},
-			{Label: "归档", Icon: kit.IconFileText},
+			{Label: "归档", Icon: kit.IconArchive},
 		}
 		for i, section := range sections {
 			selected := a.SettingsTab == i
@@ -164,29 +223,38 @@ func appearanceSettings(a *app.App, c *ui.Context) {
 					a.ApplyAppearance()
 				}
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+			settingsDivider(c, 0.4)
 			settingsRow(a, c, "界面缩放",
 				"自动按屏幕推导。手动选择会等比放大整个界面，布局比例不变，窗口随之变大。", func() {
 					a.SyncUIScalePick()
 					// 用滑杆而不是下拉框：档位连自动共 8 个，下拉弹出层在窄窗
 					// 口里会被下边缘裁掉，滚不到 175% 以上。滑杆把全部档位平铺
 					// 在一条轨上，拖到哪一档都有文字回报。
+					//
+					// 滑杆的当前值挂在带稳定 Key 的列上：视图每帧重建，绑栈上
+					// 临时变量会让拖动过程的位置帧帧归位。没有拖动时把 App 的
+					// 档位同步回本地值，窗口与设置恢复那边的改动也能反映到
+					// 旋钮上。
 					opts := app.UIScaleOptions()
-					pick := float64(a.UIScalePick)
-					ui.Column(c).Width(210).Gap(4).Children(func() {
-						if ui.Slider(c, &pick, 0, float64(len(opts)-1)).
+					col := ui.Column(c.Key("ui-scale-slider")).Width(210).Gap(4)
+					pick := ui.Local(col, "value", func() float64 { return float64(a.UIScalePick) })
+					col.Children(func() {
+						if ui.Slider(c, pick, 0, float64(len(opts)-1)).
 							Label("界面缩放").Step(1).Changed() {
-							a.UIScalePick = int(pick + 0.5)
+							a.UIScalePick = int(*pick + 0.5)
 							a.SetUIScale(app.UIScaleOfIndex(a.UIScalePick))
+						} else {
+							*pick = float64(a.UIScalePick)
 						}
 						ui.Text(c, opts[a.UIScalePick]).
 							FontSize(kit.TextMeta).TextColor(t.TextMuted)
 					})
 				})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+			settingsDivider(c, 0.4)
 			settingsRow(a, c, "下一条消息预测",
 				"回复结束后用当前模型预测下一句话，显示在输入框上方；输入框为空时按 → 采纳。每轮会多发一次短请求。", func() {
-					if ui.Switch(c.Key("suggest-next"), &a.SuggestNext).Changed() {
+					if ui.Switch(c.Key("suggest-next"), &a.SuggestNext).
+						Label("下一条消息预测").Changed() {
 						a.SetSuggestNext(a.SuggestNext)
 					}
 				})
@@ -214,9 +282,9 @@ func workspaceSettings(a *app.App, c *ui.Context) {
 	ui.Text(c, "工具、技能、AGENTS.md 与 @ 文件补全都相对这个目录。").
 		FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(2)
 
-	ui.Box(c).FillWidth().Padding(9, 11).Radius(9).MarginTop(14).
+	ui.Box(c).FillWidth().Padding(9, 11).Radius(kit.RadiusControl).MarginTop(14).
 		Border(1, t.Border.Alpha(0.7)).Background(t.Surface.Alpha(0.30)).Children(func() {
-		ui.Text(c, a.WorkspaceRoot).Font("SF Mono, Menlo, monospace").
+		ui.Text(c, a.WorkspaceRoot).Font(monoFont).
 			FontSize(kit.TextSmall).TextColor(t.Text).Selectable()
 	})
 
@@ -272,7 +340,7 @@ func voiceEngineCard(a *app.App, c *ui.Context, t *ui.Theme) {
 		Role(ui.RoleRadioGroup).Label("识别引擎").Children(func() {
 		engineRow(a, c, t, app.EngineApple, "系统语音识别",
 			"零配置，使用系统自带的识别引擎。")
-		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		settingsDivider(c, 0.4)
 		desc := "中文识别更强，支持长语音。需要下载引擎与模型。"
 		if a.SherpaStatus.Ready() {
 			desc = "已安装 " + app.SherpaVersionLabel() + "，共 " + app.FormatMB(a.SherpaStatus.Total()) + "。"
@@ -290,7 +358,7 @@ func engineRow(a *app.App, c *ui.Context, t *ui.Theme, kind app.EngineKind, titl
 		Role(ui.RoleRadio).Checked(selected).Label(title + "，" + detail)
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	row.Children(func() {
-		mark := ui.Box(c).Size(16, 16).Shrink(0).Radius(8).Center()
+		mark := ui.Box(c).Size(16, 16).Shrink(0).Radius(kit.RadiusPill(16)).Center()
 		if selected {
 			mark.Background(t.Accent)
 		} else {
@@ -298,7 +366,7 @@ func engineRow(a *app.App, c *ui.Context, t *ui.Theme, kind app.EngineKind, titl
 		}
 		mark.Children(func() {
 			if selected {
-				ui.Box(c).Size(6, 6).Radius(3).Background(t.Background)
+				ui.Box(c).Size(6, 6).Radius(kit.RadiusPill(6)).Background(t.Background)
 			}
 		})
 		ui.Column(c).Grow(1).Gap(3).Children(func() {
@@ -333,9 +401,9 @@ func voiceRecognitionCard(a *app.App, c *ui.Context, t *ui.Theme) {
 				a.RefreshVoiceStatus()
 			}
 		})
-		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		settingsDivider(c, 0.4)
 		voiceLocaleRow(a, c)
-		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		settingsDivider(c, 0.4)
 		voiceDeviceRow(a, c)
 	})
 	if a.VoiceDevicesErr != "" {
@@ -381,7 +449,7 @@ func sherpaCard(a *app.App, c *ui.Context, t *ui.Theme) {
 	ui.Box(c).FillWidth().MarginTop(12).Radius(kit.RadiusCard).Clip().
 		Border(1, t.Border.Alpha(0.5)).Background(t.Surface.Alpha(0.20)).Children(func() {
 		voiceLocaleRow(a, c)
-		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4))
+		settingsDivider(c, 0.4)
 		voiceDeviceRow(a, c)
 	})
 
@@ -413,10 +481,10 @@ func sherpaProgressRow(a *app.App, c *ui.Context, t *ui.Theme) {
 	}
 	ui.Box(c).FillWidth().Padding(12, 14).Children(func() {
 		ui.Text(c, label).FontSize(kit.TextMeta).TextColor(t.TextMuted)
-		track := ui.Box(c).FillWidth().Height(4).Radius(2).MarginTop(8).
+		track := ui.Box(c).FillWidth().Height(4).Radius(kit.RadiusPill(4)).MarginTop(8).
 			Background(t.Text.Alpha(0.12)).Clip()
 		track.Children(func() {
-			ui.Box(c).WidthPercent(float32(pct * 100)).Height(4).Radius(2).Background(t.Accent)
+			ui.Box(c).WidthPercent(float32(pct * 100)).Height(4).Radius(kit.RadiusPill(4)).Background(t.Accent)
 		})
 	})
 }
@@ -474,7 +542,8 @@ func archivedSettings(a *app.App, c *ui.Context) {
 		return
 	}
 	if len(a.ArchivedConversations) == 0 {
-		ui.Text(c, "还没有归档的会话。").FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(16)
+		emptyState(c, t, kit.IconArchive, "还没有归档的会话",
+			"归档的会话会先收在这里，确认不再需要时再删除。", nil)
 		return
 	}
 	ui.Scroll(c).FillWidth().Grow(1).MarginTop(12).Children(func() {
@@ -494,7 +563,7 @@ func archivedConversationRow(a *app.App, c *ui.Context, conv app.ConversationSum
 	if title == "" {
 		title = "新对话"
 	}
-	row := ui.Row(c).FillWidth().Padding(10, 12).Radius(10).
+	row := ui.Row(c).FillWidth().Padding(10, 12).Radius(kit.RadiusControl).
 		AlignItems(ui.Center).Gap(10).
 		Background(t.Surface.Alpha(0.25)).Border(1, t.Border.Alpha(0.4))
 	row.Children(func() {
@@ -577,7 +646,8 @@ func providerSide(a *app.App, c *ui.Context) {
 	ui.Column(c).Width(176).FillHeight().Children(func() {
 		ui.Row(c).FillWidth().Height(26).Padding(0, 2, 0, 6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "提供商").FontSize(kit.TextMeta).TextColor(t.TextMuted).Grow(1)
-			add := kit.IconButtonKeyed(c, "config-side-add", kit.IconPlus, 22, 7, "添加提供商")
+			add := kit.IconButtonKeyed(c, "config-side-add", kit.IconPlus, 22,
+				6 /* TODO(kit): 换 kit.RadiusMicro(6) */, "添加提供商")
 			if add.Clicked() {
 				a.RequestNewProvider()
 			}
@@ -594,10 +664,20 @@ func providerSide(a *app.App, c *ui.Context) {
 			})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.4)).MarginTop(10)
+		settingsDivider(c, 0.4).MarginTop(10)
 		ui.Text(c, "子代理模型").FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(10)
 		subagentModelSelect(a, c, 152, true)
 	})
+}
+
+// providerRowKey 返回提供商行的稳定键：优先用配置里的 ID，它也用作提供商
+// 的持久标识。手改配置文件留下的空 ID 才退回下标——那种情况下没有别的
+// 不变标识可用，下标至少保证同一帧内各行互不串位。
+func providerRowKey(prefix string, p app.ProviderConfig, i int) string {
+	if id := strings.TrimSpace(p.ID); id != "" {
+		return prefix + id
+	}
+	return prefix + strconv.Itoa(i)
 }
 
 // providerSideRow 是双栏左列的一行提供商：状态点、名称与模型数。选中时
@@ -605,10 +685,11 @@ func providerSide(a *app.App, c *ui.Context) {
 func providerSideRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
 	t := c.Theme()
 	selected := i == a.ConfigProvider && !a.ConfigNewProvider && a.ConfigPage != app.ConfigPageList
-	row := ui.ButtonBase(c.Key(fmt.Sprintf("config-side-%d", i))).
+	row := ui.ButtonBase(c.Key(providerRowKey("config-side-", p, i))).
 		FillWidth().Height(50).Padding(0, 9).Gap(8).Radius(kit.RadiusControl).
 		AlignItems(ui.Center).Label(app.DisplayProviderName(p)).Cursor(ui.CursorPointer)
 	if selected {
+		// TODO(kit): 换 kit.SelectedCapsule，SelectedPane 已被 kit 标为 Deprecated。
 		kit.SelectedPane(row, t)
 	} else {
 		row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.45)))
@@ -618,7 +699,7 @@ func providerSideRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
 		if strings.TrimSpace(p.APIKey) == "" {
 			dot = t.Danger
 		}
-		ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(dot)
+		ui.Box(c).Size(6, 6).Radius(kit.RadiusPill(6)).Shrink(0).Background(dot)
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			color := t.TextMuted
 			if selected {
@@ -674,19 +755,12 @@ func providerList(a *app.App, c *ui.Context, wide bool) {
 
 // providerEmptyState 是还没有提供商时的整块提示。
 func providerEmptyState(a *app.App, c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Grow(1).Center().Padding(28, 20).Gap(6).Children(func() {
-		ui.Box(c).Size(52, 52).Radius(26).Center().MarginBottom(4).
-			Background(t.Accent.Alpha(0.12)).Children(func() {
-			kit.AppIcon(c, kit.IconLightbulb, 22, t.Accent, false)
+	emptyState(c, c.Theme(), kit.IconLightbulb, "还没有配置提供商",
+		"支持 OpenAI Chat、OpenAI Responses 与 Claude Messages。", func() {
+			if kit.ConfigButton(c, "添加提供商", kit.ConfigPrimary, false).MarginTop(8).Clicked() {
+				a.AddProvider()
+			}
 		})
-		ui.Text(c, "还没有配置提供商").FontSize(kit.TextBody).FontWeight(500).TextColor(t.Text)
-		ui.Text(c, "支持 OpenAI Chat、OpenAI Responses 与 Claude Messages。").
-			FontSize(kit.TextMeta).TextColor(t.TextMuted).MaxWidth(320).LineHeight(1.5)
-		if kit.ConfigButton(c, "添加提供商", kit.ConfigPrimary, false).MarginTop(8).Clicked() {
-			a.AddProvider()
-		}
-	})
 }
 
 // providerGroup 是列表里的提供商卡片：行之间用淡分隔线，整组只有一层底。
@@ -697,7 +771,7 @@ func providerGroup(a *app.App, c *ui.Context) {
 		for i, p := range a.Providers {
 			providerRow(a, c, i, p)
 			if i < len(a.Providers)-1 {
-				ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.35)).
+				settingsDivider(c, 0.35).
 					MarginLeft(54)
 			}
 		}
@@ -708,12 +782,12 @@ func providerGroup(a *app.App, c *ui.Context) {
 func providerRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
 	t := c.Theme()
 	name := app.DisplayProviderName(p)
-	row := ui.ButtonBase(c.Key(fmt.Sprintf("config-provider-%d", i))).
+	row := ui.ButtonBase(c.Key(providerRowKey("config-provider-", p, i))).
 		FillWidth().Height(60).Padding(10, 12, 10, 14).Gap(11).
 		AlignItems(ui.Center).Label(name).Cursor(ui.CursorPointer)
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	row.Children(func() {
-		ui.Box(c).Size(30, 30).Radius(8).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
+		ui.Box(c).Size(30, 30).Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
 			kit.AppIcon(c, kit.IconBrain, 15, t.Accent, row.Hovered())
 		})
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
@@ -721,7 +795,8 @@ func providerRow(a *app.App, c *ui.Context, i int, p app.ProviderConfig) {
 				ui.Text(c, name).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).
 					SingleLine().Ellipsis("…")
 				ui.Text(c, app.ProtocolLabel(p.Protocol)).FontSize(kit.TextMeta).TextColor(t.TextMuted).
-					Padding(2, 6).Radius(5).Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
+					Padding(2, 6).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).
+					Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
 			})
 			meta, color := providerRowMeta(p, t)
 			ui.Text(c, meta).FontSize(kit.TextMeta).TextColor(color).SingleLine().Ellipsis("…")
@@ -751,7 +826,7 @@ func subagentRow(a *app.App, c *ui.Context) {
 	ui.Row(c).FillWidth().MinHeight(64).Padding(11, 14).Gap(11).MarginTop(14).
 		Radius(kit.RadiusCard).Border(1, t.Border.Alpha(0.45)).Background(t.Surface.Alpha(0.2)).
 		AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(30, 30).Radius(8).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
+		ui.Box(c).Size(30, 30).Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
 			kit.AppIcon(c, kit.IconSparkles, 15, t.Accent, false)
 		})
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
@@ -824,7 +899,7 @@ func providerEditor(a *app.App, c *ui.Context, wide bool) {
 					ui.Text(c, app.DisplayProviderName(a.ConfigDraft)).FontSize(kit.TextHeading).
 						FontWeight(600).TextColor(t.Text).SingleLine().Ellipsis("…")
 					ui.Text(c, app.ProtocolLabel(a.ConfigDraft.Protocol)).FontSize(kit.TextMeta).
-						TextColor(t.TextMuted).Padding(2, 6).Radius(5).
+						TextColor(t.TextMuted).Padding(2, 6).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).
 						Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
 				})
 				meta, _ := providerRowMeta(a.ConfigDraft, t)
@@ -847,7 +922,9 @@ func providerEditor(a *app.App, c *ui.Context, wide bool) {
 // configBackButton 是编辑页左上角的返回按钮：一个旋转成左箭头的下手形。
 func configBackButton(a *app.App, c *ui.Context, label string) {
 	t := c.Theme()
-	back := kit.IconButtonKeyed(c, "config-back", kit.IconChevronDown, 26, 13, label)
+	// TODO(kit): 换 kit.IconChevronLeft 直接画左箭头；kit 合并前只能拿下箭头
+	// 旋转 90° 凑数，图标形状与真左箭头不等价。
+	back := kit.IconButtonKeyed(c, "config-back", kit.IconChevronDown, 26, kit.RadiusPill(26), label)
 	back.MarginTop(1)
 	back.Children(func() {
 		kit.AppIcon(c, kit.IconChevronDown, 13, t.TextMuted, back.Hovered()).Rotate(90)
@@ -942,7 +1019,7 @@ func providerFields(a *app.App, c *ui.Context) {
 		for mi := range p.Models {
 			modelRow(a, c, mi)
 			if mi < len(p.Models)-1 {
-				ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.3)).MarginLeft(14)
+				settingsDivider(c, 0.3).MarginLeft(14)
 			}
 		}
 	})
@@ -1008,7 +1085,7 @@ func modelEditor(a *app.App, c *ui.Context, wide bool) {
 					ui.Text(c, app.DisplayModelName(*m)).FontSize(kit.TextHeading).FontWeight(600).
 						TextColor(t.Text).SingleLine().Ellipsis("…")
 					ui.Text(c, app.DisplayProviderName(a.ConfigDraft)).FontSize(kit.TextMeta).
-						TextColor(t.TextMuted).Padding(2, 6).Radius(5).
+						TextColor(t.TextMuted).Padding(2, 6).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).
 						Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
 				})
 				ui.Text(c, m.ID).FontSize(kit.TextMeta).TextColor(t.TextMuted).
@@ -1082,7 +1159,7 @@ func modelEditor(a *app.App, c *ui.Context, wide bool) {
 			if kit.ConfigButton(c, label, kit.ConfigNeutral, running).Clicked() {
 				a.TestModel(a.ConfigModel)
 			}
-			if configDangerLink(c, kit.IconTrash, "删除模型").Clicked() {
+			if configDangerLink(c, kit.IconTrash, "删除模型", "").Clicked() {
 				a.BeginDeleteModel()
 			}
 			save := kit.ConfigButton(c, "保存", kit.ConfigPrimary, !a.ConfigIsDirty())
@@ -1095,9 +1172,10 @@ func modelEditor(a *app.App, c *ui.Context, wide bool) {
 
 // dirtyChip 是标题旁的未保存标记。
 func dirtyChip(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).Height(20).Padding(0, 7).Radius(6).Gap(5).AlignItems(ui.Center).
+	ui.Row(c).Height(20).Padding(0, 7).
+		Radius(6 /* TODO(kit): 换 kit.RadiusMicro(6) */).Gap(5).AlignItems(ui.Center).
 		Background(t.Warning.Alpha(0.13)).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(t.Warning)
+		ui.Box(c).Size(6, 6).Radius(kit.RadiusPill(6)).Background(t.Warning)
 		ui.Text(c, "未保存").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Warning).SingleLine()
 	})
 }
@@ -1108,22 +1186,8 @@ func configDirtyStatus(a *app.App, c *ui.Context) {
 	if !a.ConfigIsDirty() {
 		return
 	}
-	ui.Box(c).Size(6, 6).Radius(3).Background(t.Warning)
+	ui.Box(c).Size(6, 6).Radius(kit.RadiusPill(6)).Background(t.Warning)
 	ui.Text(c, "未保存的修改").FontSize(kit.TextMeta).TextColor(t.Warning).SingleLine()
-}
-
-// configDangerLink 是保存栏里的删除入口：危险色的文字加图标，单独点击
-// 之后由确认弹框接住。
-func configDangerLink(c *ui.Context, icon kit.Icon, label string) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(13).Gap(5).
-		AlignItems(ui.Center).Label(label).Cursor(ui.CursorPointer)
-	b.Background(kit.HoverTint(b, ui.Color{}, t.Danger.Alpha(0.10)))
-	b.Children(func() {
-		kit.AppIcon(c, icon, 12, t.Danger, false)
-		ui.Text(c, label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Danger).SingleLine()
-	})
-	return kit.PressFeedback(b)
 }
 
 // configSaveBar 是提供商页底部的保存栏：左侧状态，右侧删除与保存。
@@ -1131,7 +1195,7 @@ func configSaveBar(a *app.App, c *ui.Context, deleteLabel string, delete func())
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).MarginTop(8).Children(func() {
 		configDirtyStatus(a, c)
 		ui.Spacer(c)
-		if configDangerLink(c, kit.IconTrash, deleteLabel).Clicked() {
+		if configDangerLink(c, kit.IconTrash, deleteLabel, "").Clicked() {
 			delete()
 		}
 		save := kit.ConfigButton(c, "保存", kit.ConfigPrimary, !a.ConfigIsDirty())
@@ -1197,7 +1261,7 @@ func catalogView(a *app.App, c *ui.Context, wide bool) {
 						continue
 					}
 					if !first {
-						ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.3)).MarginLeft(14)
+						settingsDivider(c, 0.3).MarginLeft(14)
 					}
 					first = false
 					catalogRow(a, c, i)
@@ -1260,7 +1324,7 @@ func catalogRow(a *app.App, c *ui.Context, i int) {
 		FillWidth().Height(38).Padding(0, 14).Gap(9).Label(name)
 	cb.Background(kit.HoverTint(cb, ui.Color{}, t.SurfaceHover.Alpha(0.4)))
 	cb.Children(func() {
-		box := ui.Box(c).Size(16, 16).Radius(5).Border(1, t.Border)
+		box := ui.Box(c).Size(16, 16).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).Border(1, t.Border)
 		if entry.Picked {
 			box.Background(t.Accent)
 		}
@@ -1272,7 +1336,7 @@ func catalogRow(a *app.App, c *ui.Context, i int) {
 		ui.Text(c, name).FontSize(kit.TextSmall).TextColor(t.Text).
 			Grow(1).SingleLine().Ellipsis("…")
 		if entry.Model.ID != "" {
-			ui.Text(c, entry.Model.ID).Font("SF Mono, Menlo, monospace").
+			ui.Text(c, entry.Model.ID).Font(monoFont).
 				FontSize(kit.TextMeta).TextColor(t.TextMuted).
 				MaxWidth(170).SingleLine().Ellipsis("…")
 		}
@@ -1304,20 +1368,12 @@ func mcpServerList(a *app.App, c *ui.Context) {
 		FontSize(kit.TextSmall).TextColor(t.TextMuted).MarginTop(2)
 
 	if len(a.McpServers) == 0 {
-		ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).
-			Gap(8).Children(func() {
-			ui.Box(c).Size(52, 52).Radius(26).Center().
-				Background(t.Accent.Alpha(0.12)).Children(func() {
-				kit.AppIcon(c, kit.IconBlocks, 22, t.Accent, false)
+		emptyState(c, t, kit.IconBlocks, "还没有 MCP 服务器",
+			"添加后，模型会在下一轮请求里看到它提供的工具。", func() {
+				if kit.ConfigButton(c, "添加服务器", kit.ConfigPrimary, false).MarginTop(8).Clicked() {
+					a.AddMCPServer()
+				}
 			})
-			ui.Text(c, "还没有 MCP 服务器").FontSize(kit.TextBody).FontWeight(500).
-				TextColor(t.Text).MarginTop(2).Center()
-			ui.Text(c, "添加后，模型会在下一轮请求里看到它提供的工具。").
-				FontSize(kit.TextMeta).TextColor(t.TextMuted).MaxWidth(300).Center()
-			if kit.ConfigButton(c, "添加服务器", kit.ConfigPrimary, false).MarginTop(8).Clicked() {
-				a.AddMCPServer()
-			}
-		})
 		mcpConfigFoot(a, c)
 		return
 	}
@@ -1330,11 +1386,11 @@ func mcpServerList(a *app.App, c *ui.Context) {
 		group.Children(func() {
 			for i := range a.McpServers {
 				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.35))
+					settingsDivider(c, 0.35)
 				}
 				mcpServerRow(a, c, i, app.McpStatusAt(statuses, i, a.McpServers[i]))
 			}
-			ui.Box(c).FillWidth().Height(1).Background(t.Border.Alpha(0.35))
+			settingsDivider(c, 0.35)
 			mcpAddRow(a, c)
 		})
 	})
@@ -1371,13 +1427,17 @@ func mcpServerRow(a *app.App, c *ui.Context, i int, status app.McpServerStatus) 
 		AlignItems(ui.Center)
 	row.Background(kit.HoverTint(row, ui.Color{}, t.SurfaceHover.Alpha(0.42)))
 
+	// 行的键用下标：McpServer 没有不变的 ID 字段，Name 可编辑、改一次键就换
+	// 一次，读到旧状态的控件会串位；下标在「只有删除会移动元素」的模型下
+	// 是这一行唯一稳定的定位，删除由 app 侧的 CloseMCPServer 顺手清掉编辑页。
 	row.Children(func() {
 		open := ui.ButtonBase(c.Key(fmt.Sprintf("mcp-open-%d", i))).Grow(1).
 			FillHeight().Gap(11).AlignItems(ui.Center).
 			Label(name).Cursor(ui.CursorPointer)
 		open.Children(func() {
-			dot := ui.Box(c).Size(8, 8).Radius(4).Shrink(0).
+			dot := ui.Box(c).Size(8, 8).Radius(kit.RadiusPill(8)).Shrink(0).
 				Background(mcpStateColor(status, t))
+			// TODO(kit): 换 kit.MotionOn()，kit 合并后 MotionEnabled 改由 setter 管。
 			if status.Enabled && status.State == app.McpConnecting && kit.MotionEnabled {
 				pulse := dot.Loop("mcp-pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut))
 				dot.Background(mcpStateColor(status, t).Alpha(0.45 + 0.45*pulse))
@@ -1391,7 +1451,7 @@ func mcpServerRow(a *app.App, c *ui.Context, i int, status app.McpServerStatus) 
 					ui.Text(c, name).FontSize(kit.TextSmall).FontWeight(500).TextColor(color).
 						SingleLine().Ellipsis("…")
 					ui.Text(c, app.McpTransportLabel(cfg.Transport)).FontSize(kit.TextMeta).
-						TextColor(t.TextMuted).Padding(2, 6).Radius(5).
+						TextColor(t.TextMuted).Padding(2, 6).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).
 						Background(t.SurfaceHover.Alpha(0.45)).SingleLine()
 				})
 				meta, color := mcpRowMeta(status, t)
@@ -1483,7 +1543,7 @@ func mcpServerEditor(a *app.App, c *ui.Context, i int) {
 		mcpViewSwitch(a, c, i)
 		status := a.McpStatusFor(i)
 		if status.State == app.McpFailed && status.Error != "" && status.Error != "已停用" {
-			mcpErrorStrip(a, c, status.Error)
+			mcpErrorStrip(c, status.Error)
 		}
 		ui.Scroll(c).FillWidth().Grow(1).MarginTop(2).Children(func() {
 			if a.McpView == 1 {
@@ -1506,7 +1566,8 @@ func mcpEditorHeader(a *app.App, c *ui.Context, i int) {
 	}
 	status := a.McpStatusFor(i)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-		back := kit.IconButtonKeyed(c, "mcp-back", kit.IconChevronDown, 26, 13, "返回")
+		// TODO(kit): 同 configBackButton，换 kit.IconChevronLeft。
+		back := kit.IconButtonKeyed(c, "mcp-back", kit.IconChevronDown, 26, kit.RadiusPill(26), "返回")
 		back.Children(func() {
 			kit.AppIcon(c, kit.IconChevronDown, 13, t.TextMuted, back.Hovered()).Rotate(90)
 		})
@@ -1517,7 +1578,8 @@ func mcpEditorHeader(a *app.App, c *ui.Context, i int) {
 			Grow(1).SingleLine().Ellipsis("…")
 		mcpStatusChip(a, c, status)
 		ui.Text(c, "启用").FontSize(kit.TextMeta).TextColor(t.TextMuted)
-		if ui.Switch(c.Key("mcp-editor-enabled"), &srv.Enabled).Changed() {
+		if ui.Switch(c.Key("mcp-editor-enabled"), &srv.Enabled).
+			Label("启用 " + name).Changed() {
 			a.SaveConfig()
 			a.ReloadMCP()
 		}
@@ -1540,21 +1602,17 @@ func mcpStatusChip(a *app.App, c *ui.Context, status app.McpServerStatus) {
 	case status.State == app.McpUnconfigured:
 		label, color = "未配置", t.TextMuted
 	}
-	ui.Row(c).Height(20).Padding(0, 7).Radius(6).Gap(5).AlignItems(ui.Center).
+	ui.Row(c).Height(20).Padding(0, 7).
+		Radius(6 /* TODO(kit): 换 kit.RadiusMicro(6) */).Gap(5).AlignItems(ui.Center).
 		Background(color.Alpha(0.12)).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(color)
+		ui.Box(c).Size(6, 6).Radius(kit.RadiusPill(6)).Background(color)
 		ui.Text(c, label).FontSize(kit.TextMeta).FontWeight(500).TextColor(color).SingleLine()
 	})
 }
 
 // mcpErrorStrip 在连接失败时把错误放在名称下面，而不是藏在提示里。
-func mcpErrorStrip(a *app.App, c *ui.Context, message string) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(7, 10).Radius(8).Gap(7).AlignItems(ui.Center).
-		Background(t.Danger.Alpha(0.12)).MarginTop(10).Children(func() {
-		kit.AppIcon(c, kit.IconCircleAlert, 13, t.Danger, false)
-		ui.Text(c, message).FontSize(kit.TextMeta).TextColor(t.Danger).LineHeight(1.4)
-	})
+func mcpErrorStrip(c *ui.Context, message string) {
+	kit.Callout(c, kit.ToneDanger, kit.IconCircleAlert, message).MarginTop(10)
 }
 
 // mcpViewSwitch 是「格式化 / JSON」两层视图的切换。
@@ -1652,15 +1710,18 @@ func mcpArgsRow(a *app.App, c *ui.Context, srv *app.McpServerConfig) {
 		for idx := range a.McpArgs {
 			idx := idx
 			arg := a.McpArgs[idx]
-			chip := ui.Row(c).Height(22).Padding(0, 3, 0, 7).Radius(5).Gap(3).
+			chip := ui.Row(c).Height(22).Padding(0, 3, 0, 7).
+				Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).Gap(3).
 				AlignItems(ui.Center).Background(t.SurfaceHover.Alpha(0.55)).
 				Border(1, t.Border.Alpha(0.5))
 			chip.Children(func() {
-				ui.Text(c, arg).Font("SF Mono, Menlo, monospace").
+				ui.Text(c, arg).Font(monoFont).
 					FontSize(kit.TextMeta).TextColor(t.Text).SingleLine().MaxWidth(240).
 					Ellipsis("…").Tooltip(arg)
+				// 参数是纯字符串切片，没有可用作键的标识；下标是唯一能区分
+				// 同一帧内几个同名参数的东西。
 				del := ui.ButtonBase(c.Key(fmt.Sprintf("mcp-arg-del-%d", idx))).
-					Size(15, 15).Radius(3).Center().Label("删除参数").
+					Size(15, 15).Radius(3 /* TODO(kit): 无 3 档，待 kit 定档后再换 */).Center().Label("删除参数").
 					Tooltip("删除参数").Cursor(ui.CursorPointer)
 				del.Background(kit.HoverTint(del, ui.Color{}, t.Danger.Alpha(0.14)))
 				del.Children(func() {
@@ -1683,7 +1744,7 @@ func mcpArgsRow(a *app.App, c *ui.Context, srv *app.McpServerConfig) {
 		if in.Submitted() {
 			a.AddMCPArg(srv)
 		}
-		add := ui.ButtonBase(c.Key("mcp-arg-add")).Size(24, 24).Radius(12).Center().
+		add := ui.ButtonBase(c.Key("mcp-arg-add")).Size(24, 24).Radius(kit.RadiusPill(24)).Center().
 			Label("添加参数").Tooltip("添加参数").Cursor(ui.CursorPointer)
 		add.Background(kit.HoverTint(add, ui.Color{}, t.SurfaceHover.Alpha(0.5)))
 		add.Children(func() {
@@ -1718,7 +1779,7 @@ func mcpPairsField(a *app.App, c *ui.Context, rows *[]app.McpPairRow, label, key
 						changed()
 					}
 					del := ui.ButtonBase(c.Key(fmt.Sprintf("mcp-pair-del-%d", row.ID))).
-						Size(22, 22).Radius(6).Center().Label("移除").
+						Size(22, 22).Radius(6 /* TODO(kit): 换 kit.RadiusMicro(6) */).Center().Label("移除").
 						Tooltip("移除").Cursor(ui.CursorPointer)
 					del.Background(kit.HoverTint(del, ui.Color{}, t.Danger.Alpha(0.12)))
 					del.Children(func() {
@@ -1739,7 +1800,7 @@ func mcpPairsField(a *app.App, c *ui.Context, rows *[]app.McpPairRow, label, key
 				})
 			}
 			add := ui.ButtonBase(c.Key("mcp-pair-add")).Height(22).Padding(0, 5).
-				Radius(6).Gap(4).AlignItems(ui.Center).Justify(ui.Start).
+				Radius(6 /* TODO(kit): 换 kit.RadiusMicro(6) */).Gap(4).AlignItems(ui.Center).Justify(ui.Start).
 				Label(addLabel).Cursor(ui.CursorPointer)
 			add.Background(kit.HoverTint(add, ui.Color{}, t.SurfaceHover.Alpha(0.35)))
 			add.Children(func() {
@@ -1764,7 +1825,7 @@ func mcpJSONView(a *app.App, c *ui.Context, i int) {
 	srv := &a.McpServers[i]
 	ui.Text(c, "JSON").FontSize(kit.TextMeta).TextColor(t.TextMuted).MarginTop(12)
 	area := ui.TextArea(c.Key("mcp-json"), &a.McpJSONText).FillWidth().Height(140).
-		Padding(7, 9).Radius(8).Font("SF Mono, Menlo, monospace").
+		Padding(7, 9).Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).Font(monoFont).
 		Background(t.Surface.Alpha(0.35)).Border(1, t.Border.Alpha(0.7)).
 		Label("MCP JSON").Placeholder("在此编辑服务器的 JSON")
 	if a.McpJSONBad {
@@ -1786,26 +1847,18 @@ func mcpJSONView(a *app.App, c *ui.Context, i int) {
 	if a.McpTransport == 1 {
 		example = app.McpJSONExampleHTTP
 	}
-	ui.Text(c, example).Font("SF Mono, Menlo, monospace").FontSize(kit.TextMeta).
+	ui.Text(c, example).Font(monoFont).FontSize(kit.TextMeta).
 		TextColor(t.TextMuted).LineHeight(1.4).MarginTop(4)
 }
 
-// mcpEditorFooter 是编辑器底部的固定操作栏。
+// mcpEditorFooter 是编辑器底部的固定操作栏：危险动作在左，主动作靠右。
 func mcpEditorFooter(a *app.App, c *ui.Context, i int) {
-	t := c.Theme()
 	if i < 0 || i >= len(a.McpServers) {
 		return
 	}
 	srv := &a.McpServers[i]
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).MarginTop(10).Children(func() {
-		del := ui.ButtonBase(c.Key("mcp-delete")).Height(26).Padding(0, 9).
-			Radius(13).Label("删除服务器").Cursor(ui.CursorPointer)
-		del.Background(kit.HoverTint(del, ui.Color{}, t.Danger.Alpha(0.10)))
-		del.Children(func() {
-			ui.Text(c, "删除服务器").FontSize(kit.TextSmall).FontWeight(500).
-				TextColor(t.Danger).SingleLine()
-		})
-		if del.Clicked() {
+		if configDangerLink(c, nil, "删除服务器", "").Clicked() {
 			a.BeginDeleteMCPServer(i)
 		}
 		ui.Spacer(c)
@@ -1820,8 +1873,8 @@ func mcpEditorFooter(a *app.App, c *ui.Context, i int) {
 // mcpPaneTransition 是列表与编辑器之间的转场：旧页先退，新页再进，避免
 // 两页的文字叠在一起。退出比进入短，方向相反，读起来像翻下一页。
 var mcpPaneTransition = ui.ElementTransition{
-	Duration:     220 * time.Millisecond,
-	ExitDuration: 140 * time.Millisecond,
+	Duration:     kit.MotionEnter,
+	ExitDuration: kit.MotionExit,
 	Enter:        &ui.Motion{X: 8, Opacity: 0},
 	Exit:         &ui.Motion{X: -8, Opacity: 0},
 	AfterExits:   true,
