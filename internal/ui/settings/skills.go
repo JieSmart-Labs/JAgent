@@ -46,7 +46,7 @@ func skillSettingRow(a *app.App, c *ui.Context, s app.Skill) {
 	// 常态那层淡底必须作为 HoverTint 的 base 传进去：HoverTint 返回的颜色
 	// 就是最终底色，先 Background 再 Background 会把常态色整个盖掉。
 	base := t.Surface.Alpha(0.18)
-	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(10).Radius(12 /* TODO(kit): 换 kit.RadiusRow(12) */).AlignItems(ui.Start).
+	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(10).Radius(kit.RadiusRow).AlignItems(ui.Start).
 		Cursor(ui.CursorPointer).Border(1, t.Border.Alpha(0.45)).
 		Role(ui.RoleButton).Label("插入技能 " + s.Name + "：" + s.Description)
 	row.Background(kit.HoverTint(row, base, t.SurfaceHover.Alpha(0.45)))

@@ -225,7 +225,7 @@ func sidebarConversationRow(a *app.App, c *ui.Context, conv app.ConversationSumm
 		}
 		if row.Hovered() {
 			archive := ui.ButtonBase(c).Height(22).Padding(0, 6).
-				Radius(6 /* TODO(kit): 换 kit.RadiusMicro(6) */).
+				Radius(kit.RadiusMicro).
 				Label("归档会话：" + title).Tooltip("归档会话").Cursor(ui.CursorPointer)
 			archive.Background(kit.HoverFilmTint(archive, t, ui.Color{}))
 			archive.Children(func() {
@@ -288,7 +288,7 @@ func sidebarProjectRow(a *app.App, c *ui.Context, group app.ProjectGroup) ui.Ele
 			a.ProjectsOpen[group.Root] = !open
 		}
 		plus := kit.IconButtonKeyed(c, "project-plus-"+group.Root, kit.IconPlus, 22,
-			6 /* TODO(kit): 换 kit.RadiusMicro(6) */, "在 "+name+" 中新建会话")
+			kit.RadiusMicro, "在 "+name+" 中新建会话")
 		if plus.Clicked() {
 			a.NewProjectChat(group)
 		}

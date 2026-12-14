@@ -71,7 +71,7 @@ func header(a *app.App, c *ui.Context, conv *app.Conversation) {
 
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
 		back := ui.ButtonBase(c).Key("subagent-back").Height(26).Padding(0, 9).
-			Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).
+			Radius(kit.RadiusField).
 			AlignItems(ui.Center).Label("返回").Cursor(ui.CursorPointer).Tooltip("回到主对话")
 		back.Background(kit.HoverTint(back, ui.Color{}, t.SurfaceHover.Alpha(0.6)))
 		back.Children(func() {
@@ -91,7 +91,7 @@ func header(a *app.App, c *ui.Context, conv *app.Conversation) {
 		})
 		if sub != nil && sub.Active() {
 			stop := ui.ButtonBase(c).Key("subagent-stop").Height(26).Padding(0, 11).
-				Radius(8 /* TODO(kit): 换 kit.RadiusField(8) */).
+				Radius(kit.RadiusField).
 				AlignItems(ui.Center).Label("停止").Cursor(ui.CursorPointer)
 			stop.Background(kit.HoverTint(stop, t.Danger.Alpha(0.12), t.Danger.Alpha(0.2)))
 			stop.Children(func() {

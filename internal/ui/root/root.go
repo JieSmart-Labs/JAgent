@@ -75,8 +75,8 @@ func View(a *app.App, c *ui.Context) {
 	// 界面缩放：视图按 1/z 布局、按 z 倍绘制，c.Size() 仍是内容 DIP，所以
 	// 下面所有布局数值都不随档位变化。同值调用在框架里直接返回，不会重建。
 	c.SetZoom(a.UIScale)
-	// TODO(kit): 换 kit.SetMotionOn(...)，kit 合并后这个变量不再直接赋值。
-	kit.MotionEnabled = a.Win != nil && !c.Preferences().ReduceMotion
+	// 走 setter 而不是直接赋值：kit 的后备存储换成 atomic 时只改那一处。
+	kit.SetMotionOn(a.Win != nil && !c.Preferences().ReduceMotion)
 	startThemeFade(a, c)
 	kit.ApplyBrandTheme(c)
 	a.AdvanceClouds(a.Now)

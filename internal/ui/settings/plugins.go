@@ -57,7 +57,7 @@ func pluginRow(a *app.App, c *ui.Context, info app.PluginInfo) {
 				SingleLine().Ellipsis("…")
 			ui.Text(c, info.Version).FontSize(kit.TextMeta).TextColor(t.TextMuted).Shrink(0)
 			ui.Text(c, app.PluginScopeLabel(info.Scope)).FontSize(kit.TextMeta).
-				TextColor(t.TextMuted).Padding(2, 6).Radius(5 /* TODO(kit): 换 kit.RadiusMicro(6)，可见略变圆 */).
+				TextColor(t.TextMuted).Padding(2, 6).Radius(kit.RadiusMicro).
 				Background(t.SurfaceHover.Alpha(0.45)).Shrink(0)
 			ui.Box(c).Grow(1)
 			pluginTrustChip(a, c, info)
