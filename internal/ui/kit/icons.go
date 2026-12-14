@@ -16,8 +16,12 @@ type Icon = *line.Icon
 // 变量只是句柄：line 的构造函数每次都返回同一个 *Icon，所以调用点可以用 ==
 // 判断当前是哪颗图标（composer 依此在运行中切换图标尺寸）。
 var (
-	IconPlus             = line.Plus()
-	IconChevronDown      = line.ChevronDown()
+	IconPlus        = line.Plus()
+	IconChevronDown = line.ChevronDown()
+	// IconChevronLeft 与 IconChevronDown 是同一颗 chevron 的两个朝向导数。
+	// 需要「返回」语义时用左向这颗，不要拿 ChevronDown 加 Rotate 凑角度：
+	// 旋转会连命中区域一起转，悬停动效也会跟着歪。
+	IconChevronLeft      = line.ChevronLeft()
 	IconSend             = line.Send()
 	IconCheck            = line.Check()
 	IconX                = line.X()

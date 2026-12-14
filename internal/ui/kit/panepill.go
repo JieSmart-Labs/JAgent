@@ -63,7 +63,7 @@ func SlidingPane(c *ui.Context, host ui.Element, key string, axis PaneAxis, targ
 	})
 	prev := *move
 	lo, hi, dir := loTarget, hiTarget, prev.dir
-	if MotionEnabled {
+	if MotionOn() {
 		// 目标换了才重定方向；目标不变时沿用上一次的方向，两条边才不会在
 		// 途中互换弹簧、把胶囊抖一下。
 		if mid != prev.target {
@@ -148,29 +148,16 @@ func paneShape(axis PaneAxis, target PaneRect, lo, hi float32) PaneRect {
 
 // paintPane 画胶囊：柔和投影、磨砂底、乳白薄膜与一层品牌色淡染，顶部一道
 // 向下淡出的光泽，外圈亮白细边，内侧再收一圈更淡的高光。
+//
+// 它是 SelectedCapsule 的滑动版：同一个外观，圆角固定取短边一半（滑动中的
+// 胶囊外框本身在变，没有调用方设好的 Radius 可读）。两者共用 paintCapsule
+// 的绘制顺序与 paneFilm/paneTint/paneEdge 这组配色。
 func paintPane(p *ui.Painter, rect ui.Rect, t *ui.Theme) {
 	if rect.W <= 0 || rect.H <= 0 {
 		return
 	}
 	rad := min(rect.W, rect.H) / 2
-	radii := [4]float32{rad, rad, rad, rad}
-	p.Shadow(rect, rad, 0, 2, 9, 0, ui.RGBA(0, 0, 0, paneShadowAlpha(t)))
-	FrostMaterial{blur: paneBlur, films: []ui.Color{
-		paneFilm(t),
-		t.Accent.Alpha(paneTint(t)),
-	}}.PaintMaterial(p, rect, radii)
-	p.Clip(rect, rad, func() {
-		p.FillGradient(rect, ui.LinearGradient{
-			From:  ui.RGBA(255, 255, 255, paneGlossAlpha(t)),
-			To:    ui.RGBA(255, 255, 255, 0.02),
-			Angle: 180,
-		}, rad)
-	})
-	p.Stroke(rect, paneEdge(t), rad, 1)
-	inner := ui.Rect{X: rect.X + 1, Y: rect.Y + 1, W: rect.W - 2, H: rect.H - 2}
-	if inner.W > 4 && inner.H > 4 {
-		p.Stroke(inner, paneInnerEdge(t), max(rad-1, 0), 1)
-	}
+	paintCapsule(p, rect, [4]float32{rad, rad, rad, rad}, t)
 }
 
 // paneFilm 是胶囊自己的乳白膜：比侧栏的薄膜浓一点，才能从同样的磨砂面上

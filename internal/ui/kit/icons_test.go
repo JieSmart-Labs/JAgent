@@ -15,6 +15,7 @@ var iconNames = []struct {
 }{
 	{"plus", IconPlus},
 	{"chevron-down", IconChevronDown},
+	{"chevron-left", IconChevronLeft},
 	{"send", IconSend},
 	{"check", IconCheck},
 	{"x", IconX},
@@ -51,13 +52,16 @@ var iconNames = []struct {
 	{"trash", IconTrash},
 	{"mic", IconMic},
 	{"puzzle", IconPuzzle},
+	{"phone", IconPhone},
+	{"phone-hang-up", IconPhoneHangUp},
+	{"audio-waveform", IconAudioWave},
 }
 
 // TestIconNames 把变量名钉在它实际画出的图形上：改名、换构造函数或写错
 // 一行都会在图标集合升级时立刻暴露。
 func TestIconNames(t *testing.T) {
-	if len(iconNames) != 38 {
-		t.Fatalf("图标清单有 %d 项，期望 38", len(iconNames))
+	if len(iconNames) != 42 {
+		t.Fatalf("图标清单有 %d 项，期望 42", len(iconNames))
 	}
 	seen := make(map[Icon]string, len(iconNames))
 	for _, entry := range iconNames {
