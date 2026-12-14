@@ -8,9 +8,9 @@
 - 扫描插件目录，同名先到先得（工作区胜过用户目录）。
 - 把清单里的组件路径交给调用方；本包不读 `SKILL.md`、不解析子代理定义、不连接 MCP。
 - 起停插件进程、收发 JSON-RPC、把 `tools/list` / `tools/call` 转成 `[]tool.Spec` 与 `tool.Result`。
-- 不 import `internal/app`、任何 `internal/ui` 包，也不 import `internal/mcp`。
+- 不 import `internal/app`、任何 `internal/ui` 包，也不 import `internal/mcp`。实际依赖只有 `internal/config`（MCP 服务器结构）、`internal/version`（`engines.jagent` 比对）、`internal/tool`（工具类型）、`internal/execenv`（进程组与环境）、`internal/logx`。
 
-`internal/app` 是唯一调用点：声明式部分并进 `App.Skills`、`App.Agents` 与 MCP 服务器列表，进程部分交给 C4 阶段的编排；本包不自己做工具名加前缀与注册表登记。
+`internal/app` 是唯一调用点：声明式部分并进 `App.Skills`、`App.Agents` 与 MCP 服务器列表，进程部分交给 `internal/app/plugin_runtime.go` 的编排；本包不自己做工具名加前缀与注册表登记。UI 侧只有一个测试（`internal/ui/root/dialogs_test.go`）引用本包的展示类型。
 
 ## 目录结构
 
@@ -77,7 +77,7 @@
 
 ## 宿主侧编排在 app
 
-本包只管进程与协议，**不起进程、不做信任判断**。C4/C5 的编排在 `internal/app/plugin_runtime.go` 与 `internal/app/plugin_trust.go`：
+本包只管进程与协议，**不起进程、不做信任判断**。编排在 `internal/app/plugin_runtime.go` 与 `internal/app/plugin_trust.go`：
 
 - 启动顺序：声明式组件 → MCP → 插件进程；`Boot` 末尾与窗口就绪后各调一次 `StartPlugins`（幂等）。
 - 只对清单正常、有 `main`+`runtime`、且「插件名@版本」在信任列表里的插件起进程；其余降级为仅声明式组件。
