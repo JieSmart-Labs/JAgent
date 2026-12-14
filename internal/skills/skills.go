@@ -56,7 +56,7 @@ func LoadSkillsFrom(dirs []string) []Skill {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				logx.Verbosef("skill", "read dir %s: %v", dir, err)
+				logx.Verbosef("skill", "read dir %s: %v", logx.SafePath(dir), logx.SafeError(err))
 			}
 			continue
 		}
@@ -75,7 +75,7 @@ func LoadSkillsFrom(dirs []string) []Skill {
 			}
 			s := ParseSkill(entry.Name(), path, string(data))
 			if seen[s.Name] {
-				logx.Verbosef("skill", "duplicate skill %s at %s skipped", s.Name, path)
+				logx.Verbosef("skill", "duplicate skill %s at %s skipped", s.Name, logx.SafePath(path))
 				continue
 			}
 			seen[s.Name] = true

@@ -87,7 +87,7 @@ func LoadAgentsFrom(dirs []string) []Agent {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				logx.Verbosef("agent", "read dir %s: %v", dir, err)
+				logx.Verbosef("agent", "read dir %s: %v", logx.SafePath(dir), logx.SafeError(err))
 			}
 			continue
 		}
@@ -103,13 +103,13 @@ func LoadAgentsFrom(dirs []string) []Agent {
 			}
 			data, err := os.ReadFile(path)
 			if err != nil {
-				logx.Verbosef("agent", "read %s: %v", path, err)
+				logx.Verbosef("agent", "read %s: %v", logx.SafePath(path), logx.SafeError(err))
 				continue
 			}
 			defaultName := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
 			a := ParseAgent(defaultName, path, string(data))
 			if seen[a.Name] {
-				logx.Verbosef("agent", "duplicate agent %s at %s skipped", a.Name, path)
+				logx.Verbosef("agent", "duplicate agent %s at %s skipped", a.Name, logx.SafePath(path))
 				continue
 			}
 			seen[a.Name] = true

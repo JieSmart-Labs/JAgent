@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +29,10 @@ func TestLevelFilter(t *testing.T) {
 }
 
 func TestSetupAt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Windows 没有 POSIX 的文件权限位，下面的 0600 断言无从成立。
+		t.Skip("POSIX file mode is not reported on Windows")
+	}
 	path := filepath.Join(t.TempDir(), logFileName)
 	old := logger
 	if err := setupAt(path); err != nil {

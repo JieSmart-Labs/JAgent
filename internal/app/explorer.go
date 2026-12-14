@@ -35,7 +35,7 @@ func (a *App) LoadExplorerDir(dir string) ExplorerListing {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		logx.Warnf("explorer", "read %s: %v", logx.SafePath(dir), err)
+		logx.Warnf("explorer", "read %s: %v", logx.SafePath(dir), logx.SafeError(err))
 		listing := ExplorerListing{Err: err.Error()}
 		a.ExplorerDirs[dir] = listing
 		return listing
@@ -58,7 +58,7 @@ func (a *App) LoadExplorerDir(dir string) ExplorerListing {
 	if len(out) > explorerDirLimit {
 		more = len(out) - explorerDirLimit
 		out = out[:explorerDirLimit]
-		logx.Verbosef("explorer", "directory truncated path=%s more=%d", dir, more)
+		logx.Verbosef("explorer", "directory truncated path=%s more=%d", logx.SafePath(dir), more)
 	}
 	listing := ExplorerListing{Entries: out, More: more}
 	a.ExplorerDirs[dir] = listing
@@ -67,7 +67,7 @@ func (a *App) LoadExplorerDir(dir string) ExplorerListing {
 
 // resetExplorer 把树切换到当前文件夹，并忘记上一个文件夹中展开的目录。
 func (a *App) ResetExplorer() {
-	logx.Verbosef("explorer", "reset root=%s", a.WorkspaceRoot)
+	logx.Verbosef("explorer", "reset root=%s", logx.SafePath(a.WorkspaceRoot))
 	a.ExplorerDirs = map[string]ExplorerListing{}
 	a.ExplorerExpanded = map[string]bool{}
 }

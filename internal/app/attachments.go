@@ -86,7 +86,7 @@ func (a *App) AddAttachmentPaths(paths []string) {
 		}
 		info, err := os.Stat(path)
 		if err != nil || info.IsDir() {
-			logx.Verbosef("attachments", "skip %s: %v", logx.SafePath(path), err)
+			logx.Verbosef("attachments", "skip %s: %v", logx.SafePath(path), logx.SafeError(err))
 			continue
 		}
 		att := Attachment{
@@ -137,7 +137,7 @@ func (a *App) hasAttachmentPath(path string) bool {
 func (a *App) AddRailSnippetToChat(path string, fromLine, toLine int) {
 	lines, err := readRailLines(path, fromLine, toLine)
 	if err != nil {
-		logx.Warnf("rail", "add snippet %s:%d-%d: %v", logx.SafePath(path), fromLine, toLine, err)
+		logx.Warnf("rail", "add snippet %s:%d-%d: %v", logx.SafePath(path), fromLine, toLine, logx.SafeError(err))
 		return
 	}
 	if len(a.Attachments) >= attachmentLimit {
@@ -342,7 +342,7 @@ func attachmentImages(attachments []Attachment) []Image {
 		if len(encoded) == 0 && att.Path != "" {
 			data, err := os.ReadFile(att.Path)
 			if err != nil {
-				logx.Warnf("attachments", "read image %s: %v", logx.SafePath(att.Path), err)
+				logx.Warnf("attachments", "read image %s: %v", logx.SafePath(att.Path), logx.SafeError(err))
 				continue
 			}
 			var ok bool
@@ -372,7 +372,7 @@ func (a *App) MessageImage(img Image) ui.ImageSource {
 	}
 	data, err := base64.StdEncoding.DecodeString(img.Data)
 	if err != nil {
-		logx.Warnf("chat", "decode message image: %v", err)
+		logx.Warnf("chat", "decode message image: %v", logx.SafeError(err))
 		a.MessageImages[key] = nil
 		return nil
 	}
@@ -416,7 +416,7 @@ func (a *App) PickFiles() {
 			Filters:  []mygo.FileFilter{{Name: "所有文件", Extensions: []string{"*"}}},
 		})
 		if err != nil {
-			logx.Warnf("attachments", "open file dialog: %v", err)
+			logx.Warnf("attachments", "open file dialog: %v", logx.SafeError(err))
 			return
 		}
 		if len(paths) == 0 {

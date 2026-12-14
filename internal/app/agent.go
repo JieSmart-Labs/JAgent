@@ -73,7 +73,7 @@ func (a *App) newTurn(namedSkills []string, refs []SessionRef) (turnContext, boo
 // SessionStart 在第一个请求之前触发一次；Stop 在模型不再调用工具、即将收尾
 // 时触发，插件可以要求再跑一轮，最多 hookStopContinueLimit 次。
 func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn turnContext) {
-	logx.Eventf("agent", "turn start Conversation=%s provider=%s model=%s level=%d permission=%d plan=%v tools=%d",
+	logx.Eventf("agent", "turn start conversation=%s provider=%s model=%s level=%d permission=%d plan=%v tools=%d",
 		turn.conversationID, DisplayProviderName(turn.provider), turn.model.ID, turn.level, turn.permission, turn.planMode, len(turn.tools))
 	// SessionStart 只能观察，不能阻断这一轮；拒绝决策在这里没有意义。
 	if outcome := a.runHooks(ctx, plugins.HookSessionStart, plugins.HookDecisionAllow, a.sessionHookPayload(turn.conversationID)); outcome.Decision == plugins.HookDecisionDeny {

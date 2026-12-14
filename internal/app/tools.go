@@ -135,7 +135,7 @@ func (a *App) executeTool(ctx context.Context, call *ToolCall, skills []Skill) T
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				logx.Criticalf("tool", "%s panic: %v", call.Name, r)
+				logx.Panicf("tool", call.Name, r)
 				res = ToolResult{Text: fmt.Sprintf("工具崩溃：%v", r), IsError: true}
 			}
 		}()

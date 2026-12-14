@@ -17,7 +17,7 @@ func (a *App) projectIDForRoot(root string) string {
 	}
 	project, err := a.ChatStore.ProjectByRoot(root)
 	if err != nil {
-		logx.Warnf("project", "lookup root %s: %v", logx.SafePath(root), err)
+		logx.Warnf("project", "lookup root %s: %v", logx.SafePath(root), logx.SafeError(err))
 		return ""
 	}
 	if project == nil {
@@ -105,7 +105,7 @@ func (a *App) PickProjectFolder() {
 			CreateDirectories: true,
 		})
 		if err != nil {
-			logx.Warnf("project", "open folder dialog: %v", err)
+			logx.Warnf("project", "open folder dialog: %v", logx.SafeError(err))
 			return
 		}
 		if len(paths) == 0 {
@@ -135,7 +135,7 @@ func (a *App) ArchiveConversation(id string) {
 	}
 	a.ProjectsDirty = true
 	a.ArchivedDirty = true
-	logx.Noticef("chat", "archived Conversation=%s", id)
+	logx.Noticef("chat", "archived conversation=%s", id)
 	if current {
 		a.NewChat()
 		a.FocusComposer = true
@@ -210,7 +210,7 @@ func (a *App) DeleteConversation(id string) {
 	}
 	a.ProjectsDirty = true
 	a.ArchivedDirty = true
-	logx.Noticef("chat", "deleted Conversation=%s", id)
+	logx.Noticef("chat", "deleted conversation=%s", id)
 	if current {
 		a.NewChat()
 		a.FocusComposer = true

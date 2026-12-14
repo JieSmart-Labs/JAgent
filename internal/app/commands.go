@@ -34,8 +34,11 @@ func ParseCommand(text string) (name, arg string, ok bool) {
 }
 
 // runCommand 执行已识别的命令，并报告它是否消费了这份草稿。
+//
+// 参数不记录原文：它可能是用户粘贴的路径、代码片段或密钥，日志只留命令名
+// 与参数长度。
 func (a *App) RunCommand(name, arg string) bool {
-	logx.Noticef("command", "%s arg=%q", name, arg)
+	logx.Noticef("command", "%s arg_bytes=%d", name, len(arg))
 	switch name {
 	case "/clear":
 		a.NewChat()
@@ -186,7 +189,7 @@ func (a *App) reloadContext() {
 	procCount := len(a.PluginProcs)
 	// 新放进来的带代码插件要在这里问一次信任。
 	a.RequestPluginTrust()
-	logx.Noticef("Skill", "reloaded %d plugins (%d processes), %d skills, %d agents, %d instruction files, %d mcp servers",
+	logx.Noticef("skill", "reloaded %d plugins (%d processes), %d skills, %d agents, %d instruction files, %d mcp servers",
 		len(a.Plugins), procCount, len(a.Skills), len(a.Agents), len(a.Instructions), servers)
 	pluginPart := fmt.Sprintf("%d 个插件", len(a.Plugins))
 	if procCount > 0 {
@@ -333,7 +336,7 @@ func (a *App) startCompact() {
 	a.StreamMsg = m
 	level := a.Level
 	stream := a.Stream
-	logx.Noticef("chat", "compact Conversation=%s history=%d at=%d transcript=%d bytes", a.Chat.ID, len(a.Chat.Messages), summaryAt, len(transcript))
+	logx.Noticef("chat", "compact conversation=%s history=%d at=%d transcript=%d bytes", a.Chat.ID, len(a.Chat.Messages), summaryAt, len(transcript))
 	run := func() {
 		defer a.Guard("chat", "对话压缩")()
 		var b strings.Builder
@@ -357,24 +360,25 @@ func (a *App) startCompact() {
 	go run()
 }
 
-// finishCompact 保存摘要，或说明失败原因。用户离开该会话后到达的结果会
-// 被丢弃。
+// finishCompact 保存摘要，或说明失败原因。用户离开该会话后到达的结果只
+// 落库到它自己的会话，不再动全局流状态：StreamCancel、StreamMsg 与 Busy
+// 此时已经属于新会话，随手清掉会掐断新会话正在进行的回复。
 func (a *App) finishCompact(conv *Conversation, m *ChatMessage, summaryAt int64, summary string, err error) {
+	if a.Chat != conv {
+		a.finishCompactAway(conv, m, summaryAt, summary, err)
+		return
+	}
 	if a.StreamCancel != nil {
 		a.StreamCancel()
 		a.StreamCancel = nil
 	}
 	a.StreamMsg = nil
-	if a.Chat != conv {
-		a.Busy, a.Stopping = false, false
-		return
-	}
 	a.Busy, a.Stopping = false, false
 	if err != nil {
 		m.Status = ChatFailed
 		m.Error = "压缩失败：" + err.Error()
 		a.persistMessage(m)
-		logx.Warnf("chat", "compact failed: %v", err)
+		logx.Warnf("chat", "compact failed: %v", logx.SafeError(err))
 		return
 	}
 	summary = strings.TrimSpace(summary)
@@ -394,7 +398,39 @@ func (a *App) finishCompact(conv *Conversation, m *ChatMessage, summaryAt int64,
 	m.Status = ChatDone
 	m.Text = "已压缩此前对话。后续请求会带上这段摘要：\n\n" + summary
 	a.persistMessage(m)
-	logx.Noticef("chat", "compact done Conversation=%s summary=%d bytes at=%d", a.Chat.ID, len(summary), summaryAt)
+	logx.Noticef("chat", "compact done conversation=%s summary=%d bytes at=%d", a.Chat.ID, len(summary), summaryAt)
+}
+
+// finishCompactAway 收尾一个已经不在前台的会话的压缩结果：摘要仍写进它
+// 自己的会话与消息，界面状态一概不碰。写库失败只记日志，不往当前会话的
+// 错误条上挂——那不是用户正在看的东西。
+func (a *App) finishCompactAway(conv *Conversation, m *ChatMessage, summaryAt int64, summary string, err error) {
+	switch {
+	case err != nil:
+		m.Status = ChatFailed
+		m.Error = "压缩失败：" + err.Error()
+		logx.Warnf("chat", "compact failed in background conversation=%s: %s", conv.ID, logx.SafeError(err))
+	case strings.TrimSpace(summary) == "":
+		m.Status = ChatFailed
+		m.Error = "模型没有返回摘要。"
+	default:
+		summary = strings.TrimSpace(summary)
+		conv.Summary = summary
+		conv.SummaryAt = summaryAt
+		m.Status = ChatDone
+		m.Text = "已压缩此前对话。后续请求会带上这段摘要：\n\n" + summary
+		if a.ChatStore != nil {
+			if err := a.ChatStore.SaveSummary(conv); err != nil {
+				logx.Warnf("chat", "compact save summary in background conversation=%s: %s", conv.ID, logx.SafeError(err))
+			}
+		}
+		logx.Noticef("chat", "compact done in background conversation=%s summary=%d bytes at=%d", conv.ID, len(summary), summaryAt)
+	}
+	if a.ChatStore != nil && m.ID != 0 {
+		if err := a.ChatStore.UpdateMessage(conv.ID, m); err != nil {
+			logx.Warnf("chat", "compact persist in background conversation=%s: %s", conv.ID, logx.SafeError(err))
+		}
+	}
 }
 
 // compactTranscript 把对话写成供摘要器使用的纯文本记录，过长的消息只

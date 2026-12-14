@@ -128,7 +128,7 @@ func FetchModels(p config.Provider) ([]config.Model, error) {
 	logx.Noticef("provider", "list models %s (%s)", config.DisplayProviderName(p), config.ProtocolLabel(p.Protocol))
 	req, err := ProviderRequest(p, http.MethodGet, url, nil)
 	if err != nil {
-		logx.Warnf("provider", "list models %s: %v", config.DisplayProviderName(p), err)
+		logx.Warnf("provider", "list models %s: %v", config.DisplayProviderName(p), logx.SafeError(err))
 		return nil, err
 	}
 	body, err := ProviderDo(req)
@@ -137,7 +137,7 @@ func FetchModels(p config.Provider) ([]config.Model, error) {
 	}
 	models, err := ParseModelList(body)
 	if err != nil {
-		logx.Warnf("provider", "list models %s: %v", config.DisplayProviderName(p), err)
+		logx.Warnf("provider", "list models %s: %v", config.DisplayProviderName(p), logx.SafeError(err))
 		return nil, err
 	}
 	logx.Noticef("provider", "list models %s: %d models", config.DisplayProviderName(p), len(models))
@@ -232,7 +232,7 @@ func TestModel(p config.Provider, m config.Model) error {
 	}
 	req, err := ProviderRequest(p, http.MethodPost, url, body)
 	if err != nil {
-		logx.Warnf("provider", "test model %s/%s: %v", config.DisplayProviderName(p), id, err)
+		logx.Warnf("provider", "test model %s/%s: %v", config.DisplayProviderName(p), id, logx.SafeError(err))
 		return err
 	}
 	if _, err := ProviderDo(req); err != nil {

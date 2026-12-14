@@ -41,16 +41,20 @@ func repoRoot(t *testing.T) string {
 // newTester 构建一个隔离的测试应用：home 与工作区都指向临时目录，文件
 // 索引固定，避免测试随仓库内容变化。仓库里的技能复制进工作区，技能发现
 // 只读临时目录，不依赖测试运行目录或真实 home。
+//
+// HOME 必须在 NewApp 之前设好：NewApp 在构造期就要扫描 home 下的插件、
+// 技能、子代理与 AGENTS.md，晚设会先读到真实 home。
 func newTester(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
 	// 预测会走真实提供商；测试默认关掉，需要它的用例自己打开并替换
 	// Predict，避免普通视图测试发起网络请求。
 	a.SuggestNext = false
-	a.HomeDir = t.TempDir()
-	// 直接读 os.UserHomeDir 的包（如语音引擎目录）也隔离到临时 home，避免
-	// 测试读到本机真实安装。
-	t.Setenv("HOME", a.HomeDir)
+	// NewApp 读的就是临时 home；这里显式覆盖一次，防止将来构造期行为
+	// 变化时测试悄悄失去隔离。
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot
 	if src := filepath.Join(repoRoot(t), ".agents", "skills"); dirExists(src) {
@@ -269,6 +273,7 @@ func TestSliderSnapsOnRelease(t *testing.T) {
 }
 
 func TestCloudSpeed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := NewApp()
 	a.Model = 1 // four levels
 	a.EffortValue = 0

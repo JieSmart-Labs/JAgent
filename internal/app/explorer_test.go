@@ -13,6 +13,7 @@ import (
 // TestExplorerBrowsesActiveFolder opens the right rail, folds directories,
 // and reloads the listing when the watch reports a change.
 func TestExplorerBrowsesActiveFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "alpha"), 0o755); err != nil {
 		t.Fatal(err)

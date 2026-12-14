@@ -59,7 +59,7 @@ func (a *App) RailOpenersFor(path string) *RailOpeners {
 		items, err := listRailOpeners(path)
 		a.storeRailOpeners(key, &RailOpeners{Items: items})
 		if err != nil {
-			logx.Warnf("rail", "list openers for %s: %v", logx.SafePath(path), err)
+			logx.Warnf("rail", "list openers for %s: %v", logx.SafePath(path), logx.SafeError(err))
 			a.storeRailOpeners(key, &RailOpeners{Err: err.Error()})
 			return
 		}
@@ -150,7 +150,7 @@ func (a *App) OpenRailFileWith(path, appPath string) {
 		cmd = exec.Command("xdg-open", path)
 	}
 	if err := cmd.Start(); err != nil {
-		logx.Warnf("rail", "open %s with %q: %v", logx.SafePath(path), appPath, err)
+		logx.Warnf("rail", "open %s with %q: %v", logx.SafePath(path), appPath, logx.SafeError(err))
 		return
 	}
 	logx.Noticef("rail", "open %s app=%q", logx.SafePath(path), appPath)
@@ -161,25 +161,32 @@ func (a *App) OpenRailFileWith(path, appPath string) {
 // NSOpenPanel（与 Finder 右键「打开方式 → 其他…」同一个控件），Windows 弹
 // 系统的「打开方式」，Linux 没有统一入口，退回默认程序。用户取消选择不算
 // 错误，只记日志。
+//
+// macOS 的选择框由独立的 osascript 子进程弹出，但它要等用户点完才返回；
+// 在视图线程上同步等会冻住整个界面，所以放到后台协程里等，选中的结果再经
+// onMain 回到主线程去打开文件。
 func (a *App) OpenRailFileWithOther(path string) {
 	switch {
 	case runtime.GOOS == "darwin" && pathExists("/usr/bin/osascript"):
-		cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", pickRailApplicationScript)
-		out, err := cmd.Output()
-		if err != nil {
-			// 用户按取消时脚本以非零退出，不算失败，直接返回。
-			logx.Verbosef("rail", "open as %s cancelled: %v", logx.SafePath(path), err)
-			return
-		}
-		app := strings.TrimSpace(string(out))
-		if app == "" {
-			return
-		}
-		a.OpenRailFileWith(path, app)
+		go func() {
+			defer a.Guard("rail", "选择打开方式")()
+			cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", pickRailApplicationScript)
+			out, err := cmd.Output()
+			if err != nil {
+				// 用户按取消时脚本以非零退出，不算失败，直接返回。
+				logx.Verbosef("rail", "open as %s cancelled: %v", logx.SafePath(path), logx.SafeError(err))
+				return
+			}
+			app := strings.TrimSpace(string(out))
+			if app == "" {
+				return
+			}
+			a.onMain(func() { a.OpenRailFileWith(path, app) })
+		}()
 	case execenv.IsWindows():
 		cmd := exec.Command("rundll32.exe", "shell32.dll,OpenAs_RunDLL", path)
 		if err := cmd.Start(); err != nil {
-			logx.Warnf("rail", "open as %s: %v", logx.SafePath(path), err)
+			logx.Warnf("rail", "open as %s: %v", logx.SafePath(path), logx.SafeError(err))
 			return
 		}
 		logx.Noticef("rail", "open as %s", logx.SafePath(path))

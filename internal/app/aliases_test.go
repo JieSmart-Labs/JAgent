@@ -52,8 +52,6 @@ type (
 	ConversationSummary = app.ConversationSummary
 	LlmConfig           = app.LlmConfig
 	llmConfig           = app.LlmConfig
-	protocolInfo        = app.ProtocolInfo
-	mcpState            = app.McpState
 	ProtocolInfo        = app.ProtocolInfo
 	McpState            = app.McpState
 	CatalogModel        = app.CatalogModel
@@ -65,41 +63,13 @@ type (
 	TerminalSession     = app.TerminalSession
 	ApprovalChoice      = app.ApprovalChoice
 
-	chatMessage         = app.ChatMessage
-	chatPart            = app.ChatPart
-	chatRole            = app.ChatRole
-	chatStatus          = app.ChatStatus
-	partKind            = app.PartKind
-	toolStatus          = app.ToolStatus
-	toolCall            = app.ToolCall
-	conversation        = app.Conversation
-	attachment          = app.Attachment
-	attachmentKind      = app.AttachmentKind
-	completion          = app.Completion
-	triggerKind         = app.TriggerKind
-	completionItem      = app.CompletionItem
-	skill               = app.Skill
-	instructionFile     = app.InstructionFile
-	streamEvent         = app.StreamEvent
-	streamEventKind     = app.StreamEventKind
-	streamRequest       = app.StreamRequest
-	streamFunc          = app.StreamFunc
-	providerConfig      = app.ProviderConfig
-	modelConfig         = app.ModelConfig
-	mcpServerConfig     = app.McpServerConfig
-	mcpManager          = app.McpManager
-	mcpServerStatus     = app.McpServerStatus
-	toolSpec            = app.ToolSpec
-	toolResult          = app.ToolResult
-	toolRisk            = app.ToolRisk
-	usageInfo           = app.UsageInfo
-	projectGroup        = app.ProjectGroup
-	chatStore           = app.ChatStore
-	conversationSummary = app.ConversationSummary
-	approvalChoice      = app.ApprovalChoice
-	McpServerConfig     = app.McpServerConfig
-	McpManager          = app.McpManager
-	McpServerStatus     = app.McpServerStatus
+	conversation    = app.Conversation
+	attachment      = app.Attachment
+	completion      = app.Completion
+	skill           = app.Skill
+	McpServerConfig = app.McpServerConfig
+	McpManager      = app.McpManager
+	McpServerStatus = app.McpServerStatus
 )
 
 // 窗口与布局常量沿用生产值，测试断言拖动上下限时与实现保持一致。

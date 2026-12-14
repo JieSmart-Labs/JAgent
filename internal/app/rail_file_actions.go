@@ -56,7 +56,7 @@ func (a *App) RevealRailFile(path string) {
 	}
 	// 启动失败时留下原因：系统没有文件管理器是真实可能的。
 	if err := cmd.Start(); err != nil {
-		logx.Warnf("rail", "reveal %s: %v", logx.SafePath(path), err)
+		logx.Warnf("rail", "reveal %s: %v", logx.SafePath(path), logx.SafeError(err))
 		return
 	}
 	logx.Verbosef("rail", "reveal %s", logx.SafePath(path))

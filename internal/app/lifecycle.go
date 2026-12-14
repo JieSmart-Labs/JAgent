@@ -1,7 +1,5 @@
 package app
 
-import "jagent/internal/config"
-
 // Boot 加载配置、偏好与会话；窗口层在创建窗口前调用。会话载入后预热几个
 // 常见开发工具的打开方式图标，首次点开文件时不必再等系统查询。
 func (a *App) Boot() {
@@ -33,11 +31,9 @@ func (a *App) LoadPluginDisabled() {
 	if a.SettingsFile == "" {
 		return
 	}
-	prefs, err := config.ReadPreferences(a.SettingsFile)
-	if err != nil {
-		return
-	}
-	a.PluginDisabled = cleanKeys(prefs.PluginDisabled)
+	// 走 settings.go 的统一读取入口，不在这里直接碰 config：偏好文件的
+	// 缺省值与归一化规则只有一处，两处各读一遍迟早会分叉。
+	a.PluginDisabled = ReadSettings(a.SettingsFile).PluginDisabled
 }
 
 // railWarmExtensions 是启动时预热的扩展名。挑的是常见开发工具会注册的

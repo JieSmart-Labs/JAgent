@@ -89,7 +89,7 @@ func (a *App) loadConfig() {
 	}
 	if err != nil {
 		a.ConfigError = err.Error()
-		logx.Warnf("config", "read %s: %v", logx.SafePath(a.ConfigFile), err)
+		logx.Warnf("config", "read %s: %v", logx.SafePath(a.ConfigFile), logx.SafeError(err))
 		return
 	}
 	a.Providers = cfg.Providers
@@ -112,7 +112,7 @@ func (a *App) SaveConfig() {
 	cfg := LlmConfig{Providers: a.Providers, MCPServers: a.McpServers, IMChannels: a.IMChannels}
 	if err := WriteLLMConfig(a.ConfigFile, cfg); err != nil {
 		a.ConfigError = err.Error()
-		logx.Errorf("config", "save %s: %v", logx.SafePath(a.ConfigFile), err)
+		logx.Errorf("config", "save %s: %v", logx.SafePath(a.ConfigFile), logx.SafeError(err))
 		return
 	}
 	a.ConfigError = ""

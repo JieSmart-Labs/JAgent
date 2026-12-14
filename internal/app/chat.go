@@ -93,13 +93,13 @@ func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef
 
 	turn, ok := a.newTurn(namedSkills, refs)
 	if !ok {
-		logx.Eventf("chat", "send Conversation=%s: no provider configured", a.Chat.ID)
+		logx.Eventf("chat", "send conversation=%s: no provider configured", a.Chat.ID)
 		a.failAssistant(epoch, assistant, "没有可用的模型提供商。请在设置 → 模型里添加提供商和模型。")
 		return
 	}
 
 	history := a.RequestHistory(assistant)
-	logx.Noticef("chat", "send Conversation=%s provider=%s model=%s level=%d history=%d tools=%d text=%d bytes",
+	logx.Noticef("chat", "send conversation=%s provider=%s model=%s level=%d history=%d tools=%d text=%d bytes",
 		a.Chat.ID, DisplayProviderName(turn.provider), turn.model.ID, turn.level, len(history), len(turn.tools), len([]byte(text)))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	a.StreamCancel = cancel
@@ -143,7 +143,7 @@ func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
 	case errors.Is(err, context.Canceled):
 		m.Status = ChatStopped
 	case errors.Is(err, context.DeadlineExceeded):
-		logx.Warnf("chat", "request timeout Conversation=%s", a.Chat.ID)
+		logx.Warnf("chat", "request timeout conversation=%s", a.Chat.ID)
 		m.Status = ChatFailed
 		m.Error = "请求超时"
 	default:
@@ -156,7 +156,7 @@ func (a *App) EndStream(epoch int, m *ChatMessage, err error) {
 	if m.InterruptedTools() {
 		m.Aggregate()
 	}
-	logx.Noticef("chat", "reply Conversation=%s status=%s text=%d thinking=%d input=%d cache_read=%d cache_write=%d output=%d error=%q",
+	logx.Noticef("chat", "reply conversation=%s status=%s text=%d thinking=%d input=%d cache_read=%d cache_write=%d output=%d error=%q",
 		a.Chat.ID, m.Status, len(m.Text), len(m.Thinking),
 		m.Usage.InputTokens, m.Usage.CacheReadTokens, m.Usage.CacheWriteTokens, m.Usage.OutputTokens, m.Error)
 	a.persistMessage(m)
@@ -175,7 +175,7 @@ func (a *App) failAssistant(epoch int, m *ChatMessage, message string) {
 	a.Busy, a.Stopping = false, false
 	a.StreamCancel = nil
 	a.StreamMsg = nil
-	logx.Warnf("chat", "reply Conversation=%s failed: %s", a.Chat.ID, message)
+	logx.Warnf("chat", "reply conversation=%s failed: %s", a.Chat.ID, message)
 	a.persistMessage(m)
 }
 
@@ -184,7 +184,7 @@ func (a *App) Stop() {
 	if !a.Busy || a.Stopping {
 		return
 	}
-	logx.Noticef("chat", "stop requested Conversation=%s", a.Chat.ID)
+	logx.Noticef("chat", "stop requested conversation=%s", a.Chat.ID)
 	a.Stopping = true
 	if a.StreamCancel != nil {
 		a.StreamCancel()
@@ -206,7 +206,7 @@ func (a *App) cancelStream() {
 func (a *App) settleStreamForReset() {
 	a.cancelStream()
 	if a.StreamMsg != nil {
-		logx.Noticef("chat", "settle running reply Conversation=%s status=%s", a.Chat.ID, a.StreamMsg.Status)
+		logx.Noticef("chat", "settle running reply conversation=%s status=%s", a.Chat.ID, a.StreamMsg.Status)
 		if a.StreamMsg.Status == ChatStreaming {
 			a.StreamMsg.Status = ChatStopped
 			a.persistMessage(a.StreamMsg)
@@ -277,7 +277,7 @@ func (a *App) BeginEdit(m *ChatMessage) {
 	for _, img := range m.Images {
 		encoded, err := base64.StdEncoding.DecodeString(img.Data)
 		if err != nil {
-			logx.Warnf("chat", "edit image decode: %v", err)
+			logx.Warnf("chat", "edit image decode: %v", logx.SafeError(err))
 			continue
 		}
 		a.Attachments = append(a.Attachments, Attachment{
@@ -291,7 +291,7 @@ func (a *App) BeginEdit(m *ChatMessage) {
 		a.NextAttachID++
 	}
 	a.FocusComposer = true
-	logx.Noticef("chat", "edit Conversation=%s message=%d text=%d bytes images=%d",
+	logx.Noticef("chat", "edit conversation=%s message=%d text=%d bytes images=%d",
 		a.Chat.ID, m.Key, len([]byte(m.Text)), len(a.Attachments))
 }
 
@@ -320,7 +320,7 @@ func (a *App) TruncateForEdit(key int) {
 		return
 	}
 	from := a.Chat.Messages[index]
-	logx.Noticef("chat", "replace Conversation=%s from message=%d, removing %d messages",
+	logx.Noticef("chat", "replace conversation=%s from message=%d, removing %d messages",
 		a.Chat.ID, key, len(a.Chat.Messages)-index)
 	if a.ChatStore != nil && from.ID != 0 {
 		if err := a.ChatStore.DeleteFrom(a.Chat.ID, from.ID); err != nil {
@@ -353,7 +353,7 @@ func (a *App) persistExchange(user, assistant *ChatMessage) {
 	}
 	a.clearChatError()
 	a.ProjectsDirty = true
-	logx.Infof("chat store", "appended Conversation=%s user=%d assistant=%d",
+	logx.Infof("chatstore", "appended conversation=%s user=%d assistant=%d",
 		a.Chat.ID, user.ID, assistant.ID)
 }
 
@@ -380,13 +380,13 @@ func (a *App) setChatError(err error) {
 		return
 	}
 	a.ChatError = message
-	logx.Warnf("chat store", "%v", err)
+	logx.Warnf("chatstore", "%v", logx.SafeError(err))
 }
 
 // clearChatError 在写入恢复正常后移除提示条。
 func (a *App) clearChatError() {
 	if a.ChatError != "" {
-		logx.Noticef("chat store", "recovered")
+		logx.Noticef("chatstore", "recovered")
 		a.ChatError = ""
 	}
 }
@@ -424,14 +424,14 @@ func (a *App) loadChat() {
 	if projectID != "" && a.Chat.ProjectID != projectID {
 		// 项目列表还没载入时 NewChat 找不到目标项目，这里补上归属与目录。
 		if project, err := store.ProjectByID(projectID); err != nil {
-			logx.Warnf("chat store", "lookup launch project %q: %v", projectID, err)
+			logx.Warnf("chatstore", "lookup launch project %q: %v", projectID, logx.SafeError(err))
 		} else if project != nil && a.SetWorkspace(project.Root, true) {
 			a.Chat.ProjectID = project.ID
 			a.Chat.Workspace = project.Root
 		}
 	}
 	a.ProjectsDirty = true
-	logx.Noticef("chat store", "started new Conversation=%s workspace=%s project=%s",
+	logx.Noticef("chatstore", "started new conversation=%s workspace=%s project=%s",
 		a.Chat.ID, logx.SafePath(a.Chat.Workspace), a.Chat.ProjectID)
 }
 
@@ -446,7 +446,7 @@ func (a *App) inheritLaunchProject(store *ChatStore) string {
 	// 列出未归档会话不载入消息；跳过子代理会话，只认用户看到的最后一条。
 	list, err := store.ListConversations()
 	if err != nil {
-		logx.Warnf("chat store", "list conversations for launch project: %v", err)
+		logx.Warnf("chatstore", "list conversations for launch project: %v", logx.SafeError(err))
 		return ""
 	}
 	for _, conv := range list {
@@ -456,7 +456,7 @@ func (a *App) inheritLaunchProject(store *ChatStore) string {
 		workspace, projectID := conv.Workspace, ""
 		if conv.ProjectID != "" {
 			if project, err := store.ProjectByID(conv.ProjectID); err != nil {
-				logx.Warnf("chat store", "lookup project %q: %v", conv.ProjectID, err)
+				logx.Warnf("chatstore", "lookup project %q: %v", conv.ProjectID, logx.SafeError(err))
 			} else if project != nil {
 				workspace, projectID = project.Root, project.ID
 			}
@@ -465,7 +465,7 @@ func (a *App) inheritLaunchProject(store *ChatStore) string {
 			workspace = a.WorkspaceRoot
 		}
 		if !a.SetWorkspace(workspace, false) {
-			logx.Warnf("chat store", "launch workspace %s unavailable, keeping %s", logx.SafePath(workspace), logx.SafePath(a.WorkspaceRoot))
+			logx.Warnf("chatstore", "launch workspace %s unavailable, keeping %s", logx.SafePath(workspace), logx.SafePath(a.WorkspaceRoot))
 			return ""
 		}
 		return projectID
@@ -480,7 +480,7 @@ func (a *App) closeChat() {
 	a.ChatEpoch++
 	if a.ChatStore != nil {
 		if err := a.ChatStore.Close(); err != nil {
-			logx.Warnf("chat store", "close: %v", err)
+			logx.Warnf("chatstore", "close: %v", logx.SafeError(err))
 		}
 		a.ChatStore = nil
 	}

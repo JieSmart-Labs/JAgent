@@ -58,18 +58,18 @@ func Setup() {
 	setupOnce.Do(func() {
 		dir, err := mygo.App.Path(mygo.PathLogs)
 		if err != nil {
-			Logf(LevelError, "logging", "no log directory: %v", err)
+			Logf(LevelError, "logging", "no log directory: %s", SafeError(err))
 			return
 		}
 		path := filepath.Join(dir, logFileName)
 		if err := setupAt(path); err != nil {
-			Logf(LevelError, "logging", "open %s: %v", path, err)
+			Logf(LevelError, "logging", "open %s: %s", SafePath(path), SafeError(err))
 			return
 		}
 		// 标准库 log 不再自带时间与级别，统一交给 logx。
 		log.SetFlags(0)
 		log.SetOutput(stdlogWriter{})
-		Logf(LevelNotice, "logging", "writing to %s", path)
+		Logf(LevelNotice, "logging", "writing to %s", SafePath(path))
 	})
 }
 
@@ -81,7 +81,7 @@ func setupAt(path string) error {
 		return err
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
-		Logf(LevelWarn, "logging", "mode %s: %v", path, err)
+		Logf(LevelWarn, "logging", "mode %s: %s", SafePath(path), SafeError(err))
 	}
 	mu.Lock()
 	logger = slog.New(newHandler(io.MultiWriter(os.Stderr, f), envLevel()))

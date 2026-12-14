@@ -242,9 +242,12 @@ func (a *App) InitVoice() {
 	}
 	a.Voice = rec
 	a.voicePhase = VoiceIdle
+	// 语言在主线程取一份快照再交给协程：偏好在视图线程改，后台协程直读
+	// 字段会与它竞争。
+	locale := a.VoiceLocale
 	go func() {
 		defer a.Guard("voice", "读取语音识别状态")()
-		st, err := rec.Status(context.Background(), a.VoiceLocale)
+		st, err := rec.Status(context.Background(), locale)
 		if err != nil {
 			logx.Warnf("voice", "status: %v", logx.SafeError(err))
 			return
@@ -255,13 +258,14 @@ func (a *App) InitVoice() {
 
 // RefreshVoiceDevices 在后台读一次输入设备列表，供设置页的下拉框使用。
 func (a *App) RefreshVoiceDevices() {
-	if a.Voice == nil {
+	rec := a.Voice
+	if rec == nil {
 		return
 	}
 	a.VoiceDeviceBusy = true
 	go func() {
 		defer a.Guard("voice", "读取输入设备")()
-		devices, err := a.Voice.Devices()
+		devices, err := rec.Devices()
 		a.onMain(func() {
 			a.VoiceDeviceBusy = false
 			if err != nil {
@@ -277,13 +281,14 @@ func (a *App) RefreshVoiceDevices() {
 
 // RefreshVoiceStatus 在后台重新查一次引擎与语言资产，供设置页显示。
 func (a *App) RefreshVoiceStatus() {
-	if a.Voice == nil {
+	rec := a.Voice
+	if rec == nil {
 		return
 	}
 	locale := a.VoiceLocale
 	go func() {
 		defer a.Guard("voice", "读取语音识别状态")()
-		st, err := a.Voice.Status(context.Background(), locale)
+		st, err := rec.Status(context.Background(), locale)
 		if err != nil {
 			logx.Warnf("voice", "status: %v", logx.SafeError(err))
 			return
@@ -405,7 +410,8 @@ func (a *App) startVoice() {
 		a.startSherpaVoice()
 		return
 	}
-	if a.Voice == nil {
+	rec := a.Voice
+	if rec == nil {
 		return
 	}
 	a.voicePhase = VoiceStarting
@@ -413,6 +419,8 @@ func (a *App) startVoice() {
 	a.voiceStartedAt = a.Now
 	// 序号在发起时取：切会话或新建对话会自增它，让这次的结果作废。
 	seq := a.voiceSeq
+	// 语言、设备与识别器引用都在主线程取快照再交给协程：偏好在视图线程
+	// 改，后台直读字段会与它竞争。
 	locale, device := a.VoiceLocale, a.VoiceDevice
 	logx.Noticef("voice", "start engine=apple locale=%q device=%q", locale, logx.SafeText(device, 60))
 	go func() {
@@ -429,7 +437,7 @@ func (a *App) startVoice() {
 		ctx, cancel := context.WithCancel(context.Background())
 		a.onMain(func() { a.voiceCancel = cancel })
 		// 语音输入是一次性听写，不需要中间结果；语音通话走自己的监听实现。
-		res, err := a.Voice.Transcribe(ctx, asr.Options{DeviceID: device, Locale: locale}, nil)
+		res, err := rec.Transcribe(ctx, asr.Options{DeviceID: device, Locale: locale}, nil)
 		cancel()
 		a.onMain(func() { a.finishVoice(seq, res, err) })
 	}()
@@ -451,6 +459,8 @@ func (a *App) startSherpaVoice() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.onMain(func() { a.voiceCancel = cancel })
 
+	// 识别语言同样先快照：sherpaLanguage 读的是偏好里的识别语言。
+	language := a.sherpaLanguage()
 	go func() {
 		defer a.Guard("voice", "sherpa 录音与识别")()
 		session, err := recorder.Start(ctx, recorder.Options{Device: device})
@@ -486,7 +496,7 @@ func (a *App) startSherpaVoice() {
 			return
 		}
 		a.onMain(func() { a.voicePhase = VoiceTranscribing })
-		res, err := sherpa.Transcribe(ctx, path, sherpa.Options{Language: a.sherpaLanguage()})
+		res, err := sherpa.Transcribe(ctx, path, sherpa.Options{Language: language})
 		_ = os.Remove(path)
 		cancel()
 		a.onMain(func() { a.finishSherpa(seq, res.Text, time.Since(started), err) })

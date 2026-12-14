@@ -34,7 +34,7 @@ func (a *App) StartExplorerWatch() {
 		if err != nil {
 			// 超大目录可能超过监听的条目上限；文件树退化为不自动更新，
 			// 但不影响浏览与其它功能。
-			logx.Warnf("explorer", "watch %s: %v", logx.SafePath(root), err)
+			logx.Warnf("explorer", "watch %s: %v", logx.SafePath(root), logx.SafeError(err))
 			return
 		}
 		defer watch.Close()
@@ -42,14 +42,13 @@ func (a *App) StartExplorerWatch() {
 			events, err := watch.Next(ctx)
 			if err != nil {
 				if ctx.Err() == nil {
-					logx.Warnf("explorer", "watch %s stopped: %v", logx.SafePath(root), err)
+					logx.Warnf("explorer", "watch %s stopped: %v", logx.SafePath(root), logx.SafeError(err))
 				}
 				return
 			}
-			a.Win.Update(func() {
-				defer a.Guard("explorer", "文件树更新")()
-				a.ApplyExplorerHints(root, events)
-			})
+			// 经 onMain 回到主线程：它带 Guard，窗口不存在时直接执行，
+			// 监听协程因此不需要自己判空 Win。
+			a.onMain(func() { a.ApplyExplorerHints(root, events) })
 		}
 	}()
 }

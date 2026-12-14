@@ -282,7 +282,7 @@ func (t *httpTransport) answer(ctx context.Context, message jrpcIncoming) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := t.client.Do(req)
 	if err != nil {
-		logx.Warnf("mcp", "%s answer %s: %v", t.name, message.Method, err)
+		logx.Warnf("mcp", "%s answer %s: %v", t.name, message.Method, logx.SafeError(err))
 		return
 	}
 	resp.Body.Close()
@@ -325,7 +325,7 @@ func (t *httpTransport) listen() {
 			})
 			resp.Body.Close()
 			if err != nil && t.ctx.Err() == nil {
-				logx.Warnf("mcp", "%s event stream: %v", t.name, err)
+				logx.Warnf("mcp", "%s event stream: %v", t.name, logx.SafeError(err))
 			}
 		default:
 			resp.Body.Close()

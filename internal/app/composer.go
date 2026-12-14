@@ -231,7 +231,7 @@ func (a *App) SetPermission(i int) {
 		return
 	}
 	a.Chat.Permission = i
-	logx.Noticef("chat", "permission=%d Conversation=%s", i, a.Chat.ID)
+	logx.Noticef("chat", "permission=%d conversation=%s", i, a.Chat.ID)
 	if a.ChatStore == nil {
 		return
 	}

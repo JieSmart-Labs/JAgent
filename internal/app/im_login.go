@@ -44,6 +44,10 @@ func (a *App) BeginWeixinLogin(index int) {
 	a.cancelWeixinLogin()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.weixinLoginCancel = cancel
+	// 序号在发起时取：cancelWeixinLogin 已经自增过一次，这里记下新值，让
+	// 被取消的上一轮协程的迟到回调全部作废。只在这里与 onMain 回调里读写，
+	// 均在主线程。
+	seq := a.weixinLoginSeq
 
 	a.WeixinLoginState = WeixinLoginLoading
 	a.WeixinLoginMessage = "正在申请二维码…"
@@ -56,12 +60,18 @@ func (a *App) BeginWeixinLogin(index int) {
 		code, err := login.Begin(ctx)
 		if err != nil {
 			a.onMain(func() {
+				if seq != a.weixinLoginSeq {
+					return
+				}
 				a.WeixinLoginState = WeixinLoginFailed
 				a.WeixinLoginMessage = err.Error()
 			})
 			return
 		}
 		a.onMain(func() {
+			if seq != a.weixinLoginSeq {
+				return
+			}
 			a.WeixinLoginState = WeixinLoginWaiting
 			a.WeixinLoginMessage = "请用微信扫描二维码，并在手机上确认"
 			a.WeixinLoginQR = code.Image
@@ -72,6 +82,9 @@ func (a *App) BeginWeixinLogin(index int) {
 			// 每个状态都记一条：扫码没反应时这是唯一能看出卡在哪里的线索。
 			logx.Noticef("im", "微信扫码状态=%s message=%q", r.State, r.Message)
 			a.onMain(func() {
+				if seq != a.weixinLoginSeq {
+					return
+				}
 				switch r.State {
 				case im.QRScanned:
 					a.WeixinLoginState = WeixinLoginScanned
@@ -88,20 +101,21 @@ func (a *App) BeginWeixinLogin(index int) {
 
 		logx.Noticef("im", "微信登录结束 state=%s token=%v botid=%q message=%q",
 			result.State, result.Token != "", result.BotID, result.Message)
-		switch result.State {
-		case im.QRSuccess:
-			a.onMain(func() { a.applyWeixinLogin(index, result) })
-		case im.QRExpired:
-			a.onMain(func() {
+		a.onMain(func() {
+			if seq != a.weixinLoginSeq {
+				return
+			}
+			switch result.State {
+			case im.QRSuccess:
+				a.applyWeixinLogin(index, result)
+			case im.QRExpired:
 				a.WeixinLoginState = WeixinLoginExpired
 				a.WeixinLoginMessage = "二维码已过期，请重新获取"
-			})
-		case im.QRFailed:
-			a.onMain(func() {
+			case im.QRFailed:
 				a.WeixinLoginState = WeixinLoginFailed
 				a.WeixinLoginMessage = result.Message
-			})
-		}
+			}
+		})
 	}()
 }
 
@@ -131,8 +145,10 @@ func (a *App) CancelWeixinLogin() {
 	a.WeixinLoginQR = ""
 }
 
-// cancelWeixinLogin 只取消协程，不动界面字段。
+// cancelWeixinLogin 只取消协程，不动界面字段。序号在这里自增，让被取消
+// 的协程之后到达的回调全部失效。
 func (a *App) cancelWeixinLogin() {
+	a.weixinLoginSeq++
 	if a.weixinLoginCancel != nil {
 		a.weixinLoginCancel()
 		a.weixinLoginCancel = nil

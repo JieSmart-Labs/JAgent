@@ -1,0 +1,13 @@
+{
+  "name": "demo-decl",
+  "version": "1.0.0",
+  "description": "示例插件：只有声明式组件（技能、子代理、MCP 服务器），不含可执行代码。",
+  "skills": "skills",
+  "agents": "agents",
+  "mcpServers": {
+    "demo-everything": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    }
+  }
+}

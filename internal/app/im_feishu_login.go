@@ -48,6 +48,9 @@ func (a *App) BeginFeishuLogin(index int) {
 	a.cancelFeishuLogin()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.feishuLoginCancel = cancel
+	// 序号由 cancelFeishuLogin 在取消上一轮时自增，这里记下新值；协程里每个
+	// onMain 回调先比对它，过期的一律丢弃。
+	seq := a.feishuLoginSeq
 
 	a.FeishuLoginState = FeishuLoginLoading
 	a.FeishuLoginMessage = "正在申请创建页…"
@@ -60,12 +63,18 @@ func (a *App) BeginFeishuLogin(index int) {
 		code, err := reg.Begin(ctx)
 		if err != nil {
 			a.onMain(func() {
+				if seq != a.feishuLoginSeq {
+					return
+				}
 				a.FeishuLoginState = FeishuLoginFailed
 				a.FeishuLoginMessage = err.Error()
 			})
 			return
 		}
 		a.onMain(func() {
+			if seq != a.feishuLoginSeq {
+				return
+			}
 			a.FeishuLoginState = FeishuLoginWaiting
 			a.FeishuLoginMessage = "请用飞书扫码，在页面上确认创建应用"
 			a.FeishuLoginQR = code.URL
@@ -79,6 +88,9 @@ func (a *App) BeginFeishuLogin(index int) {
 		logx.Noticef("im", "飞书创建结束 state=%s has_appid=%v message=%q",
 			result.State, result.Credentials.AppID != "", result.Message)
 		a.onMain(func() {
+			if seq != a.feishuLoginSeq {
+				return
+			}
 			switch result.State {
 			case im.FeishuQRSuccess:
 				a.applyFeishuLogin(index, result.Credentials)
@@ -126,8 +138,10 @@ func (a *App) CancelFeishuLogin() {
 	a.FeishuLoginQR = ""
 }
 
-// cancelFeishuLogin 只取消协程，不动界面字段。
+// cancelFeishuLogin 只取消协程，不动界面字段。序号在这里自增，让被取消
+// 的协程之后到达的回调全部失效。
 func (a *App) cancelFeishuLogin() {
+	a.feishuLoginSeq++
 	if a.feishuLoginCancel != nil {
 		a.feishuLoginCancel()
 		a.feishuLoginCancel = nil

@@ -205,18 +205,24 @@ type App struct {
 	WeixinLoginQR      string
 	WeixinLoginIndex   int
 	// IMQR 是二维码位图缓存的内容键与结果，由 IMQRBitmap 维护。
-	// weixinLoginCancel 取消进行中的登录协程。
+	// weixinLoginCancel 取消进行中的登录协程；weixinLoginSeq 是本次登录的
+	// 序号，旧协程的迟到回调凭它作废，不会覆盖新一轮登录的界面状态。
 	weixinLoginCancel context.CancelFunc
+	weixinLoginSeq    uint64
 	// 飞书扫码创建应用的状态，与微信登录同一套形态。
 	FeishuLoginState   FeishuLoginState
 	FeishuLoginMessage string
 	FeishuLoginQR      string
 	FeishuLoginIndex   int
-	// feishuLoginCancel 取消进行中的创建协程。
+	// feishuLoginCancel 取消进行中的创建协程；feishuLoginSeq 与微信同义。
 	feishuLoginCancel context.CancelFunc
+	feishuLoginSeq    uint64
 	// imTurnCancels 记录在跑的 IM 回合的取消函数，按会话 id 索引。应用退出
-	// 或切走通道时统一取消，避免进程收尾时还有协程在写库。
+	// 或切走通道时统一取消，避免进程收尾时还有协程在写库。写入方是各通道的
+	// 回合协程，读取方是 Shutdown 所在的主线程，两者并发，故用 imTurnMu
+	// 保护；这条路径不能改走 onMain，退出时主线程泵可能已经停了。
 	imTurnCancels map[string]context.CancelFunc
+	imTurnMu      sync.Mutex
 	// toolReg 是模型可见工具的唯一来源：首次取工具表时登记内置工具，
 	// toolRegOnce 串行化这次构造，后台回调与视图线程都可能先到。MCP 与
 	// 插件工具由各自来源在工具列表变化时整批替换。

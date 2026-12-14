@@ -52,7 +52,7 @@ func (a *App) skillDirs() []string {
 // loadSkills 扫描技能目录；目录不存在是正常情况。
 func (a *App) LoadSkills() {
 	a.Skills = LoadSkillsFrom(a.skillDirs())
-	logx.Infof("Skill", "loaded %d skills from %d folders", len(a.Skills), len(a.skillDirs()))
+	logx.Infof("skill", "loaded %d skills from %d folders", len(a.Skills), len(a.skillDirs()))
 }
 
 // loadInstructions 读取适用于工作区的 AGENTS.md。用户的
@@ -60,7 +60,7 @@ func (a *App) LoadSkills() {
 // 被包含。
 func (a *App) loadInstructions() {
 	a.Instructions = LoadInstructionsFrom(InstructionPaths(a.WorkspaceRoot, a.HomeDir))
-	logx.Infof("Skill", "loaded %d instruction files", len(a.Instructions))
+	logx.Infof("skill", "loaded %d instruction files", len(a.Instructions))
 }
 
 // skillByName 以不区分大小写的方式查找技能。
