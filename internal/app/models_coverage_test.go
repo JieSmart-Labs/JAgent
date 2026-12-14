@@ -42,10 +42,11 @@ func zzDraftApp(t *testing.T) *App {
 // zzProviderApp 准备一个指向本地测试服务器的提供商，并打开它的草稿。
 func zzProviderApp(t *testing.T, baseURL string) *App {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
 	a.SuggestNext = false
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.ConfigFile = filepath.Join(t.TempDir(), "config.json")
 	a.Providers = []ProviderConfig{{
 		Name: "Fake", ID: "fake", Protocol: protocolOpenAIChat,

@@ -40,7 +40,7 @@ internal/
   sse/ textutil/ execenv/ version/
 ```
 
-`tools/`（本地，不进仓库）放不进主应用的辅助程序：`liquidglass-demo` 是液态玻璃材质的原生 demo，`vscode-kubai-icons` 是图标预览的 VS Code 扩展。`cmd/liquidglass-demo` 是同一演示的另一版入口，`cmd/` 目前未纳入版本管理，是否入库待定。
+`tools/vscode-kubai-icons` 是给 `kit/icons.go` 看图标预览的 VS Code 扩展，随仓库维护。`cmd/liquidglass-demo` 是液态玻璃材质演示的正式入口（`go run ./cmd/liquidglass-demo`）：纯 UI 与模拟数据，visual 用例归 `//go:build visual`，默认测试不写文件。旧的 `tools/liquidglass-demo` 已删除——它的参数早已定进 kit token 与 `docs/design.md`，内容被 `cmd/` 这版完全覆盖。
 
 依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`kit → appearance`（不 import `app`），`composer` 另可 import `tools`，`settings` 另可 import `im` 的展示类型，`rail` 可单向 import `explorer`/`terminal`/`subagent`，`subagent` 可 import `chat`，`root` 是唯一 import `call` 的包；`app → 逻辑包`（含 `plugins`、`voice/recorder`、`voice/sherpa`、`voice/speaker`、`voice/turndetector`），`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
 

@@ -11,12 +11,13 @@ import (
 // ~/.jagent。
 func zzSidebarApp(t *testing.T) (*App, *ChatStore) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	store := openTestStore(t)
 	a := NewApp()
 	a.SuggestNext = false
 	a.ChatStore = store
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.ConfigFile = filepath.Join(t.TempDir(), "config.json")
 	a.SettingsFile = ""

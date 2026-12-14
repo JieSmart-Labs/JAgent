@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,10 +22,11 @@ import (
 // zzMoreRailApp 构造一个隔离的 App：HOME 与工作区都是临时目录。
 func zzMoreRailApp(t *testing.T) *App {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
 	a.SuggestNext = false
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot
 	a.Files = nil
@@ -244,8 +246,11 @@ func TestRailReadRailFileBranches(t *testing.T) {
 }
 
 // TestRailReadRailFileUnreadable 验证读盘权限失败时把错误留在 Err 里。
-// root 用户不受文件权限限制，跳过。
+// root 用户不受文件权限限制，跳过；Windows 没有 os.Geteuid 与 POSIX 文件权限。
 func TestRailReadRailFileUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 没有 POSIX 文件权限")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root reads any file")
 	}

@@ -92,7 +92,8 @@ func TestWorkspaceSetting(t *testing.T) {
 	workspace := t.TempDir()
 	a.LaunchRoot = launch
 	a.WorkspaceRoot = launch
-	// Keep the real ~/.agents skills and AGENTS.md out of the counts.
+	// home 已在 newTester 里指向临时目录；这里再挪一次，是为了让工作区切换
+	// 前后的技能与 AGENTS.md 计数不受任何遗留目录影响。
 	a.HomeDir = t.TempDir()
 
 	if err := os.WriteFile(filepath.Join(workspace, "go.mod"), []byte("module demo\n"), 0o644); err != nil {

@@ -133,8 +133,10 @@ func pluginRowActions(a *app.App, c *ui.Context, info app.PluginInfo) {
 			a.SetPluginDisabled(info.Name, true)
 		}
 	}
-	// 卸载走与保存栏删除同一套危险胶囊：文字、底色与按压回缩都不再各自写。
-	if configDangerLink(c, nil, "卸载「"+info.Name+"」", "").Clicked() {
+	// 卸载走与保存栏删除同一套危险胶囊：底色、按压回缩与圆角都不再各自写。
+	// 可见文字保持短的「卸载」，插件名放无障碍名——按钮在行内，名字长时
+	// 会把整行撑开。
+	if configDangerLink(c, nil, "卸载", "卸载「"+info.Name+"」").Clicked() {
 		a.BeginUninstallPlugin(info.Name)
 	}
 }

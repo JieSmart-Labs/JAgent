@@ -20,10 +20,11 @@ import (
 func zzSubagentApp(t *testing.T) *App {
 	t.Helper()
 	// NewApp 会读 HOME；先隔离它，避免碰真实 ~/.jagent。
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
 	a.SuggestNext = false
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot
 	a.Files = nil

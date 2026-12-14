@@ -20,11 +20,15 @@ import (
 //
 //	go test -tags live -run TestLiveExchange -v
 func TestLiveExchange(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	// 先读真实 HOME 下的配置：这几个用例的意义就是「用手头配好的提供商真跑一次」，
+	// 提前隔离 HOME 会让它们永远读不到 ~/.jagent/config.json 而静默 Skip。
 	cfg, err := readLLMConfig(llmConfigFile())
 	if err != nil {
 		t.Skipf("no provider config: %v", err)
 	}
+	// 配置到手后再隔离：NewApp 会按 HOME 扫插件、技能与子代理，不隔离就会
+	// 往真实 ~/.jagent 里写。
+	t.Setenv("HOME", t.TempDir())
 	if len(cfg.Providers) == 0 || len(cfg.Providers[0].Models) == 0 {
 		t.Skip("no provider or model configured")
 	}
@@ -76,11 +80,15 @@ func TestLiveExchange(t *testing.T) {
 //
 //	go test -tags live -run TestLiveToolCall -v
 func TestLiveToolCall(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	// 先读真实 HOME 下的配置：这几个用例的意义就是「用手头配好的提供商真跑一次」，
+	// 提前隔离 HOME 会让它们永远读不到 ~/.jagent/config.json 而静默 Skip。
 	cfg, err := readLLMConfig(llmConfigFile())
 	if err != nil {
 		t.Skipf("no provider config: %v", err)
 	}
+	// 配置到手后再隔离：NewApp 会按 HOME 扫插件、技能与子代理，不隔离就会
+	// 往真实 ~/.jagent 里写。
+	t.Setenv("HOME", t.TempDir())
 	if len(cfg.Providers) == 0 || len(cfg.Providers[0].Models) == 0 {
 		t.Skip("no provider or model configured")
 	}
@@ -125,11 +133,15 @@ func TestLiveToolCall(t *testing.T) {
 //
 //	go test -tags live -run TestLiveImageExchange -v
 func TestLiveImageExchange(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	// 先读真实 HOME 下的配置：这几个用例的意义就是「用手头配好的提供商真跑一次」，
+	// 提前隔离 HOME 会让它们永远读不到 ~/.jagent/config.json 而静默 Skip。
 	cfg, err := readLLMConfig(llmConfigFile())
 	if err != nil {
 		t.Skipf("no provider config: %v", err)
 	}
+	// 配置到手后再隔离：NewApp 会按 HOME 扫插件、技能与子代理，不隔离就会
+	// 往真实 ~/.jagent 里写。
+	t.Setenv("HOME", t.TempDir())
 	if len(cfg.Providers) == 0 || len(cfg.Providers[0].Models) == 0 {
 		t.Skip("no provider or model configured")
 	}

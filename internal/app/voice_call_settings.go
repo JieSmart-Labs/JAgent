@@ -197,10 +197,13 @@ func (a *App) ensureSayVoices() {
 
 	go func() {
 		defer a.Guard("voice", "读取系统音色")()
-		list := loadSayVoices()
+		list, ok := loadSayVoices()
 		sayVoiceMu.Lock()
 		sayVoiceCache = list
-		sayVoiceLoaded = true
+		// 只在真的拿到音色表时收尾：读取失败（say 缺失、超时）时保持
+		// loaded=false，下次打开设置页还能重试。否则一次失败会把下拉永久
+		// 锁在「系统默认」上，用户既看不到原因也没法恢复。
+		sayVoiceLoaded = ok
 		sayVoiceLoading = false
 		sayVoiceMu.Unlock()
 		// 音色表在设置页首次打开时才读回来；把当前音色重新对一遍，下拉
@@ -209,20 +212,20 @@ func (a *App) ensureSayVoices() {
 	}()
 }
 
-// loadSayVoices 起一次 say 列出系统音色。非 macOS 或取不到时返回 nil：
-// 下拉只留「系统默认」，用户仍能改回默认。
-func loadSayVoices() []sayVoice {
+// loadSayVoices 起一次 say 列出系统音色。第二个返回值报告这次是否真的读到了
+// 结果：非 macOS 与执行失败都返回 false，调用方据此决定要不要允许下次重试。
+func loadSayVoices() ([]sayVoice, bool) {
 	if runtime.GOOS != "darwin" {
-		return nil
+		return nil, true // 平台不支持不是失败，不必重试
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "say", "-v", "?").Output()
 	if err != nil {
 		logx.Warnf("voice", "list say voices: %v", logx.SafeError(err))
-		return nil
+		return nil, false
 	}
-	return parseSayVoices(string(out))
+	return parseSayVoices(string(out)), true
 }
 
 // parseSayVoices 解析 say -v '?' 的输出。每行形如：

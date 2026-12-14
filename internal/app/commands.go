@@ -364,7 +364,10 @@ func (a *App) startCompact() {
 // 落库到它自己的会话，不再动全局流状态：StreamCancel、StreamMsg 与 Busy
 // 此时已经属于新会话，随手清掉会掐断新会话正在进行的回复。
 func (a *App) finishCompact(conv *Conversation, m *ChatMessage, summaryAt int64, summary string, err error) {
-	if a.Chat != conv {
+	// 两种「已经不该收尾」的情形：用户切到了别的会话，或者还在同一会话但
+	// 已经停止压缩并开始了新回合（StreamMsg 换成了别人的）。后者若不判，
+	// 会把用户刚发起的那一轮回复掐断。
+	if a.Chat != conv || a.StreamMsg != m {
 		a.finishCompactAway(conv, m, summaryAt, summary, err)
 		return
 	}

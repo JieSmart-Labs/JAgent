@@ -1482,9 +1482,8 @@ func ViewOf(a *app.App, c *ui.Context, conv *app.Conversation) {
 	}).Grow(1).Padding(12, 0).Gap(20).Justify(ui.End)
 }
 
-// subagentLists 按子代理会话标识各存一份滚动状态。右栏同时开着的多个子代理
-// 标签页共享 app.SubagentList 一个字段时，切标签会把滚动位置带过去；这里在
-// 本包内按会话分开，app 不必为 UI 的滚动细节加字段。
+// subagentLists 按子代理会话标识各存一份滚动状态。右栏可以同时开着多个子代理
+// 标签页，一个共享字段会让切标签时把滚动位置带过去；这里按会话分开。
 //
 // 锁是给测试与将来可能的后台读取兜底：视图都在 UI 线程构建，正常路径不会
 // 争用。条目上限 subagentListLimit 防止长会话里切换过多次后无限累积；超出时

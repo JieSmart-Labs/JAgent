@@ -92,9 +92,13 @@ func TestFinishCompactAbandonedConversation(t *testing.T) {
 // TestFinishCompactSummaryBranches 检查摘要为空、错误与成功三条收尾
 // 路径写回的消息状态。
 func TestFinishCompactSummaryBranches(t *testing.T) {
+	// 生产路径在发起压缩时一定把 StreamMsg 指向这条占位消息，收尾靠它
+	// 判断「这一流是否还属于本次压缩」。测试要照做，否则会被当成已在后台
+	// 收尾的会话。
 	a := &App{Chat: zzMoreCmdChat()}
 	a.Busy = true
 	m := a.Chat.Add(ChatLocal, "正在压缩上下文…", ChatStreaming)
+	a.StreamMsg = m
 
 	a.finishCompact(a.Chat, m, 1, "   ", nil)
 	if m.Status != ChatFailed || m.Error != "模型没有返回摘要。" {
@@ -103,6 +107,7 @@ func TestFinishCompactSummaryBranches(t *testing.T) {
 
 	a.Busy = true
 	m2 := a.Chat.Add(ChatLocal, "正在压缩上下文…", ChatStreaming)
+	a.StreamMsg = m2
 	a.finishCompact(a.Chat, m2, 1, "", errZZMore("boom"))
 	if m2.Status != ChatFailed || m2.Error != "压缩失败：boom" {
 		t.Fatalf("failed summary %+v", m2)
@@ -110,6 +115,7 @@ func TestFinishCompactSummaryBranches(t *testing.T) {
 
 	a.Busy = true
 	m3 := a.Chat.Add(ChatLocal, "正在压缩上下文…", ChatStreaming)
+	a.StreamMsg = m3
 	a.finishCompact(a.Chat, m3, 2, "  压缩后的摘要  ", nil)
 	if m3.Status != ChatDone || !strings.Contains(m3.Text, "已压缩此前对话") || !strings.Contains(m3.Text, "压缩后的摘要") {
 		t.Fatalf("done summary %+v", m3)

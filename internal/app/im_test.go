@@ -54,9 +54,10 @@ func (f *fakeIMAdapter) lastSent() (im.Outbound, bool) {
 // newIMTestApp 构造一个带临时库与假模型的 App，供 IM 回合测试用。
 func newIMTestApp(t *testing.T) (*App, *fakeIMAdapter) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.Providers = []config.Provider{{
 		ID:       "test",

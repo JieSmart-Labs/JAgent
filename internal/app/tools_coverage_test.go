@@ -21,10 +21,13 @@ import (
 // zzMoreStateApp 构造一个隔离应用：home 与工作区都是临时目录，预测关闭。
 func zzMoreStateApp(t *testing.T) *App {
 	t.Helper()
+	// HOME 必须在 NewApp 之前指向临时目录：构造期会按 home 扫插件、技能与
+	// 指令文件，晚设会先读真实 ~/.jagent。
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
 	a.SuggestNext = false
-	a.HomeDir = t.TempDir()
-	t.Setenv("HOME", a.HomeDir)
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot
 	a.Files = nil

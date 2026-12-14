@@ -172,9 +172,9 @@ type App struct {
 	// 界面据此显示名称、任务、步骤与等待中的审批。
 	Subagents map[string]*Subagent
 	// SubagentView 是正在查看的子代理会话 ID；非空时中间列显示子代理页
-	// 而不是主对话。SubagentList 是那一页的滚动状态，与主对话分开。
+	// 而不是主对话。那一页的滚动状态按会话存在 ui/chat 包内：右栏可以同时
+	// 开着多个子代理标签，一个字段放不下。
 	SubagentView string
-	SubagentList ui.ListState
 	// SubagentProvider 与 SubagentModel 是设置里为子代理单独选定的模型；
 	// 两者都为空表示跟随当前模型。
 	SubagentProvider string

@@ -265,10 +265,11 @@ func TestTruncateToolText(t *testing.T) {
 // zzMoreApp 构造隔离的应用：HOME 与工作区都在临时目录，不读写真实状态。
 func zzMoreApp(t *testing.T) *App {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := NewApp()
 	a.SuggestNext = false
-	a.HomeDir = t.TempDir()
+	a.HomeDir = home
 	a.WorkspaceRoot = t.TempDir()
 	a.LaunchRoot = a.WorkspaceRoot
 	t.Cleanup(a.Shutdown)
