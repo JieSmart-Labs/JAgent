@@ -442,6 +442,8 @@ func Run() {
 		a.StartExplorerWatch()
 		// MCP 服务器在后台连接；没有它们输入卡也能工作。
 		a.StartMCP()
+		// 消息通道（Telegram/微信）在后台起轮询，不阻塞窗口。
+		a.StartIM()
 		// 插件进程已由 Boot 起过，这里只补一次：SetWorkspace 可能换过插件，
 		// StartPlugins 幂等。信任弹框要等窗口存在才问，放在这里。
 		a.StartPlugins()

@@ -341,6 +341,7 @@ const (
 	SettingsVoice
 	SettingsMCP
 	SettingsVoiceCall
+	SettingsIM
 	SettingsArchived
 )
 

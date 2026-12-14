@@ -16,6 +16,7 @@ type (
 	ProviderConfig  = config.Provider
 	ModelConfig     = config.Model
 	McpServerConfig = config.MCPServer
+	IMChannel       = config.IMChannel
 	ProtocolInfo    = config.ProtocolInfo
 )
 
@@ -93,6 +94,7 @@ func (a *App) loadConfig() {
 	}
 	a.Providers = cfg.Providers
 	a.McpServers = cfg.MCPServers
+	a.IMChannels = cfg.IMChannels
 	models := 0
 	for _, p := range a.Providers {
 		models += len(p.Models)
@@ -107,13 +109,14 @@ func (a *App) SaveConfig() {
 		logx.Warnf("config", "no path to save")
 		return
 	}
-	if err := WriteLLMConfig(a.ConfigFile, LlmConfig{Providers: a.Providers, MCPServers: a.McpServers}); err != nil {
+	cfg := LlmConfig{Providers: a.Providers, MCPServers: a.McpServers, IMChannels: a.IMChannels}
+	if err := WriteLLMConfig(a.ConfigFile, cfg); err != nil {
 		a.ConfigError = err.Error()
 		logx.Errorf("config", "save %s: %v", logx.SafePath(a.ConfigFile), err)
 		return
 	}
 	a.ConfigError = ""
-	logx.Infof("config", "saved %d providers, %d mcp servers to %s", len(a.Providers), len(a.McpServers), logx.SafePath(a.ConfigFile))
+	logx.Infof("config", "saved %d providers, %d mcp servers, %d im channels to %s", len(a.Providers), len(a.McpServers), len(a.IMChannels), logx.SafePath(a.ConfigFile))
 }
 
 // models 把每个配置的提供商摊平成输入卡与菜单使用的列表。没有配置

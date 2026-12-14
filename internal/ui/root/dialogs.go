@@ -75,6 +75,8 @@ func confirmCopy(a *app.App) (string, string) {
 			return app.PluginUninstallTitle(), "「" + name + "」的插件目录会被移到废纸篓。"
 		}
 		return app.PluginUninstallTitle(), app.PluginUninstallMessage(name, dir, scope)
+	case app.ConfirmIMChannel:
+		return "删除通道？", "「" + name + "」会从配置中移除并断开连接，它的会话记录会留在侧栏。此操作不可撤销。"
 	case app.ConfirmSherpa:
 		return "删除语音引擎？", "「" + name + "」的引擎与模型约 200MB 会从磁盘删除，可以随时重新下载。"
 	case app.ConfirmSherpaRedownload:
