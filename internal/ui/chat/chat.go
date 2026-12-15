@@ -51,9 +51,16 @@ func ChatRow(a *app.App, c *ui.Context, m *app.ChatMessage) {
 // #会话、/命令 的消息用富文本渲染，让引用保持与输入框一致的胶囊；其余
 // 消息仍走普通文本，行高与换行行为不变。
 func userMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
+	t := c.Theme()
 	ui.Row(c).FillWidth().Children(func() {
 		ui.Spacer(c)
 		ui.Column(c).MaxWidth(560).Children(func() {
+			if m.Source == "call" {
+				ui.Row(c).FillWidth().Justify(ui.End).Gap(4).AlignItems(ui.Center).MarginBottom(3).Children(func() {
+					kit.AppIcon(c, kit.IconPhone, 11, t.TextMuted, false)
+					ui.Text(c, "语音").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+				})
+			}
 			userBubble(a, c, m)
 		})
 	})
@@ -356,7 +363,14 @@ func chatIconAction(c *ui.Context, icon kit.Icon, label string, enabled bool) ui
 // 一张自己的折叠卡，因此一次长任务会出现多条摘要行。
 func assistantMessage(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	m.EnsureParts()
+	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		if m.Source == "call" {
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				kit.AppIcon(c, kit.IconPhone, 11, t.TextMuted, false)
+				ui.Text(c, "语音").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+			})
+		}
 		lastText := -1
 		for i := range m.Parts {
 			if m.Parts[i].Kind == app.PartText && strings.TrimSpace(m.Parts[i].Text) != "" {

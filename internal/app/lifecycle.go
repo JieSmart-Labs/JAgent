@@ -96,6 +96,7 @@ func (a *App) Shutdown() {
 	// 下载还会往 ~/.jagent/voice 写半成品。
 	a.clearSuggestion()
 	a.CancelSherpaInstall()
+	a.CancelCallBundleInstall()
 	if a.Mcp != nil {
 		a.Mcp.Close()
 	}

@@ -57,7 +57,7 @@ func ring(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	color := t.Accent
 	switch a.CallPhase {
-	case app.CallThinking:
+	case app.CallStarting, app.CallThinking:
 		color = t.TextMuted
 	case app.CallSpeaking:
 		color = t.Accent
@@ -67,12 +67,12 @@ func ring(a *app.App, c *ui.Context) {
 	box.Children(func() {
 		icon := kit.IconMic
 		switch a.CallPhase {
-		case app.CallThinking:
+		case app.CallStarting, app.CallThinking:
 			icon = kit.IconLoader
 		case app.CallSpeaking:
 			icon = kit.IconAudioWave
 		}
-		kit.AppIcon(c, icon, 26, color, a.CallPhase == app.CallSpeaking)
+		kit.AppIcon(c, icon, 26, color, a.CallPhase == app.CallSpeaking || a.CallPhase == app.CallStarting)
 	})
 }
 
@@ -87,7 +87,11 @@ func statusBlock(a *app.App, c *ui.Context) {
 				SingleLine().Ellipsis("…").MaxWidth(panelWidth - 2*panelPadX)
 		}
 		if a.CallNote != "" {
-			kit.Callout(c, kit.ToneDanger, kit.IconCircleAlert, a.CallNote)
+			tone := kit.ToneDanger
+			if !a.CallAECActive && a.CallPhase != app.CallIdle {
+				tone = kit.ToneWarning
+			}
+			kit.Callout(c, tone, kit.IconCircleAlert, a.CallNote)
 		}
 	})
 }
@@ -96,6 +100,8 @@ func statusBlock(a *app.App, c *ui.Context) {
 // 多少没说完。
 func phaseLabel(a *app.App) string {
 	switch a.CallPhase {
+	case app.CallStarting:
+		return "正在启动…"
 	case app.CallListening:
 		return "在听"
 	case app.CallThinking:

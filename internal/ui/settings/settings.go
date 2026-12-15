@@ -216,9 +216,12 @@ func settingsSections(a *app.App, c *ui.Context) {
 							a.RefreshVoiceStatus()
 						}
 						if i == app.SettingsVoiceCall {
+							a.SyncVoiceCallBackendPick()
+							a.SyncVoiceCallLocalVoicePick()
 							a.SyncVoiceCallVoicePick()
 							a.SyncVoiceCallModelPick()
 							a.VoiceCallGapValue = float64(a.VoiceCallGap)
+							a.RefreshSherpaStatus()
 						}
 					}
 				}

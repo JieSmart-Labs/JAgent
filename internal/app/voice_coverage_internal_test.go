@@ -219,11 +219,29 @@ func TestRequestRemoveSherpa(t *testing.T) {
 func TestInstallSherpaAlreadyInstalled(t *testing.T) {
 	zzCoverRequireSherpaAsset(t)
 	a := zzCoverApp(t)
-	for _, dir := range []string{sherpa.EngineDir(), sherpa.ModelDir()} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	// 写入引擎库、校验戳与模型文件，模拟完整已安装状态以跳过网络下载。
+	engAsset, err := sherpa.Engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{
+		sherpa.LibraryPath(),
+		filepath.Join(sherpa.EngineDir(), ".manifest-sha256"),
+		filepath.Join(sherpa.ModelDir(), "model.int8.onnx"),
+		filepath.Join(sherpa.ModelDir(), ".manifest-sha256"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "placeholder"), []byte("x"), 0o644); err != nil {
+		body := []byte("x")
+		if filepath.Base(p) == ".manifest-sha256" {
+			if strings.HasPrefix(p, sherpa.EngineDir()) {
+				body = []byte(engAsset.SHA256 + "\n")
+			} else {
+				body = []byte(sherpa.Model().SHA256 + "\n")
+			}
+		}
+		if err := os.WriteFile(p, body, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

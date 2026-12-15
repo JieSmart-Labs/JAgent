@@ -6,8 +6,8 @@
 - 毛玻璃：`github.com/egoist/mygo/plugins/glass`
 - 图标：`github.com/JieSmart/mygo-kubai-icons` 的 line 模式（1.2 描边，见 `kit.IconStroke`）；`kit.AppIcon` 是唯一绘制入口，`kit/icons.go` 用 `IconXxx = line.Xxx()` 一行映射到上游 id，悬停动效由库自己播
 - SQLite：MyGo 自带 `plugins/sqlite`（无 cgo）
-- 原生模块：`internal/asr` 是 MyGo native module，平台实现、生成文件与检查命令见 `internal/asr/AGENTS.md`
-- 外挂语音引擎与语音支撑：`internal/voice` 管录音、外挂引擎的下载运行、判停与播报，细则见 `internal/voice/AGENTS.md`
+- 原生模块：`internal/asr`（系统听写）、`internal/voiceio`（统一双工音频与 AEC）、`internal/sherpac`（Rust-only 常驻本地 VAD/ASR/TTS 动态库桥）均为 MyGo native module，细则见各自包级 `AGENTS.md`
+- 外挂语音引擎与语音支撑：`internal/voice` 管录音、外挂引擎与模型资产的下载校验、判停与异步流式播报，细则见 `internal/voice/AGENTS.md`
 - 插件平台：`internal/plugins` 管插件发现、清单校验、插件子进程与宿主通道，另含插件自有设置、内置插件释放与 `.jat` 打包/安装；细则见 `internal/plugins/AGENTS.md`
 - 无 Web 前端：不引入 HTML/JS/Vite/Bun，窗口内容用 `ui.View`
 
@@ -19,11 +19,13 @@
 main.go                     启动入口
 internal/
   app/      App 状态、agent 循环、工具、命令、MCP 编排、插件编排、持久化、配置
-  asr/      原生语音识别模块（MyGo native；细则见 asr/AGENTS.md）
+  asr/      原生系统语音识别模块（MyGo native；细则见 asr/AGENTS.md）
+  voiceio/  原生统一全双工音频与 AEC 模块（MyGo native；细则见 voiceio/AGENTS.md）
+  sherpac/  原生常驻本地语音推理桥（Rust-only MyGo native；细则见 sherpac/AGENTS.md）
   im/       消息通道：统一类型、Telegram/微信/飞书/QQ 适配器、通道运行时（细则见 im/AGENTS.md）
   plugins/  插件平台：清单校验、插件子进程、工具与 hook 通道、授权与通知（细则见 plugins/AGENTS.md）
-  voice/    语音支撑包：recorder 用 ffmpeg 录音，sherpa 管外挂引擎的下载与运行，
-            speaker 用系统 say 合成并播放，turndetector 判停（细则见 voice/AGENTS.md）
+  voice/    语音支撑包：recorder 用 ffmpeg 录音，sherpa 管外挂引擎与模型资产的下载校验，
+            speech 管流式分句清洗与异步并发预合成播报，turn 管声学+语义判停（细则见 voice/AGENTS.md）
   ui/
     kit/        字号/圆角 token、主题、毛玻璃、图标与动效、场景、通用控件
     chat/       对话列表、消息渲染、工具卡
@@ -42,9 +44,9 @@ internal/
 
 `tools/vscode-kubai-icons` 是给 `kit/icons.go` 看图标预览的 VS Code 扩展，随仓库维护。`cmd/liquidglass-demo` 是液态玻璃材质演示的正式入口（`go run ./cmd/liquidglass-demo`）：纯 UI 与模拟数据，visual 用例归 `//go:build visual`，默认测试不写文件。旧的 `tools/liquidglass-demo` 已删除——它的参数早已定进 kit token 与 `docs/design.md`，内容被 `cmd/` 这版完全覆盖。`cmd/jat` 是 `.jat` 插件包的命令行工具（`pack` / `inspect` / `install`），与 app 内图形入口共用 `internal/plugins` 的同一套实现。
 
-依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`kit → appearance`（不 import `app`），`composer` 另可 import `tools`，`settings` 另可 import `im` 的展示类型，`rail` 可单向 import `explorer`/`terminal`/`subagent`，`subagent` 可 import `chat`，`root` 是唯一 import `call` 的包；`app → 逻辑包`（含 `plugins`、`voice/recorder`、`voice/sherpa`、`voice/speaker`、`voice/turndetector`），`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
+依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`kit → appearance`（不 import `app`），`composer` 另可 import `tools`，`settings` 另可 import `im` 的展示类型，`rail` 可单向 import `explorer`/`terminal`/`subagent`，`subagent` 可 import `chat`，`root` 是唯一 import `call` 的包；`app → 逻辑包`（含 `plugins`、`voiceio`、`sherpac`、`voice/recorder`、`voice/sherpa`、`voice/speech`、`voice/turn`），`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
 
-`asr`、`voice/*`、`plugins` 是 app 调用的适配层：非测试代码只允许 `internal/app`（`asr` 另允许 `internal/asr/cmd/asrsmoke`，`plugins` 另允许 `cmd/jat`）引用，UI 不得直接 import（`plugins` 只在 `internal/ui/root/dialogs_test.go` 里被测试引用其展示类型）。各自的平台差异、生成文件与命令细则见包级 `AGENTS.md`。
+`asr`、`voiceio`、`sherpac`、`voice/*`、`plugins` 是 app 调用的适配层：非测试代码只允许 `internal/app`（`asr`/`voiceio`/`sherpac` 另允许各自 `cmd/*smoke`，`plugins` 另允许 `cmd/jat`）引用，UI 不得直接 import（`plugins` 只在 `internal/ui/root/dialogs_test.go` 里被测试引用其展示类型）。各自的平台差异、生成文件与命令细则见包级 `AGENTS.md`。
 
 `im` 同理：`internal/app` 用它的 `Manager` 与 `Adapter`，设置页只 import 它的 `Platform`/`Status` 等展示类型，UI 不得直接驱动通道。设置页的「消息通道」分区在 `internal/ui/settings/im.go`，由 `app.ReloadIM` 触发重建。
 

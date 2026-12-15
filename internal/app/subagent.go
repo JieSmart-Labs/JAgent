@@ -687,6 +687,9 @@ func (a *App) askSubagentApproval(ctx context.Context, convID string, round int,
 	a.onMain(func() {
 		a.PendingApprovals[key] = ch
 		a.setSubagentPendingOnMain(convID, round, call, risk)
+		if a.CallActive() {
+			a.speakCallNotice("后台工作请求执行一项操作，请在界面确认。")
+		}
 	})
 	select {
 	case choice := <-ch:
@@ -895,9 +898,10 @@ func (a *App) deliverReport(conv *Conversation, conclusion string, status Subage
 	}
 	text := header + body
 
-	var live bool
+	var live, inCall bool
 	a.onMainSync(func() {
 		live = a.Chat != nil && a.Chat.ID == conv.ParentID
+		inCall = a.CallActive()
 	})
 	if live {
 		a.onMain(func() {
@@ -906,7 +910,13 @@ func (a *App) deliverReport(conv *Conversation, conclusion string, status Subage
 			msg.AgentConvID = conv.ID
 			a.persistMessage(msg)
 		})
-		logx.Noticef("agent", "report delivered parent=%s child=%s status=%s bytes=%d live=true", conv.ParentID, conv.ID, status, len(body))
+		logx.Noticef("agent", "report delivered parent=%s child=%s status=%s bytes=%d live=true call=%v", conv.ParentID, conv.ID, status, len(body), inCall)
+		if inCall {
+			// 通话进行中直接经后台播报队列排队朗读结论，不自动触发 startFollowup
+			// 抢占 a.Chat/a.Busy 撞击正在进行的通话。
+			a.speakCallNotice(body)
+			return
+		}
 		a.startFollowup()
 		return
 	}
@@ -1012,12 +1022,18 @@ func (a *App) StopSubagent(convID string) {
 }
 
 // stopAllSubagents 取消全部子代理并清空状态；退出与关闭数据库时调用。
+// 先收集取消函数并清空 map 再调用 cancel，避免无窗口测试下被唤醒的子代理协程
+// 与 delete 并发访问 a.Subagents。
 func (a *App) stopAllSubagents() {
+	cancels := make([]context.CancelFunc, 0, len(a.Subagents))
 	for id, sub := range a.Subagents {
 		if sub.cancel != nil {
-			sub.cancel()
+			cancels = append(cancels, sub.cancel)
 		}
 		delete(a.Subagents, id)
+	}
+	for _, cancel := range cancels {
+		cancel()
 	}
 }
 

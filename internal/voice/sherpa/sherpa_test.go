@@ -4,16 +4,21 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestManifest 检查清单里的资产都是完整的 HTTPS 地址，且大小为正。
+// TestManifest 检查清单里的全部资产（引擎、ASR、VAD、TTS）都是完整的 HTTPS 地址、
+// 大小为正且 SHA256 固定为 64 位小写十六进制。
 func TestManifest(t *testing.T) {
-	assets := []Asset{Model()}
+	assets := []Asset{Model(), VADModel(), TTSModel()}
 	for _, a := range engineAssets {
 		assets = append(assets, a)
 	}
@@ -160,4 +165,63 @@ func buildTar(t *testing.T, files map[string]string) io.Reader {
 		t.Fatal(err)
 	}
 	return &buf
+}
+
+// TestInstallRawAssetAndStampUpgrade 验证裸 ONNX 模型下载校验、原子落盘与分项 Inspect，
+// 以及校验戳不匹配时自动升级（回归 H-4）。
+func TestInstallRawAssetAndStampUpgrade(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	payload := []byte("fake-silero-vad-onnx-bytes")
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	asset := Asset{
+		Name:    vadFileName,
+		URL:     srv.URL + "/" + vadFileName,
+		Size:    int64(len(payload)),
+		SHA256:  hexSum,
+		Archive: false,
+	}
+	if err := installOne(context.Background(), asset, "VAD", VADDir(), InstallOptions{}); err != nil {
+		t.Fatalf("installOne raw: %v", err)
+	}
+	got, err := os.ReadFile(VADModelPath())
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("installed raw mismatch: err=%v got=%q", err, got)
+	}
+	if !stampMatches(VADDir(), hexSum) {
+		t.Fatal("stamp file must match installed sha256")
+	}
+	st := Inspect()
+	if st.VADBytes != int64(len(payload)) {
+		t.Fatalf("Inspect VADBytes = %d, want %d", st.VADBytes, len(payload))
+	}
+
+	// 校验不匹配时必须返回错误且不破坏已有安装。
+	badAsset := asset
+	badAsset.SHA256 = strings.Repeat("0", 64)
+	if err := installOne(context.Background(), badAsset, "VAD", VADDir(), InstallOptions{}); err == nil {
+		t.Fatal("mismatched sha256 must fail")
+	}
+
+	// 模拟 Windows 老版本 -no-tts 引擎目录存在但没有 tts 可执行文件且无新戳记：stepInstalled 必须返回 false 触发升级。
+	if err := os.MkdirAll(filepath.Dir(LibraryPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(LibraryPath(), []byte("old-no-tts-lib"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	engAsset, err := Engine()
+	if err == nil {
+		step := installStep{asset: engAsset, label: "引擎", dir: EngineDir(), checkFile: LibraryPath()}
+		if stepInstalled(step) {
+			t.Fatal("legacy engine without tts or matching stamp must not be treated as up-to-date")
+		}
+	}
 }

@@ -49,6 +49,8 @@ func ReadSettings(path string) AppSettings {
 	s.VoiceDevice = strings.TrimSpace(saved.VoiceDevice)
 	s.VoiceEngine = strings.TrimSpace(saved.VoiceEngine)
 	s.VoiceMirror = strings.TrimSpace(saved.VoiceMirror)
+	s.VoiceCallBackend = strings.TrimSpace(saved.VoiceCallBackend)
+	s.VoiceCallLocalVoice = strings.TrimSpace(saved.VoiceCallLocalVoice)
 	s.VoiceCallVoice = strings.TrimSpace(saved.VoiceCallVoice)
 	s.VoiceCallGap = saved.VoiceCallGap
 	s.VoiceCallProvider = strings.TrimSpace(saved.VoiceCallProvider)
@@ -187,6 +189,8 @@ func (a *App) LoadSettings() {
 	a.VoiceMirror = s.VoiceMirror
 	// 通话设置：判停阈值夹回可用区间——坏文件里的 0 或极大值会让判停要么
 	// 立刻截断要么永远不收尾。
+	a.VoiceCallBackend = normalizeCallBackend(s.VoiceCallBackend)
+	a.VoiceCallLocalVoice = s.VoiceCallLocalVoice
 	a.VoiceCallVoice = s.VoiceCallVoice
 	a.VoiceCallGap = clampCallGap(s.VoiceCallGap)
 	a.VoiceCallProvider, a.VoiceCallModel = a.ResolveSubagentModel(s.VoiceCallProvider, s.VoiceCallModel)
@@ -257,6 +261,8 @@ func (a *App) savePreferences() {
 		VoiceDevice:         a.VoiceDevice,
 		VoiceEngine:         string(a.VoiceEngine),
 		VoiceMirror:         a.VoiceMirror,
+		VoiceCallBackend:    normalizeCallBackend(a.VoiceCallBackend),
+		VoiceCallLocalVoice: a.VoiceCallLocalVoice,
 		VoiceCallVoice:      a.VoiceCallVoice,
 		VoiceCallGap:        a.VoiceCallGap,
 		VoiceCallProvider:   a.VoiceCallProvider,
@@ -368,9 +374,12 @@ func (a *App) OpenSettingsTab(tab int) {
 		a.RefreshVoiceStatus()
 	}
 	if tab == SettingsVoiceCall {
+		a.SyncVoiceCallBackendPick()
+		a.SyncVoiceCallLocalVoicePick()
 		a.SyncVoiceCallVoicePick()
 		a.SyncVoiceCallModelPick()
 		a.VoiceCallGapValue = float64(a.VoiceCallGap)
+		a.RefreshSherpaStatus()
 	}
 }
 

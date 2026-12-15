@@ -122,14 +122,19 @@ func (a *App) CancelSherpaInstall() {
 	}
 }
 
-// RemoveSherpa 删除已安装的引擎与模型。
+// RemoveSherpa 删除已安装的引擎与模型；先挂断通话释放可能占用的动态库句柄
+// （Windows 下未关闭 DLL 会导致删除失败）。
 func (a *App) RemoveSherpa() {
+	if a.CallActive() {
+		a.StopVoiceCall()
+	}
 	if err := sherpa.Remove(); err != nil {
 		a.SherpaNote = "删除失败：" + err.Error()
 		logx.Warnf("voice", "remove sherpa: %v", logx.SafeError(err))
 		return
 	}
 	a.SherpaNote = "已删除。"
+	a.CallBundleNote = ""
 	logx.Noticef("voice", "remove sherpa")
 	a.RefreshSherpaStatus()
 }

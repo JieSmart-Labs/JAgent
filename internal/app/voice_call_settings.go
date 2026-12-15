@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"jagent/internal/logx"
+	"jagent/internal/voice/sherpa"
 )
 
 // 系统音色表的缓存。
@@ -267,4 +269,166 @@ func langLabel(lang string) string {
 		return "中文"
 	}
 	return "英文"
+}
+
+// 通话引擎下拉显示文案。
+const (
+	voiceCallBackendAutoLabel   = "自动（优先本地全双工）"
+	voiceCallBackendLocalLabel  = "本地离线全双工"
+	voiceCallBackendSystemLabel = "系统语音识别"
+)
+
+// VoiceCallBackendOptions 返回通话引擎下拉选项。
+func (a *App) VoiceCallBackendOptions() []string {
+	return []string{
+		voiceCallBackendAutoLabel,
+		voiceCallBackendLocalLabel,
+		voiceCallBackendSystemLabel,
+	}
+}
+
+// SyncVoiceCallBackendPick 让引擎下拉显示当前偏好。
+func (a *App) SyncVoiceCallBackendPick() {
+	switch normalizeCallBackend(a.VoiceCallBackend) {
+	case CallBackendLocal:
+		a.VoiceCallBackendPick = voiceCallBackendLocalLabel
+	case CallBackendSystem:
+		a.VoiceCallBackendPick = voiceCallBackendSystemLabel
+	default:
+		a.VoiceCallBackendPick = voiceCallBackendAutoLabel
+	}
+}
+
+// SetVoiceCallBackendPick 按下拉文字切换通话引擎并落盘。
+func (a *App) SetVoiceCallBackendPick(label string) {
+	mode := CallBackendAuto
+	switch label {
+	case voiceCallBackendLocalLabel:
+		mode = CallBackendLocal
+	case voiceCallBackendSystemLabel:
+		mode = CallBackendSystem
+	}
+	if normalizeCallBackend(a.VoiceCallBackend) == mode {
+		return
+	}
+	a.VoiceCallBackend = mode
+	a.SyncVoiceCallBackendPick()
+	logx.Noticef("voice", "call backend=%s", mode)
+	a.SaveSettings()
+}
+
+// VoiceCallUsesLocalVoice 报告当前通话设置是否优先使用本地 Kokoro 音色。
+func (a *App) VoiceCallUsesLocalVoice() bool {
+	mode := normalizeCallBackend(a.VoiceCallBackend)
+	if mode == CallBackendLocal {
+		return true
+	}
+	if mode == CallBackendSystem {
+		return false
+	}
+	return a.SherpaStatus.CallTTSReady()
+}
+
+// VoiceCallLocalVoiceOptions 返回本地 Kokoro 音色下拉选项。
+func (a *App) VoiceCallLocalVoiceOptions() []string {
+	voices := sherpa.KokoroVoices()
+	labels := make([]string, 0, len(voices))
+	for _, v := range voices {
+		labels = append(labels, v.Label)
+	}
+	return labels
+}
+
+// SyncVoiceCallLocalVoicePick 让本地音色下拉显示当前选中音色。
+func (a *App) SyncVoiceCallLocalVoicePick() {
+	voices := sherpa.KokoroVoices()
+	if len(voices) == 0 {
+		a.VoiceCallLocalVoicePick = ""
+		return
+	}
+	a.VoiceCallLocalVoicePick = voices[0].Label
+	for _, v := range voices {
+		if v.Code == a.VoiceCallLocalVoice {
+			a.VoiceCallLocalVoicePick = v.Label
+			break
+		}
+	}
+}
+
+// SetVoiceCallLocalVoicePick 按下拉文字选择本地 Kokoro 音色并落盘。
+func (a *App) SetVoiceCallLocalVoicePick(label string) {
+	for _, v := range sherpa.KokoroVoices() {
+		if v.Label != label {
+			continue
+		}
+		if a.VoiceCallLocalVoice == v.Code {
+			return
+		}
+		a.VoiceCallLocalVoice = v.Code
+		a.VoiceCallLocalVoicePick = v.Label
+		logx.Noticef("voice", "call local voice=%s", v.Code)
+		a.SaveSettings()
+		return
+	}
+}
+
+// CallBundleStatusLine 返回本地全双工通话语音包的一句话安装状态。
+func (a *App) CallBundleStatusLine() string {
+	if !a.SherpaAvailable() {
+		return "当前平台没有对应的 sherpa-onnx 本地引擎包，将使用系统语音识别。"
+	}
+	st := a.SherpaStatus
+	if st.CallBundleReady() {
+		return "已就绪（VAD + SenseVoice + Kokoro TTS），共占用 " + FormatMB(st.Total()) + "。"
+	}
+	if st.CallASRReady() {
+		return "本地识别已就绪，还差 Kokoro 音色模型（约 140MB）。"
+	}
+	return "一键下载后可完全离线全双工通话（含硬件/软件回声消除，约 350MB）。"
+}
+
+// InstallCallBundle 在后台下载并安装本地全双工通话所需的全部模型包。
+func (a *App) InstallCallBundle() {
+	if a.CallBundleInstalling {
+		return
+	}
+	a.CallBundleInstalling = true
+	a.CallBundleProgress = sherpa.Progress{}
+	a.CallBundleNote = ""
+	ctx, cancel := context.WithCancel(context.Background())
+	a.callBundleCancel = cancel
+	mirror := a.VoiceMirror
+	go func() {
+		defer a.Guard("voice", "下载本地通话语音包")()
+		err := sherpa.InstallCallBundle(ctx, sherpa.InstallOptions{
+			Mirror: mirror,
+			Progress: func(p sherpa.Progress) {
+				a.onMain(func() { a.CallBundleProgress = p })
+			},
+		})
+		cancel()
+		st := sherpa.Inspect()
+		a.onMain(func() {
+			a.CallBundleInstalling = false
+			a.callBundleCancel = nil
+			a.SherpaStatus = st
+			a.SyncVoiceCallLocalVoicePick()
+			switch {
+			case err == nil:
+				a.CallBundleNote = "本地通话语音包安装完成。"
+				a.CallBundleProgress = sherpa.Progress{}
+			case errors.Is(err, context.Canceled):
+				a.CallBundleNote = "已取消下载。"
+			default:
+				a.CallBundleNote = "安装失败：" + err.Error()
+			}
+		})
+	}()
+}
+
+// CancelCallBundleInstall 取消正在进行的本地通话语音包下载。
+func (a *App) CancelCallBundleInstall() {
+	if a.callBundleCancel != nil {
+		a.callBundleCancel()
+	}
 }

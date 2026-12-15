@@ -26,7 +26,12 @@ type Preferences struct {
 	// 空表示直连官方源。
 	VoiceEngine string `json:"voice_engine,omitempty"`
 	VoiceMirror string `json:"voice_mirror,omitempty"`
-	// VoiceCallVoice 是语音通话的播报音色（macOS 上是 say 的音色名，如
+	// VoiceCallBackend 控制语音通话的音频与识别引擎：auto（默认，优先本地全双工）、
+	// local（强制本地离线全双工）或 system（系统识别降级模式）。
+	VoiceCallBackend string `json:"voice_call_backend,omitempty"`
+	// VoiceCallLocalVoice 是本地 Kokoro TTS 的音色代号（如 zf_001）；空取默认中文女声。
+	VoiceCallLocalVoice string `json:"voice_call_local_voice,omitempty"`
+	// VoiceCallVoice 是语音通话的系统播报音色（macOS 上是 say 的音色名，如
 	// Tingting）；空表示系统默认音色。
 	VoiceCallVoice string `json:"voice_call_voice,omitempty"`
 	// VoiceCallGap 是判停的静音阈值，毫秒。它对应设置里的「判停灵敏度」：

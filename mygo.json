@@ -12,7 +12,10 @@
     }
   ],
   "macos": {
-    "minimumSystemVersion": "13.0"
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "JAgent 用麦克风进行语音输入与语音通话。"
+    }
   },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }

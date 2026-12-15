@@ -1,10 +1,9 @@
-// Package sherpa 把 sherpa-onnx 做成可下载的外挂语音引擎：引擎库与中文模型
-// 都放在 ~/.jagent/voice 下，不进安装包。识别由一个独立子进程完成——它自己
-// 采集麦克风并做离线识别，因此崩溃不会波及主应用，也不需要 Apple 的语音
-// 权限。
+// Package sherpa 把 sherpa-onnx 做成可下载的外挂语音引擎与模型集合：引擎库、
+// SenseVoice ASR、Silero VAD 与 Kokoro-82M 多语 TTS 都放在 ~/.jagent/voice 下，
+// 不进主安装包。
 //
 // 引擎与模型都可从官方源下载，也可经镜像前缀中转；下载后按 SHA-256 校验，
-// 解压先写临时目录再原子改名，中途失败不会留下半个安装。
+// 压缩包解压到暂存目录再原子改名、裸模型校验后原子落盘，中途失败不会留下半个安装。
 package sherpa
 
 import (
@@ -19,19 +18,29 @@ import (
 	"strings"
 )
 
-// Version 是引擎与模型的版本；升级时连同下面的清单一起改。
+// Version 是引擎的版本；升级时连同下面的清单与 internal/sherpac/rust/src/ffi.rs 一起核对。
 const Version = "v2.0.4"
 
 // ModelVersion 是 SenseVoice 中文模型的版本。
 const ModelVersion = "2025-09-09"
 
-// modelName 是模型目录名，与压缩包解压后的顶层目录一致。
+// modelName 是 SenseVoice 模型目录名，与压缩包解压后的顶层目录一致。
 const modelName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-" + ModelVersion
+
+// ttsModelName 是 Kokoro 多语 int8 TTS 模型目录名。
+const ttsModelName = "kokoro-int8-multi-lang-v1_1"
+
+// vadFileName 是 Silero VAD 单模型文件名。
+const vadFileName = "silero_vad.onnx"
+
+// manifestStampFile 记录每个已安装组件对应的清单 SHA-256，用于检测引擎升级（如
+// Windows 从旧版 -no-tts 升级到含 TTS 版本）并触发原子覆盖。
+const manifestStampFile = ".manifest-sha256"
 
 // ErrNoAsset 表示当前平台没有可用的引擎包。
 var ErrNoAsset = errors.New("当前平台没有可用的 sherpa-onnx 引擎")
 
-// Asset 是一个可下载的文件：引擎包或模型包。
+// Asset 是一个可下载的文件：引擎包、压缩模型包或单个裸 ONNX 模型。
 type Asset struct {
 	// Name 是下载后的文件名。
 	Name string
@@ -39,11 +48,13 @@ type Asset struct {
 	URL string
 	// Size 是字节数，用于进度显示。
 	Size int64
-	// SHA256 是校验和，小写十六进制。
+	// SHA256 是校验和，64 位小写十六进制。
 	SHA256 string
+	// Archive 为 true 表示 tar.bz2 压缩包，false 表示直接落盘的裸文件（如 silero_vad.onnx）。
+	Archive bool
 }
 
-// Engine 返回当前平台的引擎包。
+// Engine 返回当前平台的引擎包（含 C API 与 TTS 支持）。
 func Engine() (Asset, error) {
 	a, ok := engineAssets[runtime.GOOS+"-"+runtime.GOARCH]
 	if !ok {
@@ -52,45 +63,107 @@ func Engine() (Asset, error) {
 	return a, nil
 }
 
-// Model 返回中文识别模型包。
+// Model 返回 SenseVoice 多语 ASR 模型包。
 func Model() Asset { return modelAsset }
 
-// engineAssets 是各平台的引擎包。只收录实测过、确实带 bin/ 与 lib/ 的包：
-// 上游没有提供 macOS Intel 的 shared 包，因此在 Intel Mac 上这里会报
-// ErrNoAsset，由调用方回退到系统识别。
+// VADModel 返回 Silero VAD 模型文件（裸 ONNX，非压缩包）。
+func VADModel() Asset { return vadAsset }
+
+// TTSModel 返回 Kokoro 多语 int8 TTS 模型包。
+func TTSModel() Asset { return ttsAsset }
+
+// engineAssets 是各平台含 TTS 与 C API 的官方 shared 引擎包（均经 GitHub Release
+// digest 核验固定 64 位 SHA-256）。macOS Intel 上游无 shared 包，返回 ErrNoAsset。
 var engineAssets = map[string]Asset{
 	"darwin-arm64": {
-		Name:   "sherpa-onnx-" + Version + "-onnxruntime-1.28.0-osx-arm64-shared.tar.bz2",
-		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-onnxruntime-1.28.0-osx-arm64-shared.tar.bz2",
-		Size:   45514696,
-		SHA256: "45bfa7348a563a86ef3e7ae6ad1f77c0f1a92ae99f0a0c899ed62befd13a8c4d",
+		Name:    "sherpa-onnx-" + Version + "-onnxruntime-1.28.0-osx-arm64-shared.tar.bz2",
+		URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-onnxruntime-1.28.0-osx-arm64-shared.tar.bz2",
+		Size:    45514696,
+		SHA256:  "45bfa7348a563a86ef3e7ae6ad1f77c0f1a92ae99f0a0c899ed62befd13a8c4d",
+		Archive: true,
 	},
 	"windows-amd64": {
-		Name:   "sherpa-onnx-" + Version + "-win-x64-shared-MD-Release-no-tts.tar.bz2",
-		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-x64-shared-MD-Release-no-tts.tar.bz2",
-		Size:   27600878,
-		SHA256: "1499cb2ef70798fec2cd9061ef7d632b4cd437bb6505d253d19f8fa4156bba24",
+		Name:    "sherpa-onnx-" + Version + "-win-x64-shared-MD-Release.tar.bz2",
+		URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-x64-shared-MD-Release.tar.bz2",
+		Size:    28718737,
+		SHA256:  "5a1ad01f99cc4ccb4dfd2078d55bd96a3b22b369e9c55d293202f5851919a84a",
+		Archive: true,
 	},
 	"windows-arm64": {
-		Name:   "sherpa-onnx-" + Version + "-win-arm64-shared-MD-MinSizeRel-no-tts.tar.bz2",
-		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-arm64-shared-MD-MinSizeRel-no-tts.tar.bz2",
-		Size:   22812471,
-		SHA256: "bdbc4282b312ef6e601c64ddb1dc194428ed820a7b9e7a38df0f52f5bd884e24",
+		Name:    "sherpa-onnx-" + Version + "-win-arm64-shared-MD-Release.tar.bz2",
+		URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-win-arm64-shared-MD-Release.tar.bz2",
+		Size:    27664772,
+		SHA256:  "e1c27b950c57cbcee6486805e832862b00c24f24b2740bf88f111529aca758b6",
+		Archive: true,
+	},
+	"linux-amd64": {
+		Name:    "sherpa-onnx-" + Version + "-linux-x64-shared.tar.bz2",
+		URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-linux-x64-shared.tar.bz2",
+		Size:    45551496,
+		SHA256:  "941e4d2617bd6cc7a57c0b5db13d1066cecaf1972c500e885bbfd754d441f4d0",
+		Archive: true,
+	},
+	"linux-arm64": {
+		Name:    "sherpa-onnx-" + Version + "-linux-aarch64-shared-cpu.tar.bz2",
+		URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + Version + "/sherpa-onnx-" + Version + "-linux-aarch64-shared-cpu.tar.bz2",
+		Size:    43867763,
+		SHA256:  "e17a7c8a8871863f7d6ea5521d33b1ac9700dbf5ee131772834fbe17a1eced4e",
+		Archive: true,
 	},
 }
 
-// modelAsset 是中文识别模型包。
+// modelAsset 是 SenseVoice 多语离线 ASR 模型包。
 var modelAsset = Asset{
-	Name:   modelName + ".tar.bz2",
-	URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + modelName + ".tar.bz2",
-	Size:   165_783_878,
-	SHA256: "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
+	Name:    modelName + ".tar.bz2",
+	URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + modelName + ".tar.bz2",
+	Size:    165_783_878,
+	SHA256:  "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
+	Archive: true,
 }
 
-// Root 是引擎与模型存放的目录。
+// vadAsset 是 Silero VAD 单模型文件（裸 .onnx）。
+var vadAsset = Asset{
+	Name:    vadFileName,
+	URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + vadFileName,
+	Size:    643_854,
+	SHA256:  "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+	Archive: false,
+}
+
+// ttsAsset 是 Kokoro 多语 int8 TTS 模型包（支持中英文 103 说话人）。
+var ttsAsset = Asset{
+	Name:    ttsModelName + ".tar.bz2",
+	URL:     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" + ttsModelName + ".tar.bz2",
+	Size:    147_052_523,
+	SHA256:  "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c",
+	Archive: true,
+}
+
+// KokoroVoice 描述一个 Kokoro-82M 多语模型的预置常用音色。
+type KokoroVoice struct {
+	ID    int    // sherpa-onnx speaker_id
+	Code  string // 持久化标识，如 "zf_001"
+	Label string // 下拉框显示名
+}
+
+// KokoroVoices 返回精选的 Kokoro 多语中英文音色列表（首项为默认中文女声）。
+func KokoroVoices() []KokoroVoice {
+	return []KokoroVoice{
+		{ID: 45, Code: "zf_001", Label: "Kokoro · 清朗女声（中文）"},
+		{ID: 46, Code: "zf_002", Label: "Kokoro · 温柔女声（中文）"},
+		{ID: 47, Code: "zf_003", Label: "Kokoro · 知性女声（中文）"},
+		{ID: 48, Code: "zf_004", Label: "Kokoro · 活泼女声（中文）"},
+		{ID: 95, Code: "zm_010", Label: "Kokoro · 沉稳男声（中文）"},
+		{ID: 96, Code: "zm_011", Label: "Kokoro · 爽朗男声（中文）"},
+		{ID: 0, Code: "af_maple", Label: "Kokoro · Maple（英文女声）"},
+		{ID: 3, Code: "af_sol", Label: "Kokoro · Sol（英文女声）"},
+		{ID: 4, Code: "bf_vale", Label: "Kokoro · Vale（英式女声）"},
+	}
+}
+
+// Root 是引擎与模型存放的根目录。
 func Root() string { return filepath.Join(configDir(), "voice") }
 
-// configDir 返回 ~/.jagent，与应用其他状态放在一起。
 func configDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -99,14 +172,22 @@ func configDir() string {
 	return filepath.Join(home, ".jagent")
 }
 
-// EngineDir 是某版本引擎的安装目录。
+// EngineDir 是当前版本引擎的安装目录。
 func EngineDir() string { return filepath.Join(Root(), "engine", Version) }
 
-// ModelDir 是模型的安装目录。
+// ModelDir 是 SenseVoice ASR 模型的安装目录。
 func ModelDir() string { return filepath.Join(Root(), "models", modelName) }
 
-// Binary 返回识别可执行文件的路径。macOS 在 bin/ 下，Windows 直接放 bin 下
-// 的 .exe。
+// VADDir 是 Silero VAD 模型存放目录。
+func VADDir() string { return filepath.Join(Root(), "models", "silero-vad") }
+
+// VADModelPath 是 silero_vad.onnx 的完整路径。
+func VADModelPath() string { return filepath.Join(VADDir(), vadFileName) }
+
+// TTSModelDir 是 Kokoro TTS 模型的安装目录。
+func TTSModelDir() string { return filepath.Join(Root(), "models", ttsModelName) }
+
+// Binary 返回离线识别可执行文件的路径（供一次性听写使用）。
 func Binary() string {
 	name := "sherpa-onnx-offline"
 	if runtime.GOOS == "windows" {
@@ -115,7 +196,24 @@ func Binary() string {
 	return filepath.Join(EngineDir(), "bin", name)
 }
 
-// State 是一次安装的完整程度。
+// LibraryPath 返回 libsherpa-onnx-c-api 动态库路径（供 internal/sherpac 加载）。
+func LibraryPath() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(EngineDir(), "lib", "libsherpa-onnx-c-api.dylib")
+	case "windows":
+		// Windows 官方 shared 包的 DLL 可能落在 bin/ 或 lib/，优先取实际存在者。
+		pBin := filepath.Join(EngineDir(), "bin", "sherpa-onnx-c-api.dll")
+		if _, err := os.Stat(pBin); err == nil {
+			return pBin
+		}
+		return filepath.Join(EngineDir(), "lib", "sherpa-onnx-c-api.dll")
+	default:
+		return filepath.Join(EngineDir(), "lib", "libsherpa-onnx-c-api.so")
+	}
+}
+
+// State 是一次听写组件（引擎 + SenseVoice）的安装完整程度。
 type State int
 
 const (
@@ -123,7 +221,7 @@ const (
 	Missing State = iota
 	// Partial 表示只有一半：引擎在而模型缺，或反过来。
 	Partial
-	// Installed 表示两者都在。
+	// Installed 表示听写所需组件都已就绪。
 	Installed
 )
 
@@ -139,28 +237,56 @@ func (s State) String() string {
 	}
 }
 
-// Status 报告当前安装状态与两部分的体积。
+// Status 报告当前所有本地语音组件的安装状态与占用体积。
 type Status struct {
 	State       State
 	EngineBytes int64
 	ModelBytes  int64
+	VADBytes    int64
+	TTSBytes    int64
+	// EngineSupportsTTS 表示当前已安装的引擎是否匹配当前含 TTS 的清单。
+	EngineSupportsTTS bool
 }
 
-// Total 是已占用的总字节数。
-func (s Status) Total() int64 { return s.EngineBytes + s.ModelBytes }
+// Total 返回全部已安装本地语音资产的总字节数。
+func (s Status) Total() int64 { return s.EngineBytes + s.ModelBytes + s.VADBytes + s.TTSBytes }
 
-// Ready 报告能否直接用这个引擎识别。
+// Ready 报告一次性听写（引擎 + SenseVoice）是否就绪。
 func (s Status) Ready() bool { return s.State == Installed }
 
-// Inspect 报告当前安装状态。它只统计目录大小，不校验每个文件的完整性——
-// 校验发生在下载与解压时。
+// CallASRReady 报告本地全双工通话「听」（引擎 + SenseVoice + Silero VAD）是否就绪。
+func (s Status) CallASRReady() bool {
+	return s.EngineBytes > 0 && s.ModelBytes > 0 && s.VADBytes > 0
+}
+
+// CallTTSReady 报告本地全双工通话「说」（含 TTS 引擎 + Kokoro 模型）是否就绪。
+func (s Status) CallTTSReady() bool {
+	return s.EngineBytes > 0 && s.EngineSupportsTTS && s.TTSBytes > 0
+}
+
+// CallBundleReady 报告本地全双工通话全套组件（引擎 + ASR + VAD + TTS）是否全部就绪。
+func (s Status) CallBundleReady() bool {
+	return s.CallASRReady() && s.CallTTSReady()
+}
+
+// Inspect 统计当前本地语音资产的安装状态与体积，不做全文件哈希校验。
 func Inspect() Status {
 	var st Status
 	if _, err := os.Stat(Binary()); err == nil {
 		st.EngineBytes = dirSize(EngineDir())
+		st.EngineSupportsTTS = engineHasTTS()
+	} else if _, err := os.Stat(LibraryPath()); err == nil {
+		st.EngineBytes = dirSize(EngineDir())
+		st.EngineSupportsTTS = engineHasTTS()
 	}
 	if _, err := os.Stat(filepath.Join(ModelDir(), "model.int8.onnx")); err == nil {
 		st.ModelBytes = dirSize(ModelDir())
+	}
+	if info, err := os.Stat(VADModelPath()); err == nil && info.Size() > 0 {
+		st.VADBytes = info.Size()
+	}
+	if _, err := os.Stat(filepath.Join(TTSModelDir(), "model.int8.onnx")); err == nil {
+		st.TTSBytes = dirSize(TTSModelDir())
 	}
 	switch {
 	case st.EngineBytes > 0 && st.ModelBytes > 0:
@@ -173,7 +299,40 @@ func Inspect() Status {
 	return st
 }
 
-// dirSize 累计目录下所有普通文件的大小；目录不存在时返回 0。
+// engineHasTTS 判定已安装的引擎是否包含 TTS 支持：检查 .manifest-sha256 或
+// sherpa-onnx-offline-tts 可执行文件（兼容老版本已装好的 macOS 完整包）。
+func engineHasTTS() bool {
+	if asset, err := Engine(); err == nil {
+		if stampMatches(EngineDir(), asset.SHA256) {
+			return true
+		}
+	}
+	ttsBin := "sherpa-onnx-offline-tts"
+	if runtime.GOOS == "windows" {
+		ttsBin += ".exe"
+	}
+	_, err := os.Stat(filepath.Join(EngineDir(), "bin", ttsBin))
+	return err == nil
+}
+
+func stampMatches(dir, wantSHA string) bool {
+	if wantSHA == "" {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, manifestStampFile))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(string(raw)), wantSHA)
+}
+
+func writeStamp(dir, sha string) error {
+	if sha == "" {
+		return nil
+	}
+	return os.WriteFile(filepath.Join(dir, manifestStampFile), []byte(sha+"\n"), 0o644)
+}
+
 func dirSize(dir string) int64 {
 	var total int64
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -188,7 +347,7 @@ func dirSize(dir string) int64 {
 	return total
 }
 
-// Remove 删掉引擎与模型，回到未安装状态。
+// Remove 删掉全部已安装的引擎与模型，回到未安装状态。
 func Remove() error {
 	if err := os.RemoveAll(filepath.Join(Root(), "engine")); err != nil {
 		return err
@@ -196,8 +355,7 @@ func Remove() error {
 	return os.RemoveAll(filepath.Join(Root(), "models"))
 }
 
-// verify 校验文件的 SHA-256。期望值为空时跳过——有些平台的包我们拿不到
-// 上游校验和，此时只保证下载完整（大小一致），不做内容校验。
+// verify 校验文件的 SHA-256。期望值为空时跳过。
 func verify(path, want string) error {
 	if want == "" {
 		return nil

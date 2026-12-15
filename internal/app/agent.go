@@ -103,12 +103,10 @@ func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn
 		// roundUsage 只累计本轮：回合总量留在消息上，缓存的命中判断要看
 		// 单轮，否则同一前缀的重复请求会把第一轮的全新输入摊匀。
 		var roundUsage UsageInfo
-		// 通话开着时把本轮的正文按句朗读：用户刚用语音问过话，答案应当听
-		// 得见。speech 累积本轮已产出的正文，workSpeech 记这一轮的播报进度
-		// （每轮新建，轮的边界就是一个独立的回答段落）；播报器自己排队，
-		// 不在这里阻塞流。
-		var speech strings.Builder
-		workSpeech := &utterance{}
+		// 通话开着时把本轮的正文按完整句朗读：每轮新建一段后台优先级播报进度，
+		// 流式期间只送完整句，轮末 FinishSpeakWork 冲出最后一段尾巴。
+		var speechBuf strings.Builder
+		workSpeech := a.NewWorkSpeech()
 		err := a.Stream(ctx, req, func(ev StreamEvent) {
 			switch ev.Kind {
 			case StreamText, StreamThinking:
@@ -123,12 +121,13 @@ func (a *App) runExchange(ctx context.Context, epoch int, msg *ChatMessage, turn
 				roundUsage = roundUsage.Add(ev.Usage)
 			}
 			if ev.Kind == StreamText {
-				speech.WriteString(ev.Text)
-				a.SpeakWork(workSpeech, speech.String())
+				speechBuf.WriteString(ev.Text)
+				a.SpeakWork(workSpeech, speechBuf.String())
 			}
 			a.applyStreamEvent(epoch, msg, round, ev)
 			calls = assembleToolCalls(calls, ev)
 		})
+		a.FinishSpeakWork(workSpeech)
 		a.barrier()
 		if deltas > 0 {
 			// 这里测的是提供商的节奏而非视图的节奏：上游有缓冲时，会表现为

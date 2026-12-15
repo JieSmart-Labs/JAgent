@@ -232,21 +232,22 @@ func TestVoiceButtonPlacement(t *testing.T) {
 	}
 }
 
-// TestPlusMenuVoiceCallRejectedWithSherpa 验证选了 sherpa 引擎时点加号菜单里的
-// 「语音通话」会在输入卡上弹出可读提示且可关闭，而不是关掉菜单后毫无反馈。
-func TestPlusMenuVoiceCallRejectedWithSherpa(t *testing.T) {
+// TestPlusMenuVoiceCallRejectedWithUninstalledLocal 验证强制本地模式但未装语音包时，
+// 点加号菜单里的「语音通话」会在输入卡上弹出可读提示且可关闭。
+func TestPlusMenuVoiceCallRejectedWithUninstalledLocal(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, tt := newTester(t)
 	a.Voice = newFakeVoice()
-	a.VoiceEngine = app.EngineSherpa
+	a.VoiceCallBackend = app.CallBackendLocal
 
 	click(t, tt, "添加")
 	click(t, tt, "语音通话")
 	tt.Frame()
 	if a.CallActive() {
-		t.Fatal("call must not open with sherpa")
+		t.Fatal("call must not open when local bundle is missing")
 	}
-	if !contains(a.VoiceNote(), "sherpa") {
-		t.Fatalf("VoiceNote = %q, want sherpa prompt", a.VoiceNote())
+	if !contains(a.VoiceNote(), "本地全双工语音包") {
+		t.Fatalf("VoiceNote = %q, want local bundle prompt", a.VoiceNote())
 	}
 	if !tt.HasText(a.VoiceNote()) {
 		t.Fatalf("composer did not render voice call prompt; texts %q", tt.Texts())
@@ -258,12 +259,13 @@ func TestPlusMenuVoiceCallRejectedWithSherpa(t *testing.T) {
 	}
 }
 
-// TestPlusMenuVoiceCallRejectedWithoutRecognizer 验证缺少系统识别时点「语音通话」
+// TestPlusMenuVoiceCallRejectedWithoutRecognizer 验证无本地包且缺少系统识别时点「语音通话」
 // 会在输入卡上给出明确提示。
 func TestPlusMenuVoiceCallRejectedWithoutRecognizer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, tt := newTester(t)
 	a.Voice = nil
-	a.VoiceEngine = app.EngineApple
+	a.VoiceCallBackend = app.CallBackendAuto
 
 	click(t, tt, "添加")
 	click(t, tt, "语音通话")
@@ -271,20 +273,21 @@ func TestPlusMenuVoiceCallRejectedWithoutRecognizer(t *testing.T) {
 	if a.CallActive() {
 		t.Fatal("call must not open without recognizer")
 	}
-	if !tt.HasText("当前平台没有可用的语音识别，无法开始通话。") {
-		t.Fatalf("composer did not render no-recognizer prompt; texts %q", tt.Texts())
+	if !contains(a.VoiceNote(), "语音识别") {
+		t.Fatalf("VoiceNote = %q, want recognizer prompt", a.VoiceNote())
 	}
 }
 
 // TestPlusMenuVoiceCallOpensOverlayAndHangup 验证系统识别可用时点「语音通话」会
 // 清除旧提示、打开通话浮层并显示「在听」「挂断」，点「挂断」后收起浮层。
 func TestPlusMenuVoiceCallOpensOverlayAndHangup(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a, tt := newTester(t)
 	a.Voice = newFakeVoice()
-	// 先触发一次 sherpa 拒绝，确认切回系统识别再开通话时会把旧提示清掉。
-	a.VoiceEngine = app.EngineSherpa
+	// 先触发一次本地包缺失拒绝，确认切回自动模式再开通话时会把旧提示清掉。
+	a.VoiceCallBackend = app.CallBackendLocal
 	a.StartVoiceCall()
-	a.VoiceEngine = app.EngineApple
+	a.VoiceCallBackend = app.CallBackendAuto
 	tt.Frame()
 
 	click(t, tt, "添加")
@@ -304,5 +307,16 @@ func TestPlusMenuVoiceCallOpensOverlayAndHangup(t *testing.T) {
 	tt.Frame()
 	if a.CallActive() {
 		t.Fatal("call stayed active after hangup")
+	}
+}
+
+// TestChatRendersCallSourceBadge 验证通话来源消息在对话列表渲染「语音」角标（回归 B9）。
+func TestChatRendersCallSourceBadge(t *testing.T) {
+	a, tt := newTester(t)
+	a.Chat.AddSourced(app.ChatUser, "你好语音", app.ChatDone, "call")
+	a.Chat.AddSourced(app.ChatAssistant, "收到语音回复", app.ChatDone, "call")
+	tt.Frame()
+	if !tt.HasText("语音") {
+		t.Fatalf("expected call badge text '语音' in chat; texts=%q", tt.Texts())
 	}
 }

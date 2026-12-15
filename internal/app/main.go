@@ -420,28 +420,38 @@ type App struct {
 	// voiceStop 是外挂引擎这次录音的停止信号，stopVoice 关闭它让录制协程收尾。
 	voiceStop chan struct{}
 
-	// 语音通话：Call 是听、判、播的循环，nil 表示没开；CallPhase 与
-	// CallPartial 是浮层要显示的状态与正在识别的文字，CallNote 是通话开启后
-	// 在浮层里显示的说明（平台不支持播报、听写或模型出错）；未开启时无法启动
-	// 的原因写进 voiceNote 显示在输入卡上。
-	Call        *Call
-	CallPhase   CallPhase
-	CallPartial string
-	CallNote    string
-	// VoiceCallVoice / VoiceCallGap / VoiceCallProvider / VoiceCallModel /
-	// VoiceCallSpeakWork 是设置里的通话偏好。Gap 是判停阈值毫秒，越大等得
-	// 越久；Provider 与 Model 为空表示跟随当前模型。
-	VoiceCallVoice     string
-	VoiceCallGap       int
-	VoiceCallProvider  string
-	VoiceCallModel     string
-	VoiceCallSpeakWork bool
-	// VoiceCallVoicePick 与 VoiceCallModelPick 是设置页下拉框当前显示的文字，
-	// VoiceCallGapValue 是灵敏度滑杆的值（毫秒）。ui.Select 与滑杆都绑定
-	// 变量，文字随可用项刷新而变。
-	VoiceCallVoicePick string
-	VoiceCallModelPick string
-	VoiceCallGapValue  float64
+	// 语音通话：Call 是听、判、聊、播的全双工循环，nil 表示没开；callRes 持有
+	// 本次通话打开的 voiceio 与 sherpac 原生句柄，挂断时集中释放；CallPhase 与
+	// CallPartial 是浮层要显示的状态与正在识别的文字，CallNote 是通话开启后在浮层
+	// 显示的说明（AEC 降级、无播报器或运行出错）；启动拒绝原因写进 voiceNote。
+	Call            *Call
+	callRes         *callResources
+	callStartSeq    uint64
+	callStartCancel context.CancelFunc
+	CallPhase       CallPhase
+	CallPartial     string
+	CallNote        string
+	CallAECActive   bool
+	// VoiceCallBackend / VoiceCallLocalVoice / VoiceCallVoice / VoiceCallGap /
+	// VoiceCallProvider / VoiceCallModel / VoiceCallSpeakWork 是通话偏好。
+	VoiceCallBackend    string
+	VoiceCallLocalVoice string
+	VoiceCallVoice      string
+	VoiceCallGap        int
+	VoiceCallProvider   string
+	VoiceCallModel      string
+	VoiceCallSpeakWork  bool
+	// 设置页通话分区绑定的下拉与滑杆状态。
+	VoiceCallBackendPick    string
+	VoiceCallLocalVoicePick string
+	VoiceCallVoicePick      string
+	VoiceCallModelPick      string
+	VoiceCallGapValue       float64
+	// 本地通话全双工语音包（引擎 + SenseVoice + Silero VAD + Kokoro TTS）下载进度。
+	CallBundleInstalling bool
+	CallBundleProgress   sherpa.Progress
+	CallBundleNote       string
+	callBundleCancel     context.CancelFunc
 
 	// appearance 是选中的主题（浅色或深色）；settingsFile 是跨启动保存
 	// 偏好的文件。lastAppearance 与 themeFade 让场景在切换外观时交叉淡化。
