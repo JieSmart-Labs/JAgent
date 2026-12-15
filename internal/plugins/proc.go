@@ -204,9 +204,10 @@ func (p *Process) startAttempt(ctx context.Context, gen int) error {
 	activateCtx, cancel := context.WithTimeout(ctx, p.activateTimeout)
 	defer cancel()
 	params := map[string]any{
-		"name":    name,
-		"version": p.plugin.Manifest.Version,
-		"root":    p.plugin.Dir,
+		"name":      name,
+		"version":   p.plugin.Manifest.Version,
+		"root":      p.plugin.Dir,
+		"workspace": p.opts.Workspace,
 	}
 	// 设置项只在插件声明过时才带：没声明 settings 的插件收到一个空对象反而
 	// 会让作者以为「宿主有东西没给」，带上声明项的完整值更明确。

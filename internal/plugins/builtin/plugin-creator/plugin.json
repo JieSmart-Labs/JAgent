@@ -2,6 +2,9 @@
   "name": "plugin-creator",
   "version": "1.0.0",
   "description": "创建、校验与打包 JAgent 插件（.jat），内置规范技能、构建子代理与脚手架工具",
+  "engines": {
+    "jagent": "^0.1.0"
+  },
   "skills": "skills",
   "agents": "agents",
   "main": "main.js",
@@ -11,7 +14,7 @@
       "key": "outputDir",
       "type": "path",
       "title": "默认输出目录",
-      "description": "新建插件与导出 .jat 的默认目录；留空时使用当前工作区",
+      "description": "新建插件与导出 .jat 的默认目录；留空时新建落到当前工作区、导出落到插件父目录",
       "default": ""
     },
     {
@@ -25,7 +28,7 @@
       "key": "model",
       "type": "model",
       "title": "辅助模型",
-      "description": "插件创建工作流偏好的大模型，留空跟随 JAgent 默认模型",
+      "description": "插件创建工作流偏好的大模型（通过 get_host_models 读取），留空跟随 JAgent 默认模型",
       "default": ""
     }
   ],

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -28,10 +29,12 @@ const pluginToolLimit = 64
 
 // pluginRuntime 是一个插件进程及其工具通道与 hook 通道。
 type pluginRuntime struct {
-	plugin plugins.Plugin
-	proc   *plugins.Process
-	tools  *plugins.Tools
-	hooks  *plugins.Hooks
+	plugin       plugins.Plugin
+	workspace    string
+	workspaceSet bool
+	proc         *plugins.Process
+	tools        *plugins.Tools
+	hooks        *plugins.Hooks
 }
 
 // PluginProcState 返回插件进程的状态；没有进程（纯声明式插件或未信任）时
@@ -90,9 +93,21 @@ func (a *App) reconcilePluginProcs() {
 			if err := rt.proc.Close(); err != nil {
 				logx.Warnf("plugin", "%s close: %s", rt.plugin.Name, logx.SafeError(err))
 			}
-			logx.Noticef("plugin", "%s manifest changed, process closed for restart", rt.plugin.Name)
-			// 清单变了，那份旧的信任是对旧清单给的，清掉让用户重答一次。
-			a.invalidatePluginTrust(rt.plugin.Name, rt.plugin.Manifest.Version)
+			sameOrigin := rt.plugin.Scope == p.Scope && filepath.Clean(rt.plugin.Dir) == filepath.Clean(p.Dir)
+			if sameOrigin {
+				logx.Noticef("plugin", "%s manifest changed, process closed for restart", rt.plugin.Name)
+				// 同一来源插件的清单变了，旧信任是对旧清单给的，清掉让用户重答一次。
+				a.invalidatePluginTrustFor(rt.plugin)
+			} else {
+				logx.Noticef("plugin", "%s source changed (%s -> %s), process closed", rt.plugin.Name, rt.plugin.Scope, p.Scope)
+			}
+			continue
+		}
+		if rt.workspaceSet && rt.workspace != a.WorkspaceRoot {
+			if err := rt.proc.Close(); err != nil {
+				logx.Warnf("plugin", "%s close on workspace change: %s", rt.plugin.Name, logx.SafeError(err))
+			}
+			logx.Infof("plugin", "%s workspace changed, restarting process", rt.plugin.Name)
 			continue
 		}
 		kept = append(kept, rt)
@@ -104,9 +119,9 @@ func (a *App) reconcilePluginProcs() {
 	a.refreshPluginTools()
 }
 
-// pluginManifestFingerprint 把影响进程行为的清单字段拼成一行指纹。版本、入口、
-// 运行时、grants、hooks 与声明的 MCP 服务器变了都要重建进程；描述、技能目录
-// 这类只影响声明式组件的字段不算。
+// pluginManifestFingerprint 把影响进程行为的清单字段与来源路径拼成一行指纹。
+// 作用域、目录、版本、入口、运行时、grants、hooks 与声明的 MCP 服务器变了都要重建
+// 进程；描述、技能目录这类只影响声明式组件的字段不算。
 func pluginManifestFingerprint(p plugins.Plugin) string {
 	servers := make([]string, 0, len(p.Manifest.MCPServers))
 	for name, srv := range p.Manifest.MCPServers {
@@ -118,6 +133,8 @@ func pluginManifestFingerprint(p plugins.Plugin) string {
 	hooks := append([]string(nil), p.Manifest.Hooks...)
 	sort.Strings(hooks)
 	return strings.Join([]string{
+		string(p.Scope),
+		filepath.Clean(p.Dir),
 		p.Manifest.Version,
 		p.Manifest.Main,
 		p.Manifest.Runtime,
@@ -127,7 +144,53 @@ func pluginManifestFingerprint(p plugins.Plugin) string {
 	}, "\x00")
 }
 
-// invalidatePluginTrust 清掉一个插件某个版本的信任与拒绝记录，让它在下次
+// pluginTrustKeyFor 返回插件对应的信任键：
+//   - 内置插件带 builtin: 前缀，绝不与工作区或用户级同名插件共用信任；
+//   - 工作区插件带 workspace:<目录>: 前缀，不同工作区或外部仓库无法借用户级/内置信任静默执行；
+//   - 用户级插件沿用 <名字>@<版本>，兼容既有 settings.json 记录。
+func pluginTrustKeyFor(p plugins.Plugin) string {
+	base := config.PluginTrustKey(p.Name, p.Manifest.Version)
+	switch p.Scope {
+	case plugins.ScopeBuiltin:
+		return "builtin:" + base
+	case plugins.ScopeWorkspace:
+		return "workspace:" + filepath.Clean(p.Dir) + ":" + base
+	default:
+		return base
+	}
+}
+
+// isPluginTrusted 报告一个插件的可执行内容是否已获信任。
+//   - 纯声明式插件无需信任，恒返回 true；
+//   - 随应用发布的官方内置插件（ScopeBuiltin，且位于释放目录内）默认信任，
+//     除非用户在偏好里明确拒绝了该内置版本；
+//   - 用户级与工作区插件按各自隔离的信任键精确匹配，互不继承。
+func (a *App) isPluginTrusted(p plugins.Plugin) bool {
+	if !p.HasExecutable() {
+		return true
+	}
+	if p.Scope == plugins.ScopeBuiltin {
+		if a.BuiltinPluginRoot != "" && !plugins.SameOrInside(a.BuiltinPluginRoot, p.Dir) {
+			return false
+		}
+		return !containsString(a.PluginDeclined, pluginTrustKeyFor(p))
+	}
+	return a.pluginTrustSet()[pluginTrustKeyFor(p)]
+}
+
+// invalidatePluginTrustFor 清掉指定插件当前来源与版本的信任与拒绝记录。
+func (a *App) invalidatePluginTrustFor(p plugins.Plugin) {
+	key := pluginTrustKeyFor(p)
+	before := len(a.PluginTrust) + len(a.PluginDeclined)
+	a.PluginTrust = removeKey(a.PluginTrust, key)
+	a.PluginDeclined = removeKey(a.PluginDeclined, key)
+	if len(a.PluginTrust)+len(a.PluginDeclined) != before {
+		logx.Noticef("plugin", "cleared stale trust for %s after manifest change", key)
+		a.savePreferences()
+	}
+}
+
+// invalidatePluginTrust 清掉一个用户级插件某个版本的信任与拒绝记录，让它在下次
 // 加载时重新询问。清单内容变了但版本号没升时用它：旧信任对应的是旧清单。
 func (a *App) invalidatePluginTrust(name, version string) {
 	key := config.PluginTrustKey(name, version)
@@ -148,13 +211,12 @@ func (a *App) invalidatePluginTrust(name, version string) {
 // 其余插件降级为仅声明式组件。MCP 服务器的信任闸门在 mergedMCPServers，
 // 这里只管进程。重复调用安全：已在跑的插件跳过。
 func (a *App) StartPlugins() {
-	trusted := a.pluginTrustSet()
 	var started int
 	for _, p := range a.Plugins {
 		if !p.HasCode() {
 			continue
 		}
-		if !trusted[config.PluginTrustKey(p.Name, p.Manifest.Version)] {
+		if !a.isPluginTrusted(p) {
 			logx.Verbosef("plugin", "%s has code but is not trusted; declarative components only", p.Name)
 			continue
 		}
@@ -180,7 +242,7 @@ func (a *App) startPlugin(p plugins.Plugin) {
 		SettingsFile: plugins.SettingsFile(a.HomeDir, p.Name),
 	})
 	chs := plugins.NewTools(proc)
-	rt := &pluginRuntime{plugin: p, proc: proc, tools: chs, hooks: plugins.NewHooks(proc)}
+	rt := &pluginRuntime{plugin: p, workspace: a.WorkspaceRoot, workspaceSet: true, proc: proc, tools: chs, hooks: plugins.NewHooks(proc)}
 	chs.OnToolsChanged(func() { a.onPluginToolsChanged(p.Name) })
 	// 插件向宿主发的请求（会话通道、通知）在这里路由；未授权的通道由处理器
 	// 自己拒绝。处理器只在主线程之外被调用，因此只读 captured 状态。
@@ -350,10 +412,10 @@ func (a *App) pluginNeedsTrust(p plugins.Plugin) bool {
 	if !p.HasExecutable() {
 		return false
 	}
-	key := config.PluginTrustKey(p.Name, p.Manifest.Version)
-	if a.pluginTrustSet()[key] {
+	if a.isPluginTrusted(p) {
 		return false
 	}
+	key := pluginTrustKeyFor(p)
 	for _, declined := range a.PluginDeclined {
 		if declined == key {
 			return false
@@ -390,10 +452,12 @@ func (a *App) ResolvePluginTrust(name string, allow bool) {
 	if target == nil {
 		return
 	}
-	key := config.PluginTrustKey(target.Name, target.Manifest.Version)
+	key := pluginTrustKeyFor(*target)
 	a.PluginDeclined = removeKey(a.PluginDeclined, key)
 	if allow {
-		a.PluginTrust = appendUniqueKey(a.PluginTrust, key)
+		if target.Scope != plugins.ScopeBuiltin {
+			a.PluginTrust = appendUniqueKey(a.PluginTrust, key)
+		}
 		logx.Noticef("plugin", "trusted %s for execution", key)
 	} else {
 		a.PluginTrust = removeKey(a.PluginTrust, key)

@@ -158,7 +158,7 @@ func (a *App) RevokePluginTrust(name string) {
 func pluginTrustKeyOfName(a *App, name string) string {
 	for i := range a.Plugins {
 		if a.Plugins[i].Name == name {
-			return config.PluginTrustKey(a.Plugins[i].Name, a.Plugins[i].Manifest.Version)
+			return pluginTrustKeyFor(a.Plugins[i])
 		}
 	}
 	return config.PluginTrustKey(name, "")

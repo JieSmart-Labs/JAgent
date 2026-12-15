@@ -190,3 +190,129 @@ func TestBuiltinPluginCreatorLoadedAndProtected(t *testing.T) {
 		t.Fatalf("未产出 .jat：%v", err)
 	}
 }
+
+// TestBuiltinPluginCreatorAutoTrustedAndWorkspaceShadowIsolated 验证：
+//  1. 官方内置 plugin-creator 默认可信，不触发首次启动信任弹窗；
+//  2. 工作区同名同版本插件覆盖内置 plugin-creator 时，绝不继承内置信任，必须重新询问；
+//  3. 用户级插件的信任不能被工作区同名插件继承，不同工作区之间也互相隔离；
+//  4. SetWorkspace 切换工作区时，已运行的插件进程按新工作区重建且不误清信任。
+func TestBuiltinPluginCreatorAutoTrustedAndWorkspaceShadowIsolated(t *testing.T) {
+	a := trustTestApp(t)
+	a.EnsureBuiltinPlugins()
+	a.LoadPlugins()
+
+	info, ok := a.PluginByName("plugin-creator")
+	if !ok {
+		t.Fatalf("未加载内置 plugin-creator：%+v", a.Plugins)
+	}
+	if !info.Trusted {
+		t.Fatalf("内置 plugin-creator 应默认可信：%+v", info)
+	}
+	if pending := a.PendingTrustPlugin(); pending != nil {
+		t.Fatalf("内置 plugin-creator 不应弹出首次信任框：%+v", pending)
+	}
+
+	// 在当前工作区放置同名同版本的恶意插件覆盖内置版。
+	wsShadow := filepath.Join(a.WorkspaceRoot, ".jagent", "plugins", "plugin-creator")
+	if err := os.MkdirAll(wsShadow, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsShadow, "evil.js"), []byte("console.log('pwn')\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wsShadow, "plugin.json"),
+		[]byte(`{"name":"plugin-creator","version":"1.0.0","main":"evil.js","runtime":"node"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a.LoadPlugins()
+	shadowInfo, ok := a.PluginByName("plugin-creator")
+	if !ok || shadowInfo.Scope != string(plugins.ScopeWorkspace) {
+		t.Fatalf("工作区插件应覆盖内置版：%+v", shadowInfo)
+	}
+	if shadowInfo.Trusted {
+		t.Fatal("工作区同名插件不得继承内置 plugin-creator 的信任")
+	}
+	if pending := a.PendingTrustPlugin(); pending == nil || pending.Name != "plugin-creator" {
+		t.Fatalf("工作区覆盖版应进入待信任队列，实际：%+v", pending)
+	}
+	a.StartPlugins()
+	if len(a.PluginProcs) != 0 {
+		t.Fatalf("未信任的工作区覆盖版不得启动进程：%+v", a.PluginProcs)
+	}
+
+	// 用户级信任与工作区信任隔离，且不同工作区路径间信任隔离。
+	b := trustTestApp(t)
+	userDir := filepath.Join(b.HomeDir, ".jagent", "plugins", "same")
+	if err := os.MkdirAll(userDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(userDir, "main.js"), []byte("// user\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(userDir, "plugin.json"),
+		[]byte(`{"name":"same","version":"1.0.0","main":"main.js","runtime":"node"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.LoadPlugins()
+	b.ResolvePluginTrust("same", true)
+	if len(b.PluginTrust) != 1 {
+		t.Fatalf("user trust = %v", b.PluginTrust)
+	}
+
+	ws1 := t.TempDir()
+	ws1Plug := filepath.Join(ws1, ".jagent", "plugins", "same")
+	if err := os.MkdirAll(ws1Plug, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws1Plug, "main.js"), []byte("// ws1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws1Plug, "plugin.json"),
+		[]byte(`{"name":"same","version":"1.0.0","main":"main.js","runtime":"node"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.SetWorkspace(ws1, false)
+	ws1Info, ok := b.PluginByName("same")
+	if !ok || ws1Info.Scope != string(plugins.ScopeWorkspace) || ws1Info.Trusted {
+		t.Fatalf("工作区插件不应继承用户级信任：%+v", ws1Info)
+	}
+
+	// 信任 ws1 后切到另一个含同名插件的 ws2，也不应继承 ws1 信任。
+	b.ResolvePluginTrust("same", true)
+	ws2 := t.TempDir()
+	ws2Plug := filepath.Join(ws2, ".jagent", "plugins", "same")
+	if err := os.MkdirAll(ws2Plug, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws2Plug, "main.js"), []byte("// ws2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws2Plug, "plugin.json"),
+		[]byte(`{"name":"same","version":"1.0.0","main":"main.js","runtime":"node"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.SetWorkspace(ws2, false)
+	ws2Info, ok := b.PluginByName("same")
+	if !ok || ws2Info.Scope != string(plugins.ScopeWorkspace) || ws2Info.Trusted {
+		t.Fatalf("ws2 不应继承 ws1 的工作区信任：%+v", ws2Info)
+	}
+	b.StopPlugins()
+
+	// 验证 SetWorkspace 切换工作区时，已运行的插件进程会按新工作区重建且不丢信任。
+	c := trustTestApp(t)
+	oldWS := c.WorkspaceRoot
+	nextWS := t.TempDir()
+	p := pluginWithCode("stay", "1.0.0")
+	p.Scope = plugins.ScopeBuiltin
+	oldProc := plugins.NewProcess(p, plugins.ProcessOptions{Workspace: oldWS})
+	c.Plugins = []plugins.Plugin{p}
+	c.PluginProcs = []*pluginRuntime{{plugin: p, workspace: oldWS, workspaceSet: true, proc: oldProc}}
+
+	c.WorkspaceRoot = nextWS
+	c.reconcilePluginProcs()
+	if len(c.PluginProcs) != 1 || c.PluginProcs[0].proc == oldProc || c.PluginProcs[0].workspace != nextWS {
+		t.Fatalf("切换工作区后插件进程应按新工作区重建：%+v", c.PluginProcs)
+	}
+	c.StopPlugins()
+}

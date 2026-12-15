@@ -178,6 +178,7 @@ func TestPluginsSettingsEmptyHasInstallButton(t *testing.T) {
 //   - 自动识别到的 .jat 会弹出安装确认框，点「安装」后立即安装并出现在插件列表。
 func TestBuiltinPluginCreatorViewAndJatInstallDialog(t *testing.T) {
 	a, tt := newTester(t)
+	t.Cleanup(a.StopPlugins)
 	a.EnsureBuiltinPlugins()
 	a.LoadPlugins()
 

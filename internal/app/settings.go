@@ -422,6 +422,11 @@ func (a *App) SetWorkspace(root string, reconnect bool) bool {
 			a.ReloadMCP()
 		}
 	}
+	// 运行中的插件进程绑定了旧工作区，切换后按新工作区重建；Boot 阶段尚未
+	// 起进程且 reconnect=false 时留给后续 StartPlugins 统一启动。
+	if reconnect || len(a.PluginProcs) > 0 {
+		a.reconcilePluginProcs()
+	}
 	logx.Noticef("settings", "workspace=%s files=%d skills=%d instructions=%d",
 		logx.SafePath(root), len(a.Files), len(a.Skills), len(a.Instructions))
 	return true

@@ -145,17 +145,23 @@ func trashPluginDir(dir string) error {
 // clearPluginRecords 清掉一个插件的信任、拒绝、通道授权与停用记录。它只改
 // 内存与偏好文件，不动磁盘上的插件目录。
 func (a *App) clearPluginRecords(name string) {
-	a.PluginTrust = removeKeysWithPrefix(a.PluginTrust, name+"@")
-	a.PluginDeclined = removeKeysWithPrefix(a.PluginDeclined, name+"@")
+	a.PluginTrust = removeTrustKeysForPlugin(a.PluginTrust, name)
+	a.PluginDeclined = removeTrustKeysForPlugin(a.PluginDeclined, name)
 	a.PluginDisabled = removeKey(a.PluginDisabled, name)
 	a.RevokePluginGrants(name)
 }
 
-// removeKeysWithPrefix 去掉所有以 prefix 开头的键，返回新切片。
-func removeKeysWithPrefix(list []string, prefix string) []string {
+// removeTrustKeysForPlugin 去掉属于指定插件的全部信任或拒绝键，同时兼容
+// <name>@<ver>、builtin:<name>@<ver> 与 workspace:<dir>:<name>@<ver>。
+func removeTrustKeysForPlugin(list []string, name string) []string {
+	prefix := name + "@"
 	out := list[:0]
 	for _, item := range list {
-		if strings.HasPrefix(item, prefix) {
+		base := item
+		if idx := strings.LastIndex(item, ":"); idx >= 0 {
+			base = item[idx+1:]
+		}
+		if strings.HasPrefix(base, prefix) {
 			continue
 		}
 		out = append(out, item)

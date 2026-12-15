@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"jagent/internal/config"
 	"jagent/internal/plugins"
 
 	"github.com/egoist/mygo/ui/richtext"
@@ -66,9 +65,11 @@ func startHookPlugins(t *testing.T, a *App, hooks []string, env map[string]strin
 	root := filepath.Join(a.WorkspaceRoot, ".jagent", "plugins")
 	for _, name := range names {
 		writeExecPluginHooks(t, root, name, "1.0.0", hooks)
-		a.PluginTrust = append(a.PluginTrust, config.PluginTrustKey(name, "1.0.0"))
 	}
 	a.LoadPlugins()
+	for _, p := range a.Plugins {
+		a.PluginTrust = append(a.PluginTrust, pluginTrustKeyFor(p))
+	}
 	a.StartPlugins()
 	t.Cleanup(a.StopPlugins)
 	for _, name := range names {

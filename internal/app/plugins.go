@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"jagent/internal/config"
 	"jagent/internal/logx"
 	"jagent/internal/plugins"
 	"jagent/internal/textutil"
@@ -142,13 +141,12 @@ func (a *App) LoadPlugins() []plugins.Plugin {
 // 子进程，未信任的插件不能借 mcpServers 绕开确认。技能与子代理不走这里，它们
 // 只是文本，被拒绝代码执行的插件照样能用。
 func (a *App) trustedPlugins() []plugins.Plugin {
-	trusted := a.pluginTrustSet()
 	out := make([]plugins.Plugin, 0, len(a.Plugins))
 	for _, p := range a.Plugins {
 		if p.Disabled {
 			continue
 		}
-		if p.HasExecutable() && !trusted[config.PluginTrustKey(p.Name, p.Manifest.Version)] {
+		if p.HasExecutable() && !a.isPluginTrusted(p) {
 			continue
 		}
 		out = append(out, p)
@@ -200,13 +198,12 @@ func (a *App) PluginServers() []McpServerConfig {
 	for _, srv := range a.McpServers {
 		configured[srv.Name] = true
 	}
-	trusted := a.pluginTrustSet()
 	var out []McpServerConfig
 	for _, p := range a.Plugins {
 		if !p.Usable() {
 			continue
 		}
-		if p.HasExecutable() && !trusted[config.PluginTrustKey(p.Name, p.Manifest.Version)] {
+		if p.HasExecutable() && !a.isPluginTrusted(p) {
 			continue
 		}
 		for name, srv := range p.Manifest.MCPServers {
@@ -223,7 +220,6 @@ func (a *App) PluginServers() []McpServerConfig {
 
 // PluginList 返回 /plugins 与设置页展示用的插件摘要，含诊断。
 func (a *App) PluginList() []PluginInfo {
-	trusted := a.pluginTrustSet()
 	out := make([]PluginInfo, 0, len(a.Plugins))
 	for _, p := range a.Plugins {
 		skills, agents, servers := plugins.ComponentCount(p)
@@ -238,7 +234,7 @@ func (a *App) PluginList() []PluginInfo {
 			Agents:        agents,
 			Servers:       servers,
 			ProcState:     a.PluginProcState(p.Name),
-			Trusted:       !executable || trusted[config.PluginTrustKey(p.Name, p.Manifest.Version)],
+			Trusted:       a.isPluginTrusted(p),
 			HasCode:       p.HasCode(),
 			HasExecutable: executable,
 			Disabled:      p.Disabled,

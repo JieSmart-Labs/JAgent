@@ -36,8 +36,7 @@ func EnsureBuiltinPlugins(baseDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if cur, readErr := os.ReadFile(filepath.Join(target, builtinStampFile)); readErr == nil &&
-		strings.TrimSpace(string(cur)) == stamp {
+	if builtinDirIntact(target, stamp, files) {
 		return target, nil
 	}
 
@@ -124,4 +123,61 @@ func builtinDigest() (string, []string, error) {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)), files, nil
+}
+
+// builtinDirIntact 校验已释放的内置插件目录与当前二进制内嵌内容完全一致：
+// 不仅核对 .builtin-stamp，还遍历磁盘文件重新计算 SHA-256，防止本地删改、
+// 损坏或夹带多余文件/符号链接后仍被跳过释放。
+func builtinDirIntact(target, wantStamp string, wantFiles []string) bool {
+	cur, err := os.ReadFile(filepath.Join(target, builtinStampFile))
+	if err != nil || strings.TrimSpace(string(cur)) != wantStamp {
+		return false
+	}
+	var diskFiles []string
+	walkErr := filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == target {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return errors.New("unexpected symlink in builtin plugins")
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(target, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == builtinStampFile || strings.HasSuffix(rel, ".DS_Store") {
+			return nil
+		}
+		diskFiles = append(diskFiles, rel)
+		return nil
+	})
+	if walkErr != nil {
+		return false
+	}
+	sort.Strings(diskFiles)
+	if len(diskFiles) != len(wantFiles) {
+		return false
+	}
+	h := sha256.New()
+	for i, rel := range diskFiles {
+		if rel != wantFiles[i] {
+			return false
+		}
+		data, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(rel)))
+		if err != nil {
+			return false
+		}
+		h.Write([]byte(rel))
+		h.Write([]byte{0})
+		h.Write(data)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)) == wantStamp
 }
