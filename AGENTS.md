@@ -8,7 +8,7 @@
 - SQLite：MyGo 自带 `plugins/sqlite`（无 cgo）
 - 原生模块：`internal/asr` 是 MyGo native module，平台实现、生成文件与检查命令见 `internal/asr/AGENTS.md`
 - 外挂语音引擎与语音支撑：`internal/voice` 管录音、外挂引擎的下载运行、判停与播报，细则见 `internal/voice/AGENTS.md`
-- 插件平台：`internal/plugins` 管插件发现、清单校验、插件子进程与宿主通道，细则见 `internal/plugins/AGENTS.md`
+- 插件平台：`internal/plugins` 管插件发现、清单校验、插件子进程与宿主通道，另含插件自有设置、内置插件释放与 `.jat` 打包/安装；细则见 `internal/plugins/AGENTS.md`
 - 无 Web 前端：不引入 HTML/JS/Vite/Bun，窗口内容用 `ui.View`
 
 ## 目录结构
@@ -40,11 +40,11 @@ internal/
   sse/ textutil/ execenv/ version/
 ```
 
-`tools/vscode-kubai-icons` 是给 `kit/icons.go` 看图标预览的 VS Code 扩展，随仓库维护。`cmd/liquidglass-demo` 是液态玻璃材质演示的正式入口（`go run ./cmd/liquidglass-demo`）：纯 UI 与模拟数据，visual 用例归 `//go:build visual`，默认测试不写文件。旧的 `tools/liquidglass-demo` 已删除——它的参数早已定进 kit token 与 `docs/design.md`，内容被 `cmd/` 这版完全覆盖。
+`tools/vscode-kubai-icons` 是给 `kit/icons.go` 看图标预览的 VS Code 扩展，随仓库维护。`cmd/liquidglass-demo` 是液态玻璃材质演示的正式入口（`go run ./cmd/liquidglass-demo`）：纯 UI 与模拟数据，visual 用例归 `//go:build visual`，默认测试不写文件。旧的 `tools/liquidglass-demo` 已删除——它的参数早已定进 kit token 与 `docs/design.md`，内容被 `cmd/` 这版完全覆盖。`cmd/jat` 是 `.jat` 插件包的命令行工具（`pack` / `inspect` / `install`），与 app 内图形入口共用 `internal/plugins` 的同一套实现。
 
 依赖方向：`main → root`；`root → {app, ui/*}`；`ui/* → {app, ui/kit, logx, textutil}`，`kit → appearance`（不 import `app`），`composer` 另可 import `tools`，`settings` 另可 import `im` 的展示类型，`rail` 可单向 import `explorer`/`terminal`/`subagent`，`subagent` 可 import `chat`，`root` 是唯一 import `call` 的包；`app → 逻辑包`（含 `plugins`、`voice/recorder`、`voice/sherpa`、`voice/speaker`、`voice/turndetector`），`app` 不 import 任何 `ui` 包。逻辑包不 import `ui`；`app` 可持有 `ui.Handle`、`ui.ScrollState` 等状态类型。
 
-`asr`、`voice/*`、`plugins` 是 app 调用的适配层：非测试代码只允许 `internal/app`（`asr` 另允许 `internal/asr/cmd/asrsmoke`）引用，UI 不得直接 import（`plugins` 只在 `internal/ui/root/dialogs_test.go` 里被测试引用其展示类型）。各自的平台差异、生成文件与命令细则见包级 `AGENTS.md`。
+`asr`、`voice/*`、`plugins` 是 app 调用的适配层：非测试代码只允许 `internal/app`（`asr` 另允许 `internal/asr/cmd/asrsmoke`，`plugins` 另允许 `cmd/jat`）引用，UI 不得直接 import（`plugins` 只在 `internal/ui/root/dialogs_test.go` 里被测试引用其展示类型）。各自的平台差异、生成文件与命令细则见包级 `AGENTS.md`。
 
 `im` 同理：`internal/app` 用它的 `Manager` 与 `Adapter`，设置页只 import 它的 `Platform`/`Status` 等展示类型，UI 不得直接驱动通道。设置页的「消息通道」分区在 `internal/ui/settings/im.go`，由 `app.ReloadIM` 触发重建。
 

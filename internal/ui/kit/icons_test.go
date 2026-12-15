@@ -93,6 +93,22 @@ func TestPermissionIcon(t *testing.T) {
 	}
 }
 
+// TestPluginIcon 验证插件图标名映射与未知名称回落到拼图图标。
+func TestPluginIcon(t *testing.T) {
+	if got := PluginIcon("sparkles"); got != IconSparkles {
+		t.Fatalf("PluginIcon(sparkles) = %v", got)
+	}
+	if got := PluginIcon("terminal"); got != IconTerminal {
+		t.Fatalf("PluginIcon(terminal) = %v", got)
+	}
+	if got := PluginIcon("not-a-real-icon"); got != IconPuzzle {
+		t.Fatalf("未知图标名应回落到 IconPuzzle，实际 %v", got)
+	}
+	if got := PluginIcon(""); got != IconPuzzle {
+		t.Fatalf("空图标名应回落到 IconPuzzle，实际 %v", got)
+	}
+}
+
 // TestAppIconRenders 走一遍真实的视图构建：静止与悬停两条路径都要能画出
 // 元素，且盒子边长等于请求的尺寸。
 func TestAppIconRenders(t *testing.T) {

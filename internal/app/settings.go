@@ -358,6 +358,7 @@ func (a *App) OpenSettings() {
 // 语言资产状态，省得用户再点一次。
 func (a *App) OpenSettingsTab(tab int) {
 	a.SettingsTab = tab
+	a.SettingsPlugin = ""
 	a.SettingsOpen = true
 	a.PlusOpen, a.PermissionOpen, a.ModelOpen, a.ContextOpen = false, false, false, false
 	a.CloseCompletionForMenu()

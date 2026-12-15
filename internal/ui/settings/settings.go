@@ -21,7 +21,7 @@ func View(a *app.App, c *ui.Context) {
 	t := c.Theme()
 	// 模型分区的双栏需要更宽的卡片；窗口不够宽时退回 740 的单栏布局。
 	w, _ := c.Size()
-	wide := a.SettingsTab == app.SettingsModels && settingsWide(w)
+	wide := a.SettingsPlugin == "" && a.SettingsTab == app.SettingsModels && settingsWide(w)
 	width, height := float32(740), float32(540)
 	if wide {
 		width, height = 880, 560
@@ -42,9 +42,19 @@ func View(a *app.App, c *ui.Context) {
 				settingsSections(a, c)
 				ui.Box(c).Width(1).FillHeight().Background(t.Border.Alpha(0.5))
 				ui.Column(c).Grow(1).FillHeight().Padding(22, 24, 22, 24).Children(func() {
+					// 如果正在看的插件被停用或卸载了，回到内置分区。
+					if a.SettingsPlugin != "" {
+						if info, ok := a.PluginByName(a.SettingsPlugin); !ok || info.Disabled || info.State != app.PluginStateOK {
+							a.SettingsPlugin = ""
+						}
+					}
+					contentKey := "settings-content-" + strconv.Itoa(a.SettingsTab)
+					if a.SettingsPlugin != "" {
+						contentKey = "settings-content-plugin-" + a.SettingsPlugin
+					}
 					// 分区内容按页切换：旧页先退，新页再进，文字不会叠在
 					// 一起；同一帧里只有当前页可交互。
-					ui.Box(c).Key("settings-content-" + strconv.Itoa(a.SettingsTab)).
+					ui.Box(c).Key(contentKey).
 						FillWidth().Grow(1).
 						Transition(ui.ElementTransition{
 							Duration:     kit.MotionDuration(a.Win != nil, kit.MotionTab),
@@ -53,6 +63,10 @@ func View(a *app.App, c *ui.Context) {
 							Exit:         &ui.Motion{X: -6, Opacity: 0},
 							AfterExits:   true,
 						}).Children(func() {
+						if a.SettingsPlugin != "" {
+							pluginDedicatedSettings(a, c, a.SettingsPlugin)
+							return
+						}
 						switch a.SettingsTab {
 						case app.SettingsWorkspace:
 							workspaceSettings(a, c)
@@ -187,22 +201,42 @@ func settingsSections(a *app.App, c *ui.Context) {
 			{Label: "消息通道", Icon: kit.IconMessageSquareDot},
 			{Label: "归档", Icon: kit.IconArchive},
 		}
-		for i, section := range sections {
-			selected := a.SettingsTab == i
-			row := kit.NavRowHover(c, section.Icon, section.Label, selected, 0.6)
-			if row.Clicked() {
-				a.SettingsTab = i
-				if i == app.SettingsVoice {
-					a.RefreshVoiceDevices()
-					a.RefreshVoiceStatus()
+		pluginOwnsTab := a.SettingsPlugin != "" && a.PluginHasSettingsTab(a.SettingsPlugin)
+		pluginEntries := a.PluginEntries(app.PluginEntrySettings)
+		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				for i, section := range sections {
+					selected := !pluginOwnsTab && a.SettingsTab == i
+					row := kit.NavRowHover(c, section.Icon, section.Label, selected, 0.6)
+					if row.Clicked() {
+						a.SettingsPlugin = ""
+						a.SettingsTab = i
+						if i == app.SettingsVoice {
+							a.RefreshVoiceDevices()
+							a.RefreshVoiceStatus()
+						}
+						if i == app.SettingsVoiceCall {
+							a.SyncVoiceCallVoicePick()
+							a.SyncVoiceCallModelPick()
+							a.VoiceCallGapValue = float64(a.VoiceCallGap)
+						}
+					}
 				}
-				if i == app.SettingsVoiceCall {
-					a.SyncVoiceCallVoicePick()
-					a.SyncVoiceCallModelPick()
-					a.VoiceCallGapValue = float64(a.VoiceCallGap)
+				if len(pluginEntries) > 0 {
+					settingsDivider(c, 0.35).Margin(6, 4)
+					ui.Text(c, "插件设置").FontSize(kit.TextMeta).FontWeight(500).
+						TextColor(t.TextMuted).Padding(2, 10)
+					for _, entry := range pluginEntries {
+						selected := a.SettingsPlugin == entry.Name
+						row := kit.NavRowHover(c.Key("settings-plugin-nav-"+entry.Name),
+							kit.PluginIcon(entry.Icon), entry.Title, selected, 0.6)
+						if row.Clicked() {
+							a.OpenPluginSettings(entry.Name)
+						}
+					}
 				}
-			}
-		}
+			})
+		})
 	})
 }
 

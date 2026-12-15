@@ -71,6 +71,11 @@ func (a *App) UninstallPlugin(name string) {
 		logx.Warnf("plugin", "uninstall %q: not found", name)
 		return
 	}
+	if target.Scope == plugins.ScopeBuiltin {
+		logx.Warnf("plugin", "uninstall %q refused: builtin plugin", name)
+		a.addLocalMessage("内置插件「" + name + "」不可卸载，如需关闭请在设置里停用。")
+		return
+	}
 	if err := checkPluginDirInRoots(target.Dir, a.pluginDirs()); err != nil {
 		logx.Warnf("plugin", "uninstall %q refused: %s", name, logx.SafeError(err))
 		a.addLocalMessage("没有卸载「" + name + "」：" + err.Error())
@@ -85,8 +90,15 @@ func (a *App) UninstallPlugin(name string) {
 		return
 	}
 
-	// 目录已经移走，清掉与之相关的全部记录。
+	// 目录已经移走，清掉与之相关的全部记录与设置文件。
 	a.clearPluginRecords(name)
+	if err := plugins.RemoveSettings(plugins.SettingsFile(a.HomeDir, name)); err != nil {
+		logx.Warnf("plugin", "uninstall %q remove settings: %s", name, logx.SafeError(err))
+	}
+	if a.SettingsPlugin == name {
+		a.SettingsPlugin = ""
+	}
+	delete(a.PluginSettingsExpanded, name)
 	a.LoadPlugins()
 	a.LoadSkills()
 	a.LoadAgentDefs()

@@ -242,6 +242,38 @@ type App struct {
 	// MCP、代码进程、hook 与工具都不加载，但信任与授权记录保留，启用后不必
 	// 重新授权。键是插件名而非「名字@版本」，升级后停用状态仍然有效。
 	PluginDisabled []string
+	// PluginSettingDraft 是设置页里插件文本类设置项的编辑缓冲区，键为
+	// 「插件名/设置key」。视图每帧重建，输入框必须绑定一个稳定的字符串地址，
+	// 不能指向临时变量，所以指针缓存在这里。开关与数字项不走缓冲区。
+	PluginSettingDraft map[string]*string
+	// PluginSettingPick 是设置页里插件模型下拉框的选中文字缓存，键为
+	// 「插件名/设置key」。ui.Select 需要跨帧稳定的 *string 地址。
+	PluginSettingPick map[string]*string
+	// PluginSettingsExpanded 记录「设置 → 插件」列表里哪些插件卡片已展开
+	// 自己的设置区域；未记录或为 false 时默认收起。
+	PluginSettingsExpanded map[string]bool
+	// PluginNotice 与 PluginNoticeBad 是插件设置页的操作反馈（如安装 .jat、
+	// 打包导出成功或失败提示）。
+	PluginNotice    string
+	PluginNoticeBad bool
+	// BuiltinPluginRoot 是内置插件同步到磁盘后的只读目录，由 Boot 里的
+	// EnsureBuiltinPlugins 填写；未调用 Boot 的单元测试留空以保持零插件基线。
+	BuiltinPluginRoot string
+	// .jat 插件包的自动识别与安装询问队列。外部双击、Dock 拖放、命令行参数
+	// 以及直接放进插件目录里的 .jat 文件都会先进入队列，等窗口就绪后逐个
+	// 弹出确认框询问用户，绝不静默解压。
+	pendingJatQueue      []pendingJatRequest
+	jatDeclined          map[string]bool
+	JatPromptOpen        bool
+	JatPromptPath        string
+	JatPromptName        string
+	JatPromptVersion     string
+	JatPromptDescription string
+	JatPromptFiles       int
+	JatPromptReplace     bool
+	JatPromptHasExec     bool
+	JatPromptFromDir     bool
+	JatPromptErr         string
 	// HookTimeout 覆盖单次 hook 的等待上限，零值用 5 秒。只给测试缩短，
 	// 生产调用点不设置。整链另有总预算（见 hooks.go 的 hookTotalBudget），
 	// 实际取两者较小值，因此缩短它也会缩短整条链。
@@ -475,6 +507,9 @@ type App struct {
 	// section 是当前选中的侧栏条目；settingsTab 是对话框展示的设置分区。
 	Section     int
 	SettingsTab int
+	// SettingsPlugin 非空时，设置对话框右侧改为展示该插件的独立设置页；
+	// 切回内置分区、停用或卸载该插件时清空。
+	SettingsPlugin string
 	// sidebarW 与 explorerW 是用户拖动玻璃带后侧栏、右侧文件栏的宽度。
 	// 它们只记录用户的意图，布局时仍会按窗口宽度收紧。
 	SidebarW  float32

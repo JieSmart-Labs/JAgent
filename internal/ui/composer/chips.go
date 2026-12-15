@@ -83,7 +83,7 @@ func tagStyle(t *ui.Theme, tag string, s *ui.Span) {
 	switch tag {
 	case "Skill":
 		s.Color = kit.MentionColor(t, textutil.TokenSkill)
-	case "Agent":
+	case "Agent", app.PluginTag:
 		s.Color = kit.MentionColor(t, textutil.TokenAgent)
 	case "file":
 		s.Color = kit.MentionColor(t, textutil.TokenFile)

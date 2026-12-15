@@ -8,6 +8,8 @@ func (a *App) Boot() {
 	// 插件被停用了。这里只读 plugin_disabled 一个字段，LoadSettings 之后还会
 	// 读一遍全量偏好，值相同。
 	a.LoadPluginDisabled()
+	// 释放随应用自带的内置插件（如 plugin-creator），优先级低于工作区与用户目录。
+	a.EnsureBuiltinPlugins()
 	// 插件先于偏好加载：偏好里的工作区会在 SetWorkspace 里重新扫描插件，
 	// 而插件带来的技能、子代理与 MCP 服务器要在第一次请求前就位。
 	a.LoadPlugins()

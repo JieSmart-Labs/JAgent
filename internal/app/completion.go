@@ -34,6 +34,10 @@ type Completion struct {
 	Open       bool
 }
 
+// PluginTag 是 @ 补全列表里插件项的标记，用于在输入框和补全列表里区分插件、
+// 子代理与文件。
+const PluginTag = "Plugin"
+
 // CompletionItem 是补全列表中的一行。
 type CompletionItem struct {
 	Title    string
@@ -41,6 +45,7 @@ type CompletionItem struct {
 	Insert   string
 	Tag      string
 	Category string
+	Icon     string
 }
 
 const completionLimit = 50
@@ -233,11 +238,15 @@ func (a *App) CompletionItems() []CompletionItem {
 		}
 		return limitItems(items)
 	case TriggerFile:
-		// 只有在行首、且还没输入路径分隔符时，@ 同时提供子代理名；这样
-		// 用户既能 @explore 委派，也能照旧 @internal/app/x.go 引用文件。
+		// 还没输入路径分隔符时，@ 同时提供声明了 mention 的插件与子代理名；
+		// 这样用户既能 @插件、@explore，也能照旧 @internal/app/x.go 引用文件。
 		if !strings.Contains(q, "/") {
+			plugged := a.pluginItems(q)
 			agents := a.agentItems(q)
-			return limitItems(append(agents, a.fileItems(q)...))
+			head := make([]CompletionItem, 0, len(plugged)+len(agents))
+			head = append(head, plugged...)
+			head = append(head, agents...)
+			return limitItems(append(head, a.fileItems(q)...))
 		}
 		return limitItems(a.fileItems(q))
 	case TriggerSession:
@@ -253,6 +262,36 @@ func matchText(name, detail, q string) bool {
 func limitItems(items []CompletionItem) []CompletionItem {
 	if len(items) > completionLimit {
 		return items[:completionLimit]
+	}
+	return items
+}
+
+// pluginItems 过滤在清单中声明了 mention 的可用插件，插在 @ 列表最前面，
+// 让用户通过 @ 直接唤出插件列表。未声明 mention、清单非法或已停用的插件不出现。
+func (a *App) pluginItems(q string) []CompletionItem {
+	var items []CompletionItem
+	for _, p := range a.Plugins {
+		if !p.Usable() || !p.Manifest.Mention.Enabled {
+			continue
+		}
+		mentionName := p.Manifest.MentionName()
+		detail := p.Manifest.Mention.Description
+		if detail == "" {
+			detail = p.Manifest.Description
+		}
+		if q != "" &&
+			!matchText(mentionName, detail, q) &&
+			!matchText(p.Name, p.Manifest.SettingsDisplayTitle(), q) {
+			continue
+		}
+		items = append(items, CompletionItem{
+			Title:    mentionName,
+			Detail:   detail,
+			Insert:   "@" + mentionName,
+			Tag:      PluginTag,
+			Category: "插件",
+			Icon:     p.Manifest.Mention.Icon,
+		})
 	}
 	return items
 }

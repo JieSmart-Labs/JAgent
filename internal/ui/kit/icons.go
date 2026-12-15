@@ -66,6 +66,63 @@ var (
 	IconAudioWave   = line.AudioWaveform()
 )
 
+// PluginIcon 按插件清单声明的图标名返回对应的 line 图标。未声明或名字不在
+// 白名单内时回落到 IconPuzzle，避免外部插件写错名字导致界面崩溃。
+func PluginIcon(name string) Icon {
+	switch name {
+	case "sparkles":
+		return IconSparkles
+	case "settings":
+		return IconSettings
+	case "blocks":
+		return IconBlocks
+	case "terminal":
+		return IconTerminal
+	case "folder":
+		return IconFolder
+	case "file":
+		return IconFile
+	case "file-text":
+		return IconFileText
+	case "file-image":
+		return IconFileImage
+	case "lightbulb":
+		return IconLightbulb
+	case "brain":
+		return IconBrain
+	case "feather":
+		return IconFeather
+	case "mic":
+		return IconMic
+	case "phone":
+		return IconPhone
+	case "message-square-dot":
+		return IconMessageSquareDot
+	case "list-check":
+		return IconListCheck
+	case "sun":
+		return IconSun
+	case "shield-half":
+		return IconShieldHalf
+	case "archive":
+		return IconArchive
+	case "pencil":
+		return IconPencil
+	case "clock-fading":
+		return IconClockFading
+	case "audio-waveform":
+		return IconAudioWave
+	case "paperclip":
+		return IconPaperclip
+	case "send":
+		return IconSend
+	case "hand":
+		return IconHand
+	default:
+		return IconPuzzle
+	}
+}
+
 // PermissionIcon 返回审批模式 i 的图标。
 func PermissionIcon(i int) Icon {
 	switch i {

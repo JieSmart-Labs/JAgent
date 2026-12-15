@@ -3,6 +3,14 @@
   "identifier": "com.example.jagent",
   "version": "0.1.1",
   "out": "build",
+  "fileAssociations": [
+    {
+      "ext": ["jat"],
+      "name": "JAgent Plugin Package",
+      "mimeType": "application/x-jagent-plugin",
+      "role": "Viewer"
+    }
+  ],
   "macos": {
     "minimumSystemVersion": "13.0"
   },

@@ -118,6 +118,10 @@ func TestAppPluginHelperProcess(t *testing.T) {
 			case "notify":
 				send("notifications/show", map[string]any{"title": "第一条", "body": "构建完成"})
 				send("notifications/show", map[string]any{"title": "第二条", "body": "应当被限流"})
+			case "models":
+				send("models/list", map[string]any{})
+				send("models/get", map[string]any{"ref": ""})
+				send("models/get", map[string]any{"ref": "claude/claude-sonnet"})
 			}
 		case "lifecycle/deactivate":
 			answer(map[string]any{})

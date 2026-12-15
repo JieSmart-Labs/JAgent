@@ -85,6 +85,23 @@ var pluginChannelMethods = map[string]bool{
 	"sessions/send":      true,
 	"sessions/update":    true,
 	"notifications/show": true,
+	"models/list":        true,
+	"models/get":         true,
+}
+
+// pluginModelEntry 是 models/list 与 models/get 返回的单条大模型元数据。
+// 只包含标识、显示名与能力参数，绝不返回 API Key 或自定义凭据头。
+type pluginModelEntry struct {
+	Ref          string   `json:"ref"`
+	ProviderID   string   `json:"providerId"`
+	ProviderName string   `json:"providerName"`
+	ModelID      string   `json:"modelId"`
+	Name         string   `json:"name"`
+	Protocol     string   `json:"protocol"`
+	Context      int      `json:"context,omitempty"`
+	Output       int      `json:"output,omitempty"`
+	Efforts      []string `json:"efforts,omitempty"`
+	IsDefault    bool     `json:"isDefault"`
 }
 
 // pluginUnsupportedMethods 是协议里出现过、但前期明确不做的会话操作。回
@@ -115,6 +132,14 @@ func pluginChannelGrant(method string) string {
 func (a *App) handlePluginChannel(ctx context.Context, p plugins.Plugin, method string, params json.RawMessage) (any, error) {
 	if pluginUnsupportedMethods[method] {
 		return nil, pluginUnsupportedError(method)
+	}
+	// models/* 是只读的宿主能力查询接口，不返回密钥或用户隐私，已信任运行中
+	// 的插件可直接读取 JAgent 当前配置的大模型列表与默认模型。
+	switch method {
+	case "models/list":
+		return a.pluginModelsList()
+	case "models/get":
+		return a.pluginModelsGet(params)
 	}
 	grant := pluginChannelGrant(method)
 	if grant == "" {
@@ -705,6 +730,127 @@ func decodePluginParams(params json.RawMessage, out any) error {
 	}
 	if err := json.Unmarshal(params, out); err != nil {
 		return &pluginChannelError{code: "invalid_params", message: "参数不是合法 JSON：" + err.Error()}
+	}
+	return nil
+}
+
+// pluginModelsSnapshot 在主线程上采集当前已配置的全部大模型与当前默认模型。
+// 提供商与模型索引只在主线程修改，采集放进 onMainWithin 保证读写不竞争。
+func (a *App) pluginModelsSnapshot() (entries []pluginModelEntry, def *pluginModelEntry, ok bool) {
+	entries = make([]pluginModelEntry, 0)
+	ok = a.onMainWithin(a.pluginMainWaitTime(), func() {
+		defProv, defModel, hasDef := a.selectedModel()
+		for _, p := range a.Providers {
+			pName := DisplayProviderName(p)
+			for _, m := range p.Models {
+				ref := PluginModelRef(p.ID, m.ID)
+				if ref == "" {
+					continue
+				}
+				isDef := hasDef && p.ID == defProv.ID && m.ID == defModel.ID
+				var efforts []string
+				if len(m.Efforts) > 0 {
+					efforts = append([]string(nil), m.Efforts...)
+				}
+				entry := pluginModelEntry{
+					Ref:          ref,
+					ProviderID:   p.ID,
+					ProviderName: pName,
+					ModelID:      m.ID,
+					Name:         DisplayModelName(m),
+					Protocol:     p.Protocol,
+					Context:      m.Context,
+					Output:       m.Output,
+					Efforts:      efforts,
+					IsDefault:    isDef,
+				}
+				entries = append(entries, entry)
+				if isDef && def == nil {
+					copied := entry
+					def = &copied
+				}
+			}
+		}
+	})
+	return entries, def, ok
+}
+
+// pluginModelsList 返回 JAgent 当前配置的大模型列表与默认模型，供插件通过 API
+// 读取而不直接解析 ~/.jagent/config.json。
+func (a *App) pluginModelsList() (any, error) {
+	entries, def, ok := a.pluginModelsSnapshot()
+	if !ok {
+		return nil, &pluginChannelError{code: pluginCodeHostError, message: "读取模型列表超时，主线程正忙"}
+	}
+	return map[string]any{
+		"default": def,
+		"models":  entries,
+	}, nil
+}
+
+// pluginModelsGet 按引用解析一款模型。ref 为空或 "default" 时返回当前默认模型
+// 并标 followDefault=true；指定 ref 不存在时回退到默认模型并标 fallback=true。
+func (a *App) pluginModelsGet(params json.RawMessage) (any, error) {
+	var in struct {
+		Ref string `json:"ref"`
+	}
+	if err := decodePluginParams(params, &in); err != nil {
+		return nil, err
+	}
+	entries, def, ok := a.pluginModelsSnapshot()
+	if !ok {
+		return nil, &pluginChannelError{code: pluginCodeHostError, message: "读取模型信息超时，主线程正忙"}
+	}
+	ref := strings.TrimSpace(in.Ref)
+	if ref == "" || strings.EqualFold(ref, "default") {
+		return map[string]any{
+			"followDefault": true,
+			"model":         def,
+		}, nil
+	}
+	if matched := findPluginModelEntry(entries, ref); matched != nil {
+		return map[string]any{
+			"followDefault": false,
+			"model":         matched,
+		}, nil
+	}
+	return map[string]any{
+		"followDefault": false,
+		"fallback":      true,
+		"model":         def,
+	}, nil
+}
+
+// findPluginModelEntry 按「providerID/modelID」、「providerID:modelID」或纯
+// 「modelID」在快照里匹配模型，与 app.modelByRef 保持同一口径。
+func findPluginModelEntry(entries []pluginModelEntry, ref string) *pluginModelEntry {
+	for i := range entries {
+		if entries[i].Ref == ref {
+			copied := entries[i]
+			return &copied
+		}
+	}
+	var providerID, modelID string
+	matchedSep := false
+	for _, sep := range []string{"/", ":"} {
+		if idx := strings.Index(ref, sep); idx > 0 {
+			providerID = strings.TrimSpace(ref[:idx])
+			modelID = strings.TrimSpace(ref[idx+1:])
+			matchedSep = true
+			break
+		}
+	}
+	if !matchedSep {
+		modelID = ref
+	}
+	for i := range entries {
+		if providerID != "" && entries[i].ProviderID != providerID {
+			continue
+		}
+		if entries[i].ModelID == modelID {
+			copied := entries[i]
+			return &copied
+		}
 	}
 	return nil
 }

@@ -1,0 +1,43 @@
+{
+  "name": "plugin-creator",
+  "version": "1.0.0",
+  "description": "创建、校验与打包 JAgent 插件（.jat），内置规范技能、构建子代理与脚手架工具",
+  "skills": "skills",
+  "agents": "agents",
+  "main": "main.js",
+  "runtime": "node",
+  "settings": [
+    {
+      "key": "outputDir",
+      "type": "path",
+      "title": "默认输出目录",
+      "description": "新建插件与导出 .jat 的默认目录；留空时使用当前工作区",
+      "default": ""
+    },
+    {
+      "key": "defaultRuntime",
+      "type": "string",
+      "title": "默认运行时",
+      "description": "新建插件的默认模板类型：node、exec 或 declarative",
+      "default": "node"
+    },
+    {
+      "key": "model",
+      "type": "model",
+      "title": "辅助模型",
+      "description": "插件创建工作流偏好的大模型，留空跟随 JAgent 默认模型",
+      "default": ""
+    }
+  ],
+  "settingsUI": {
+    "title": "插件创建器",
+    "icon": "puzzle",
+    "inline": true
+  },
+  "mention": {
+    "enabled": true,
+    "description": "创建、校验与打包 JAgent 插件（.jat）",
+    "icon": "puzzle",
+    "prompt": "按 create-plugin 技能规范，优先使用插件创建器的脚手架、校验与 .jat 打包工具完成插件开发。"
+  }
+}

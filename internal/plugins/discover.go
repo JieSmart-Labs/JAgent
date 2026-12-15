@@ -17,6 +17,8 @@ const (
 	ScopeWorkspace Scope = "workspace"
 	// ScopeUser 是 ~/.jagent/plugins。
 	ScopeUser Scope = "user"
+	// ScopeBuiltin 是应用自带的内置插件目录，优先级最低（工作区 > 用户 > 内置）。
+	ScopeBuiltin Scope = "builtin"
 )
 
 // Plugin 是一个被发现出来的插件目录。清单非法时 State 为 StateInvalid，
@@ -68,9 +70,13 @@ func Roots(workspace, home string) []string {
 }
 
 // rootScope 把根目录映射回它所属的层级，供 Plugin.Scope 使用。
-func rootScope(workspace, dir string) Scope {
-	if workspace != "" && filepath.Clean(dir) == filepath.Clean(filepath.Join(workspace, ".jagent", "plugins")) {
+func rootScope(workspace, builtinRoot, dir string) Scope {
+	clean := filepath.Clean(dir)
+	if workspace != "" && clean == filepath.Clean(filepath.Join(workspace, ".jagent", "plugins")) {
 		return ScopeWorkspace
+	}
+	if builtinRoot != "" && clean == filepath.Clean(builtinRoot) {
+		return ScopeBuiltin
 	}
 	return ScopeUser
 }
@@ -83,9 +89,20 @@ func rootScope(workspace, dir string) Scope {
 // 进结果并带 Disabled=true：设置页要能列出它、让用户重新启用。它是否会挡住
 // 用户目录里的同名插件取决于先到先得：停用的是一个具体插件，不是这个名字。
 func Discover(workspace string, roots []string, disabled map[string]bool) []Plugin {
+	return DiscoverWithBuiltin(workspace, "", roots, disabled)
+}
+
+// DiscoverWithBuiltin 在工作区与用户目录之后追加内置插件目录：工作区与用户
+// 目录的同名插件优先胜出，便于二次定制；未覆盖的内置插件默认可用。
+func DiscoverWithBuiltin(workspace, builtinRoot string, roots []string, disabled map[string]bool) []Plugin {
+	allRoots := make([]string, 0, len(roots)+1)
+	allRoots = append(allRoots, roots...)
+	if builtinRoot != "" {
+		allRoots = append(allRoots, builtinRoot)
+	}
 	seen := make(map[string]bool)
 	var out []Plugin
-	for _, root := range roots {
+	for _, root := range allRoots {
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			if !os.IsNotExist(err) {
@@ -113,7 +130,7 @@ func Discover(workspace string, roots []string, disabled map[string]bool) []Plug
 			out = append(out, Plugin{
 				Name:        name,
 				Dir:         dir,
-				Scope:       rootScope(workspace, root),
+				Scope:       rootScope(workspace, builtinRoot, root),
 				Manifest:    manifest,
 				State:       state,
 				Diagnostics: diags,

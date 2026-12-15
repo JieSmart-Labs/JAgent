@@ -186,6 +186,10 @@ func (a *App) SetPluginDisabled(name string, disabled bool) {
 	if disabled {
 		a.stopPluginProc(name)
 		a.RevokePluginGrants(name)
+		if a.SettingsPlugin == name {
+			a.SettingsPlugin = ""
+		}
+		delete(a.PluginSettingsExpanded, name)
 	}
 	// 重扫走完整链路：技能、子代理、MCP、进程表一起对齐。
 	a.LoadPlugins()

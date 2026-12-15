@@ -403,8 +403,43 @@ func Run() {
 		}
 	}()
 	logx.Noticef("app", "starting %s", mygo.App.Name())
+	// 单实例锁：Windows/Linux 上双击 .jat 或再次启动应用时，把命令行参数转交
+	// 给已在运行的实例，避免重复拉起两个主窗口。
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
 	a := app.NewApp()
 	a.Boot()
+	mygo.App.SetOpenFileExtensions("jat")
+	queueOpenJat := func(path string) {
+		if !app.IsPluginPackageFile(path) {
+			return
+		}
+		if a.Win == nil {
+			a.QueueJatInstall(path, false)
+			return
+		}
+		a.Win.Update(func() {
+			defer a.Guard("plugin", "打开 .jat 插件包")()
+			a.Win.Restore()
+			a.Win.Focus()
+			a.QueueJatInstall(path, false)
+		})
+	}
+	mygo.App.OnOpenFile(queueOpenJat)
+	mygo.App.OnSecondInstance(func(args []string, _ string) {
+		if a.Win != nil {
+			a.Win.Update(func() {
+				a.Win.Restore()
+				a.Win.Focus()
+				for _, arg := range args {
+					if app.IsPluginPackageFile(arg) {
+						a.QueueJatInstall(arg, false)
+					}
+				}
+			})
+		}
+	})
 	mygo.App.OnQuit(func() {
 		logx.Noticef("app", "quitting")
 		a.Shutdown()
@@ -446,12 +481,15 @@ func Run() {
 		// 消息通道（Telegram/微信）在后台起轮询，不阻塞窗口。
 		a.StartIM()
 		// 插件进程已由 Boot 起过，这里只补一次：SetWorkspace 可能换过插件，
-		// StartPlugins 幂等。信任弹框要等窗口存在才问，放在这里。
+		// StartPlugins 幂等。信任弹框要等窗口存在才问，放在这里；同时扫描
+		// 插件目录里直接放进来的 .jat 并冲刷冷启动期间收到的 .jat 打开请求。
 		a.StartPlugins()
 		a.RequestPluginTrust()
-		// 拖到窗口上的文件会加入下一条消息，与参考输入卡的行为一致。
+		a.ScanPendingJatInRoots()
+		a.FlushPendingJat()
+		// 拖到窗口上的 .jat 文件直接安装为插件，其他文件加入下一条消息附件。
 		w.OnFileDrop(func(e *mygo.FileDropEvent) {
-			w.Update(func() { a.AddAttachmentPaths(e.Paths) })
+			w.Update(func() { a.HandleDroppedFiles(e.Paths) })
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -471,6 +509,7 @@ func overlays(a *app.App, c *ui.Context, card, plus, permission, model, context,
 	uisettings.View(a, c)
 	uisidebar.RenameDialog(a, c)
 	confirmDialog(a, c)
+	jatInstallDialog(a, c)
 	trustPluginDialog(a, c)
 	grantDialog(a, c)
 	savePromptDialog(a, c)
@@ -501,6 +540,33 @@ func topRightIcons(a *app.App, c *ui.Context, dialog, files ui.Rect, filesOpen b
 		explorerTop = files.Y + inset
 	} else {
 		termRight += size + 4
+	}
+
+	// 插件注册的右上角图标入口排在终端按钮左侧，按声明顺序从左到右排列。
+	pluginEntries := a.PluginEntries(app.PluginEntryTopRight)
+	pluginRight := termRight + size + 4
+	for i := len(pluginEntries) - 1; i >= 0; i-- {
+		entry := pluginEntries[i]
+		active := a.SettingsOpen && a.SettingsPlugin == entry.Name
+		btn := ui.ButtonBase(c).Key("topright-plugin-"+entry.Name).Absolute().
+			Right(pluginRight).Top(termTop).Size(size, size).Radius(kit.RadiusChip).Center().
+			Label(entry.Title).Cursor(ui.CursorPointer).Tooltip(entry.Title)
+		iconToggleState(btn, t, active)
+		btn.Children(func() {
+			color := t.TextMuted
+			if active {
+				color = t.Accent
+			}
+			kit.AppIcon(c, kit.PluginIcon(entry.Icon), 16, color, btn.Hovered())
+		})
+		if btn.Clicked() {
+			if active {
+				a.RequestCloseSettings()
+			} else {
+				a.OpenPluginSettings(entry.Name)
+			}
+		}
+		pluginRight += size + 4
 	}
 
 	term := ui.ButtonBase(c).Key("terminal-toggle").Absolute().

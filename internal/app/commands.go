@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -199,15 +200,65 @@ func (a *App) reloadContext() {
 		pluginPart, len(a.Skills), len(a.Agents), len(a.Instructions), servers))
 }
 
-// commandPlugins 处理 /plugins：无参数时列出插件；reload 时重扫并重载。
+// commandPlugins 处理 /plugins：无参数时列出插件；reload 重扫；install 安装
+// .jat 插件包；pack 把已安装插件打包为 .jat。
 func (a *App) commandPlugins(arg string) {
-	switch strings.ToLower(strings.TrimSpace(arg)) {
-	case "":
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
 		a.addLocalMessage(a.pluginsText())
+		return
+	}
+	sub, rest, _ := strings.Cut(arg, " ")
+	rest = strings.TrimSpace(rest)
+	switch strings.ToLower(sub) {
 	case "reload":
 		a.reloadContext()
+	case "install":
+		if rest == "" {
+			a.addLocalMessage("用法：`/plugins install <路径.jat>`")
+			return
+		}
+		res, err := a.InstallPluginPackage(rest)
+		if err != nil {
+			a.addLocalMessage("安装插件失败：" + err.Error())
+			return
+		}
+		verb := "已安装"
+		if res.Replaced {
+			verb = "已更新"
+		}
+		a.addLocalMessage(fmt.Sprintf("%s插件 **%s** `%s`。", verb, res.Name, res.Version))
+	case "pack":
+		name, outPath, _ := strings.Cut(rest, " ")
+		name = strings.TrimSpace(name)
+		outPath = strings.TrimSpace(outPath)
+		if name == "" {
+			a.addLocalMessage("用法：`/plugins pack <插件名> [输出路径.jat]`")
+			return
+		}
+		if outPath == "" {
+			version := "0.0.0"
+			for _, p := range a.Plugins {
+				if p.Name == name && p.Manifest.Version != "" {
+					version = p.Manifest.Version
+					break
+				}
+			}
+			base := fmt.Sprintf("%s-%s.jat", name, version)
+			if a.WorkspaceRoot != "" {
+				outPath = filepath.Join(a.WorkspaceRoot, base)
+			} else {
+				outPath = base
+			}
+		}
+		info, err := a.PackPlugin(name, outPath)
+		if err != nil {
+			a.addLocalMessage("打包插件失败：" + err.Error())
+			return
+		}
+		a.addLocalMessage(fmt.Sprintf("已打包插件 **%s** 到 `%s`（%d 个文件）。", name, ensureJatExt(outPath), info.Files))
 	default:
-		a.addLocalMessage("用法：`/plugins` 列出插件，`/plugins reload` 重新扫描并重载。")
+		a.addLocalMessage("用法：`/plugins` 列出插件，`/plugins reload` 重新扫描，`/plugins install <路径.jat>` 安装插件，`/plugins pack <插件名> [输出路径.jat]` 打包插件。")
 	}
 }
 

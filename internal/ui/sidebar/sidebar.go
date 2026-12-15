@@ -47,6 +47,7 @@ func Sidebar(a *app.App, c *ui.Context) {
 		})
 
 		ui.Divider(c).Margin(4, 6)
+		sidebarPluginEntries(a, c)
 		sidebarSettingsRow(a, c)
 	})
 }
@@ -159,9 +160,26 @@ func sidebarAddProjectRow(a *app.App, c *ui.Context) {
 	}
 }
 
+// sidebarPluginEntries 渲染在左侧导航栏注册了入口的插件项。点选后直接打开
+// 该插件的设置页；未声明 sidebar 入口的插件不占位。
+func sidebarPluginEntries(a *app.App, c *ui.Context) {
+	entries := a.PluginEntries(app.PluginEntrySidebar)
+	if len(entries) == 0 {
+		return
+	}
+	for _, entry := range entries {
+		selected := a.SettingsOpen && a.SettingsPlugin == entry.Name
+		row := kit.NavRow(c.Key("sidebar-plugin-"+entry.Name), kit.PluginIcon(entry.Icon), entry.Title, selected)
+		if row.Clicked() {
+			a.OpenPluginSettings(entry.Name)
+		}
+	}
+}
+
 // sidebarSettingsRow 是侧栏底部的设置入口。
 func sidebarSettingsRow(a *app.App, c *ui.Context) {
-	row := kit.NavRow(c, kit.IconSettings, "设置", a.SettingsOpen)
+	selected := a.SettingsOpen && a.SettingsPlugin == ""
+	row := kit.NavRow(c, kit.IconSettings, "设置", selected)
 	if row.Clicked() {
 		a.OpenSettings()
 	}

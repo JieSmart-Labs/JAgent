@@ -62,6 +62,12 @@ type ProcessOptions struct {
 	ActivateTimeout time.Duration
 	// DeactivateTimeout 覆盖关闭通知的等待上限；零值用 DeactivateTimeout。
 	DeactivateTimeout time.Duration
+	// Settings 是插件声明设置项的当前生效值（已与默认值合并）。它在
+	// lifecycle/activate 的参数里以 settings 交给插件；nil 时不带该键。
+	Settings map[string]any
+	// SettingsFile 是插件设置文件路径。插件可以自己读写它来改设置，宿主
+	// 在下次激活时读到新值。空串时不带 settingsFile 键。
+	SettingsFile string
 	// commandLine 覆盖按 runtime 推导出的完整命令行（第一个元素是程序，
 	// 其余是参数）。它仅供同包测试注入回显进程，会绕过 main/runtime 校验，
 	// 因此不导出；生产调用点无法设置它。
@@ -201,6 +207,14 @@ func (p *Process) startAttempt(ctx context.Context, gen int) error {
 		"name":    name,
 		"version": p.plugin.Manifest.Version,
 		"root":    p.plugin.Dir,
+	}
+	// 设置项只在插件声明过时才带：没声明 settings 的插件收到一个空对象反而
+	// 会让作者以为「宿主有东西没给」，带上声明项的完整值更明确。
+	if len(p.plugin.Manifest.Settings) > 0 {
+		params["settings"] = p.opts.Settings
+	}
+	if p.opts.SettingsFile != "" {
+		params["settingsFile"] = p.opts.SettingsFile
 	}
 	if err := transport.Request(activateCtx, "lifecycle/activate", params, nil); err != nil {
 		logx.Errorf("plugin", "%s activate failed: %s", name, logx.SafeError(err))

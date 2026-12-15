@@ -653,6 +653,10 @@ func completionRow(a *app.App, c *ui.Context, i int, item app.CompletionItem) ui
 				ui.Text(c, item.Detail).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 			}
 		})
+		if (item.Tag == app.PluginTag || item.Tag == "Agent") && item.Category != "" {
+			ui.Text(c, item.Category).FontSize(kit.TextMeta).TextColor(t.TextMuted).
+				Padding(1, 6).Radius(kit.RadiusMicro).Background(t.SurfaceHover.Alpha(0.45)).Shrink(0)
+		}
 	})
 	if i == a.Completion.Index {
 		row.ScrollIntoView()
@@ -674,6 +678,8 @@ func completionIcon(item app.CompletionItem, t *ui.Theme) (kit.Icon, ui.Color) {
 	switch item.Tag {
 	case app.SessionTag:
 		return kit.IconMessageSquareDot, kit.BrandAccent(t)
+	case app.PluginTag:
+		return kit.PluginIcon(item.Icon), kit.BrandAccent(t)
 	case "Agent":
 		return kit.IconFeather, kit.BrandAccent(t)
 	}

@@ -174,7 +174,11 @@ func (a *App) StartPlugins() {
 // startPlugin 起一个插件进程并挂上工具通道。启动失败只记日志：一个坏插件
 // 不能拦住应用启动，它的状态停在 failed，/plugins 里能看到。
 func (a *App) startPlugin(p plugins.Plugin) {
-	proc := plugins.NewProcess(p, plugins.ProcessOptions{Workspace: a.WorkspaceRoot})
+	proc := plugins.NewProcess(p, plugins.ProcessOptions{
+		Workspace:    a.WorkspaceRoot,
+		Settings:     a.pluginSettingsFor(p),
+		SettingsFile: plugins.SettingsFile(a.HomeDir, p.Name),
+	})
 	chs := plugins.NewTools(proc)
 	rt := &pluginRuntime{plugin: p, proc: proc, tools: chs, hooks: plugins.NewHooks(proc)}
 	chs.OnToolsChanged(func() { a.onPluginToolsChanged(p.Name) })

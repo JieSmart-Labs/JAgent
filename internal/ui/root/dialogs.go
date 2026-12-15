@@ -119,6 +119,34 @@ func trustPluginDialog(a *app.App, c *ui.Context) {
 	}
 }
 
+// jatInstallDialog 是自动识别到 .jat 插件包时的安装确认框（来自双击打开、
+// Dock 拖放、命令行启动或直接放进插件目录的 .jat 文件）。包校验失败时只给
+// 「关闭」说明原因；有效包默认按钮为「取消」，用户确认后才解包安装。
+func jatInstallDialog(a *app.App, c *ui.Context) {
+	if !a.JatPromptOpen {
+		return
+	}
+	if a.JatPromptErr != "" {
+		choice := ui.AlertDialogWith(c, &a.JatPromptOpen, a.JatInstallTitle(), a.JatInstallMessage(),
+			ui.AlertButton{Label: "关闭"},
+		)
+		if choice == 0 || choice == ui.AlertDismissed {
+			a.ResolveJatInstall(false)
+		}
+		return
+	}
+	choice := ui.AlertDialogWith(c, &a.JatPromptOpen, a.JatInstallTitle(), a.JatInstallMessage(),
+		ui.AlertButton{Label: "取消"},
+		ui.AlertButton{Label: a.JatInstallConfirmLabel()},
+	)
+	switch choice {
+	case 1:
+		a.ResolveJatInstall(true)
+	case 0, ui.AlertDismissed:
+		a.ResolveJatInstall(false)
+	}
+}
+
 // grantDialog 是插件宿主通道的授权确认框。默认按钮是「不允许」：没被看着
 // 的时候不该有插件读到会话。Escape 与点外部都按不允许处理，与默认按钮一致。
 // 文案由 app 层给出，按 spec 第 9 节写清 grants 只约束宿主通道。

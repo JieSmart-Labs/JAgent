@@ -91,11 +91,16 @@ func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef
 	epoch := a.ChatEpoch
 	a.persistExchange(user, assistant)
 
+	namedPlugins := a.NamedPluginsFromText(text)
+	namedSkills = a.mergePluginSkills(namedSkills, namedPlugins)
 	turn, ok := a.newTurn(namedSkills, refs)
 	if !ok {
 		logx.Eventf("chat", "send conversation=%s: no provider configured", a.Chat.ID)
 		a.failAssistant(epoch, assistant, "没有可用的模型提供商。请在设置 → 模型里添加提供商和模型。")
 		return
+	}
+	if mentionPrompt := a.PluginMentionPrompt(namedPlugins); mentionPrompt != "" {
+		turn.system += mentionPrompt
 	}
 
 	history := a.RequestHistory(assistant)

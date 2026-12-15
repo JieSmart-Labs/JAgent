@@ -37,6 +37,9 @@
 | `runtime` | 只接受 `node` / `exec`；`main` 与 `runtime` 必须同时给出 |
 | `grants` | 只接受 `sessions.read` / `sessions.write` / `notifications` |
 | `hooks` | 只接受 7 个事件名（见「Hook 通道」）；未知事件判非法，重复项去重保留首次顺序 |
+| `settings` | 插件声明的自有设置项，类型支持 `string` / `bool` / `int` / `path` / `model`（`model` 空串表示跟随 JAgent 默认模型，非空为 `提供商ID/模型ID`） |
+| `settingsUI` | 可选：`title`（缺省插件名）、`icon`（`kit.PluginIcon` 白名单名，缺省 `puzzle`）、`entries`（`settings` / `sidebar` / `topRight` 任意子集，未知项判非法）、`inline`（是否在「设置 → 插件」项内展示可展开设置，未写时按是否有 `settings` 自动决定） |
+| `mention` | 可选：控制插件是否允许在输入框中通过 `@` 唤出补全列表并被点名使用（默认关闭）。支持布尔值 `true`/`false` 或对象 `{enabled?, name?, description?, icon?, prompt?}`；被 `@` 点名时自动并入插件自身技能并把 `prompt` 与插件工具名注入系统提示 |
 | `engines.jagent` | 只支持 `^x.y.z`（同主版本且不低于）与精确 `x.y.z`；不符时状态是 `incompatible`，组件不加载 |
 
 诊断的 `Field` 是清单里的字段路径（如 `mcpServers.demo.command`），`Problem` 是中文原因。调用方只按 `State` 决定是否使用组件，不使用 `Manifest` 里可能残留的字段。
@@ -122,6 +125,9 @@
 - **审计**：每次批准或撤销写一条 `logx.Noticef`，只有插件名与 grant，不含会话标题、消息正文或通知正文。授权框文案在 `app.PluginGrantMessage` / `PluginGrantTitle`，按 spec 第 9 节写清「grant 只控制宿主通道，不改变插件进程已有的文件与网络权限」。
 - **来源标注**：`sessions/send` 写入的消息 `Source = "plugin:<插件名>"`；`internal/ui/chat` 对它按用户气泡渲染，并在气泡上方加一行「来自插件 <名>」。正文以 `[进行中]` / `[完成]` / `[失败]` 开头时改渲染成一行状态卡（图标 + 状态 + 可点链接），不出复制与编辑按钮。`internal/chat/RequestHistory` 按 `plugin:` 来源跳过，插件消息不进模型上下文。
 - **两阶段进度**：`sessions/send` 的返回值带 `messageId`；`sessions/update`（同样用 `sessions.write`）按它原地改写正文。`pluginSessionsUpdate` 校验 `Source == "plugin:<插件名>"`，别的插件或用户的消息一律拒绝（码 `not_owner`）。改写必须同时清空 `Parts`（`applyPluginText`）：`ConversationByID` 会用 `Parts` 重建 `Text`，只改 `Text` 会被下次读库覆盖回去。
+- **大模型列表 API**：`models/list` 与 `models/get` 提供 JAgent 当前配置的大模型元数据与默认模型（不含任何 API Key 或凭据），插件通过 JSON-RPC 读取，不需要也不能直接解析 `~/.jagent/config.json`。`models/get` 的 `ref` 为空或 `"default"` 时跟随当前默认模型，指定引用不存在时自动回退默认并标 `fallback: true`。
+- **`.jat` 打包与安装**：`package.go` 提供 `Pack` / `InspectPackage` / `InstallPackage`，强制 `.jat` 后缀（ZIP 格式，保留 POSIX 可执行权限位，拒绝路径穿越与符号链接，先解包到临时目录校验清单再原子替换）；app 侧在 `internal/app/plugin_package.go` 提供图形安装/打包对话框、窗口拖放 `.jat` 安装、操作系统级 `.jat` 文件关联（`mygo.json` 的 `fileAssociations` + `OnOpenFile` / `OnSecondInstance` 单实例冷热启动队列）、插件目录直放 `.jat` 扫描询问确认框（同意安装后源 `.jat` 移至废纸篓，拒绝后同会话不再重复追问），以及 `/plugins install`、`/plugins pack` 命令，另在 `cmd/jat` 提供独立打包/检视/安装命令行工具。
+- **内置插件（`ScopeBuiltin`）**：`builtin.go` 通过 `//go:embed all:builtin` 随应用自带官方内置插件（当前为 `plugin-creator`，包含 `plugin.json`、`main.js` 四个 Node 工具、`skills/create-plugin/SKILL.md` 与 `agents/plugin-builder.md`）。`Boot()` 调 `EnsureBuiltinPlugins` 同步释放到 `~/.jagent/builtin-plugins`（按 SHA-256 戳记增量跳过），`DiscoverWithBuiltin` 按「工作区 > 用户 > 内置」优先级扫描；内置插件支持停用、展开设置与打包导出，不可卸载。
 
 ## 测试
 
