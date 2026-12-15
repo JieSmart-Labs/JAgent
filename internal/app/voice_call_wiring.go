@@ -12,57 +12,88 @@ import (
 	"jagent/internal/voice/turndetector"
 )
 
+// callSpeakerAvailable 报告当前平台能否语音合成；测试用它覆盖以验证「只能听
+// 不能回答」的降级路径。
+var callSpeakerAvailable = speaker.Available
+
 // appListener 把系统语音识别的中间结果接成通话的听写器。
 //
-// 识别是阻塞调用：它一直录到 Stop 或出错。通话挂断时 ctx 被取消，识别器
-// 拿到取消后丢弃结果收尾；下一次说话由新一轮 Listen 重新起一次识别。
+// 识别是阻塞调用：它一直录到 Stop、识别器单段收尾或出错。通话挂断时 ctx
+// 被取消，识别器拿到取消后丢弃结果收尾；单段正常结束或未听清且通话仍开着
+// 时，循环重新起一次识别，避免听写协程静默退出。
 type appListener struct {
-	a *App
+	rec    VoiceRecognizer
+	device string
+	locale string
 }
 
-// Listen 起一次识别，把中间结果交给 onPartial，直到 ctx 结束或识别器报错。
+// Listen 持续起识别并把中间结果交给 onPartial，直到 ctx 结束或识别器报错。
 func (l appListener) Listen(ctx context.Context, onPartial func(text string)) error {
-	if l.a.Voice == nil {
+	if l.rec == nil {
 		return errors.New("当前平台没有可用的语音识别")
 	}
 	opts := asr.Options{
-		DeviceID: l.a.VoiceDevice,
-		Locale:   l.a.VoiceLocale,
+		DeviceID: l.device,
+		Locale:   l.locale,
 		// 通话必须开回声消除：扬声器在放模型的回答，不收掉就会把自己的
 		// 话当成用户在抢话。
 		EchoCancellation: true,
 	}
-	_, err := l.a.Voice.Transcribe(ctx, opts, func(text string) {
-		// 中间结果是判停的唯一输入，也是排查「拨通但听不到」的第一手证据：
-		// 没有这一行说明音频根本没进识别器，而不是判停或播报的问题。
-		logx.Debugf("voice", "call partial runes=%d", len([]rune(text)))
-		onPartial(text)
-	})
-	// 没有听清、设备暂时不可用都不是通话层面的错误：用户可能只是没说话。
-	if err == nil || errors.Is(err, asr.ErrNoSpeech) || errors.Is(err, context.Canceled) {
-		return ctx.Err()
+	for ctx.Err() == nil {
+		started := time.Now()
+		_, err := l.rec.Transcribe(ctx, opts, func(text string) {
+			// 中间结果是判停的唯一输入，也是排查「拨通但听不到」的第一手证据：
+			// 没有这一行说明音频根本没进识别器，而不是判停或播报的问题。
+			logx.Debugf("voice", "call partial runes=%d", len([]rune(text)))
+			onPartial(text)
+		})
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return ctx.Err()
+		}
+		// 没有听清或识别器自行分段收尾都不是通话层面的错误：用户可能只是没
+		// 说话或一句话自然结束，继续下一轮听写。
+		if err != nil && !errors.Is(err, asr.ErrNoSpeech) {
+			return errors.New(voiceASRError("语音通话", err))
+		}
+		// 若底层瞬间返回（例如异常空转），稍等片刻再重试，避免吃满 CPU。
+		if time.Since(started) < 100*time.Millisecond {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
 	}
-	return err
+	return ctx.Err()
 }
 
 // StartVoiceCall 开始语音通话。它不要求先有 provider：没有配置模型时
 // 通话会以一条可读提示说明，而不是静默失败。
+//
+// 无法打开通话（选了离线引擎 sherpa、平台没有系统识别或启动失败）时，通话
+// 浮层不会出现，原因写进输入卡的语音提示（voiceNote）并记日志，避免点下
+// 「语音通话」后毫无反馈。
 func (a *App) StartVoiceCall() {
 	if a.Call != nil && a.Call.Active() {
 		return
 	}
 	if a.VoiceEngine == EngineSherpa {
-		a.CallNote = "语音通话需要流式识别，sherpa 只能整段离线识别。请在设置 → 语音里改用系统识别。"
+		a.CallNote = ""
+		a.voiceNote = "语音通话需要流式识别，sherpa 只能整段离线识别。请在设置 → 语音里改用系统识别。"
+		logx.Warnf("voice", "call rejected: engine=sherpa")
 		return
 	}
 	if a.Voice == nil {
-		a.CallNote = "当前平台没有可用的语音识别，无法开始通话。"
+		a.CallNote = ""
+		a.voiceNote = "当前平台没有可用的语音识别，无法开始通话。"
+		logx.Warnf("voice", "call rejected: no recognizer")
 		return
 	}
-	if !speaker.Available() {
-		a.CallNote = "当前平台没有可用的语音合成，通话只能听不能回答。"
+	callNote := ""
+	hasSpeaker := callSpeakerAvailable()
+	if !hasSpeaker {
+		callNote = "当前平台没有可用的语音合成，通话只能听不能回答。"
 	}
-	a.CallNote = ""
 
 	opts := CallOptions{
 		Detector: turndetector.Options{
@@ -93,24 +124,39 @@ func (a *App) StartVoiceCall() {
 		},
 	}
 
-	call := NewCall(opts, appListener{a: a}, a.runCallTalk, nil)
-	// 播报器要用通话自己的回调建：它回报的「播到第几句」正是打断续播的
-	// 依据。
-	spOpts := call.SpeakerOptions()
-	spOpts.Voice = a.VoiceCallVoice
-	sp := speaker.New(spOpts)
-	call.SetSpeaker(sp)
+	// 识别器引用、设备与语言在主线程取快照再交给后台监听协程，避免与设置页竞争。
+	lis := appListener{
+		rec:    a.Voice,
+		device: a.VoiceDevice,
+		locale: a.VoiceLocale,
+	}
+	call := NewCall(opts, lis, a.runCallTalk, nil)
+	var sp *speaker.Speaker
+	if hasSpeaker {
+		// 播报器要用通话自己的回调建：它回报的「播到第几句」正是打断续播的
+		// 依据。没有语音合成的平台不构造播报器，保持只听不说。
+		spOpts := call.SpeakerOptions()
+		spOpts.Voice = a.VoiceCallVoice
+		sp = speaker.New(spOpts)
+		call.SetSpeaker(sp)
+	}
 
 	a.Call = call
-	a.CallNote = ""
+	a.CallNote = callNote
+	a.voiceNote = ""
 	if err := call.Start(); err != nil {
 		a.Call = nil
-		_ = sp.Close()
-		a.CallNote = err.Error()
+		if sp != nil {
+			_ = sp.Close()
+		}
+		a.CallNote = ""
+		a.voiceNote = err.Error()
 		logx.Warnf("voice", "call start: %v", logx.SafeError(err))
 		return
 	}
-	logx.Noticef("voice", "call opened")
+	a.CallPhase = CallListening
+	a.CallPartial = ""
+	logx.Noticef("voice", "call opened speaker=%v", hasSpeaker)
 }
 
 // StopVoiceCall 挂断通话并释放播报器。
@@ -125,6 +171,7 @@ func (a *App) StopVoiceCall() {
 	a.Call = nil
 	a.CallPhase = CallIdle
 	a.CallPartial = ""
+	a.CallNote = ""
 	logx.Noticef("voice", "call closed")
 }
 
@@ -152,7 +199,11 @@ func (a *App) appendCallMessage(role ChatRole, text string) {
 // 它与工作回合并行：工作回合跑工具时这一条照样能答。工作回合的正文不经过
 // 这里，由 SpeakWork 单独排进播报。
 func (a *App) runCallTalk(ctx context.Context, text string, emit func(sentence string)) error {
-	turn, ok := a.callTurn()
+	var turn turnContext
+	var ok bool
+	a.onMainSync(func() {
+		turn, ok = a.callTurn()
+	})
 	if !ok {
 		err := errors.New("没有可用的模型提供商，请先在设置 → 模型里添加。")
 		a.onMain(func() { a.CallNote = err.Error() })

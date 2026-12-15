@@ -674,23 +674,11 @@ func (a *App) finishVoice(seq uint64, res asr.Result, err error) {
 	a.voiceStartedAt = time.Time{}
 
 	if err != nil {
-		switch {
-		case errors.Is(err, asr.ErrNotStandalone):
-			a.voiceNote = "语音输入需要在独立的应用里运行。请从访达双击 JAgent 启动，而不是在终端里喊它。"
-		case errors.Is(err, asr.ErrNoSpeech):
-			a.voiceNote = "没有听清，再说一次试试。"
-		case errors.Is(err, asr.ErrPermission):
-			a.voiceNote = "麦克风或语音识别权限被拒绝，请在系统设置里允许 JAgent。"
-		case errors.Is(err, asr.ErrNoDevice):
-			a.voiceNote = "找不到可用的麦克风。"
-		case errors.Is(err, asr.ErrLocale):
-			a.voiceNote = "这个语言还没有语音包，请在设置的「语音」里换一种语言。"
-		case errors.Is(err, context.Canceled):
+		if errors.Is(err, context.Canceled) {
 			// 应用退出或用户放弃，不打扰。
 			return
-		default:
-			a.voiceNote = "语音识别失败：" + err.Error()
 		}
+		a.voiceNote = voiceASRError("语音输入", err)
 		logx.Warnf("voice", "recognize after %v: %v", elapsed, logx.SafeError(err))
 		return
 	}
@@ -704,6 +692,25 @@ func (a *App) finishVoice(seq uint64, res asr.Result, err error) {
 	a.insertAtCaret(text)
 	a.FocusComposer = true
 	logx.Noticef("voice", "recognized %d chars in %v via %s", len([]rune(text)), elapsed, res.Engine)
+}
+
+// voiceASRError 把系统识别器返回的平台错误翻译成面向用户的中文提示；subject
+// 区分「语音输入」与「语音通话」两条入口。
+func voiceASRError(subject string, err error) string {
+	switch {
+	case errors.Is(err, asr.ErrNotStandalone):
+		return subject + "需要在独立的应用里运行。请从访达双击 JAgent 启动，而不是在终端里喊它。"
+	case errors.Is(err, asr.ErrNoSpeech):
+		return "没有听清，再说一次试试。"
+	case errors.Is(err, asr.ErrPermission):
+		return "麦克风或语音识别权限被拒绝，请在系统设置里允许 JAgent。"
+	case errors.Is(err, asr.ErrNoDevice):
+		return "找不到可用的麦克风。"
+	case errors.Is(err, asr.ErrLocale):
+		return "这个语言还没有语音包，请在设置的「语音」里换一种语言。"
+	default:
+		return "语音识别失败：" + err.Error()
+	}
 }
 
 // insertAtCaret 把识别出的文本插到输入框的光标处，两侧按需补空格，让前后

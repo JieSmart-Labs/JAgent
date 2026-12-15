@@ -408,8 +408,9 @@ func (c *Call) checkResume(at time.Time) {
 	c.mu.Lock()
 	resume := c.running && c.interrupted && at.After(c.resumeAt)
 	from := c.resumeFrom
+	sp := c.speaker
 	var rest []string
-	if resume && c.current != nil && from < len(c.current.sentences) {
+	if resume && sp != nil && c.current != nil && from < len(c.current.sentences) {
 		rest = append(rest, c.current.sentences[from:]...)
 	}
 	if resume {
@@ -424,7 +425,7 @@ func (c *Call) checkResume(at time.Time) {
 	c.detector.SetSpeaking(true)
 	c.mu.Unlock()
 	c.setPhase(CallSpeaking)
-	c.speaker.Speak(rest)
+	sp.Speak(rest)
 }
 
 // deliver 触发一轮对话，把它的输出接进播报。
@@ -536,7 +537,7 @@ func (c *Call) tickLoop(ctx context.Context, seq uint64) {
 			return
 		}
 		c.mu.Unlock()
-		c.applyEvent(c.Tick(now), now)
+		c.Tick(now)
 	}
 }
 

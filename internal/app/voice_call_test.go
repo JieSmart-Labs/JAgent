@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"jagent/internal/asr"
 	"jagent/internal/voice/speaker"
 	"jagent/internal/voice/turndetector"
 )
@@ -600,4 +601,134 @@ func TestCallTalkEmitFullText(t *testing.T) {
 		_, total := c.Speech()
 		return total == 2
 	}, "two sentences queued once each")
+}
+
+// scriptRecognizer 是给 appListener 用的脚本识别器：每次 Transcribe 依次执行
+// steps 里的函数，直到耗尽后阻塞等 ctx 取消。
+type scriptRecognizer struct {
+	mu    sync.Mutex
+	steps []func(ctx context.Context, onPartial func(string)) error
+}
+
+func (s *scriptRecognizer) Devices() ([]asr.Device, error) { return nil, nil }
+func (s *scriptRecognizer) Status(context.Context, string) (asr.Status, error) {
+	return asr.Status{Engine: asr.EngineApple, Ready: true}, nil
+}
+func (s *scriptRecognizer) Stop() error { return nil }
+func (s *scriptRecognizer) Transcribe(ctx context.Context, _ asr.Options, onPartial func(string)) (asr.Result, error) {
+	s.mu.Lock()
+	var fn func(context.Context, func(string)) error
+	if len(s.steps) > 0 {
+		fn = s.steps[0]
+		s.steps = s.steps[1:]
+	}
+	s.mu.Unlock()
+	if fn != nil {
+		return asr.Result{}, fn(ctx, onPartial)
+	}
+	<-ctx.Done()
+	return asr.Result{}, ctx.Err()
+}
+
+// TestStartVoiceCallRejections 验证无法开启通话（选了 sherpa 或缺少识别器）时，
+// 原因写进输入卡的 VoiceNote 而不是丢进看不见的 CallNote。
+func TestStartVoiceCallRejections(t *testing.T) {
+	a := zzCoverApp(t)
+	a.Voice = &scriptRecognizer{}
+	a.VoiceEngine = EngineSherpa
+	a.StartVoiceCall()
+	if a.CallActive() {
+		t.Fatal("sherpa must not start voice call")
+	}
+	if !strings.Contains(a.VoiceNote(), "sherpa") {
+		t.Fatalf("VoiceNote = %q, want sherpa guidance", a.VoiceNote())
+	}
+	if a.CallNote != "" {
+		t.Fatalf("CallNote = %q, want empty when call did not open", a.CallNote)
+	}
+
+	a.VoiceEngine = EngineApple
+	a.Voice = nil
+	a.StartVoiceCall()
+	if a.CallActive() {
+		t.Fatal("nil recognizer must not start voice call")
+	}
+	if !strings.Contains(a.VoiceNote(), "没有可用的语音识别") {
+		t.Fatalf("VoiceNote = %q, want no-recognizer guidance", a.VoiceNote())
+	}
+	if a.CallNote != "" {
+		t.Fatalf("CallNote = %q, want empty when call did not open", a.CallNote)
+	}
+}
+
+// TestStartVoiceCallWithoutSpeakerPreservesNote 验证没有语音合成的平台上通话
+// 仍可开启（只听不说），浮层上的 CallNote 不会被误清空，挂断后清理干净。
+func TestStartVoiceCallWithoutSpeakerPreservesNote(t *testing.T) {
+	orig := callSpeakerAvailable
+	callSpeakerAvailable = func() bool { return false }
+	defer func() { callSpeakerAvailable = orig }()
+
+	a := zzCoverApp(t)
+	a.Voice = &scriptRecognizer{}
+	a.VoiceEngine = EngineApple
+	a.voiceNote = "旧的拒绝提示"
+
+	a.StartVoiceCall()
+	defer a.StopVoiceCall()
+	if !a.CallActive() {
+		t.Fatal("call must open in listen-only mode")
+	}
+	if a.Call.SpeakerRef() != nil {
+		t.Fatal("speaker must stay nil when unavailable")
+	}
+	if !strings.Contains(a.CallNote, "只能听不能回答") {
+		t.Fatalf("CallNote = %q, want listen-only notice", a.CallNote)
+	}
+	if a.VoiceNote() != "" {
+		t.Fatalf("VoiceNote = %q, want cleared after call opens", a.VoiceNote())
+	}
+	a.StopVoiceCall()
+	if a.CallNote != "" {
+		t.Fatalf("CallNote = %q, want cleared after hangup", a.CallNote)
+	}
+}
+
+// TestCallCheckResumeWithoutSpeakerDoesNotPanic 验证无播报器（只听不说）时
+// 发生假打断并越过恢复窗口不会空指针崩溃。
+func TestCallCheckResumeWithoutSpeakerDoesNotPanic(t *testing.T) {
+	c, _, _ := newTestCall(t, nil)
+	defer c.Stop()
+	if err := c.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	c.PushSpeech(&utterance{}, "第一句。第二句。")
+	base := time.Now()
+	c.Partial("等一下", base)
+	c.Tick(base.Add(callResumeDelay + 100*time.Millisecond))
+}
+
+// TestAppListenerTranslatesErrorsAndLoops 验证听写器在 ErrNoSpeech 与单段
+// 正常结束时继续听写，遇到平台错误时翻译成可读中文。
+func TestAppListenerTranslatesErrorsAndLoops(t *testing.T) {
+	rec := &scriptRecognizer{
+		steps: []func(context.Context, func(string)) error{
+			func(context.Context, func(string)) error { return asr.ErrNoSpeech },
+			func(_ context.Context, onPartial func(string)) error {
+				onPartial("你好")
+				return nil
+			},
+			func(context.Context, func(string)) error { return asr.ErrNotStandalone },
+		},
+	}
+	var partials []string
+	lis := appListener{rec: rec}
+	err := lis.Listen(context.Background(), func(text string) {
+		partials = append(partials, text)
+	})
+	if len(partials) != 1 || partials[0] != "你好" {
+		t.Fatalf("partials = %v, want [你好]", partials)
+	}
+	if err == nil || !strings.Contains(err.Error(), "语音通话需要在独立的应用里运行") {
+		t.Fatalf("err = %v, want translated standalone error", err)
+	}
 }

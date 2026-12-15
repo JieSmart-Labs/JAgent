@@ -231,3 +231,78 @@ func TestVoiceButtonPlacement(t *testing.T) {
 		t.Fatalf("mic at %v should sit between model %v and send %v", mic, model, send)
 	}
 }
+
+// TestPlusMenuVoiceCallRejectedWithSherpa 验证选了 sherpa 引擎时点加号菜单里的
+// 「语音通话」会在输入卡上弹出可读提示且可关闭，而不是关掉菜单后毫无反馈。
+func TestPlusMenuVoiceCallRejectedWithSherpa(t *testing.T) {
+	a, tt := newTester(t)
+	a.Voice = newFakeVoice()
+	a.VoiceEngine = app.EngineSherpa
+
+	click(t, tt, "添加")
+	click(t, tt, "语音通话")
+	tt.Frame()
+	if a.CallActive() {
+		t.Fatal("call must not open with sherpa")
+	}
+	if !contains(a.VoiceNote(), "sherpa") {
+		t.Fatalf("VoiceNote = %q, want sherpa prompt", a.VoiceNote())
+	}
+	if !tt.HasText(a.VoiceNote()) {
+		t.Fatalf("composer did not render voice call prompt; texts %q", tt.Texts())
+	}
+	click(t, tt, "关闭提示")
+	tt.Frame()
+	if a.VoiceNote() != "" {
+		t.Fatalf("VoiceNote = %q after dismiss", a.VoiceNote())
+	}
+}
+
+// TestPlusMenuVoiceCallRejectedWithoutRecognizer 验证缺少系统识别时点「语音通话」
+// 会在输入卡上给出明确提示。
+func TestPlusMenuVoiceCallRejectedWithoutRecognizer(t *testing.T) {
+	a, tt := newTester(t)
+	a.Voice = nil
+	a.VoiceEngine = app.EngineApple
+
+	click(t, tt, "添加")
+	click(t, tt, "语音通话")
+	tt.Frame()
+	if a.CallActive() {
+		t.Fatal("call must not open without recognizer")
+	}
+	if !tt.HasText("当前平台没有可用的语音识别，无法开始通话。") {
+		t.Fatalf("composer did not render no-recognizer prompt; texts %q", tt.Texts())
+	}
+}
+
+// TestPlusMenuVoiceCallOpensOverlayAndHangup 验证系统识别可用时点「语音通话」会
+// 清除旧提示、打开通话浮层并显示「在听」「挂断」，点「挂断」后收起浮层。
+func TestPlusMenuVoiceCallOpensOverlayAndHangup(t *testing.T) {
+	a, tt := newTester(t)
+	a.Voice = newFakeVoice()
+	// 先触发一次 sherpa 拒绝，确认切回系统识别再开通话时会把旧提示清掉。
+	a.VoiceEngine = app.EngineSherpa
+	a.StartVoiceCall()
+	a.VoiceEngine = app.EngineApple
+	tt.Frame()
+
+	click(t, tt, "添加")
+	click(t, tt, "语音通话")
+	defer a.StopVoiceCall()
+	tt.Frame()
+	if !a.CallActive() {
+		t.Fatal("call did not open")
+	}
+	if a.VoiceNote() != "" {
+		t.Fatalf("VoiceNote = %q, want cleared after call opens", a.VoiceNote())
+	}
+	if !tt.HasText("在听") || !tt.HasText("挂断") {
+		t.Fatalf("call overlay missing expected text; texts %q", tt.Texts())
+	}
+	click(t, tt, "挂断")
+	tt.Frame()
+	if a.CallActive() {
+		t.Fatal("call stayed active after hangup")
+	}
+}

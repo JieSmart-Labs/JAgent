@@ -421,8 +421,9 @@ type App struct {
 	voiceStop chan struct{}
 
 	// 语音通话：Call 是听、判、播的循环，nil 表示没开；CallPhase 与
-	// CallPartial 是浮层要显示的状态与正在识别的文字，CallNote 是一句可关闭
-	// 的说明（平台不支持、模型没配之类）。
+	// CallPartial 是浮层要显示的状态与正在识别的文字，CallNote 是通话开启后
+	// 在浮层里显示的说明（平台不支持播报、听写或模型出错）；未开启时无法启动
+	// 的原因写进 voiceNote 显示在输入卡上。
 	Call        *Call
 	CallPhase   CallPhase
 	CallPartial string

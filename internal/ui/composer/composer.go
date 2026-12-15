@@ -97,7 +97,8 @@ func planBadge(a *app.App, c *ui.Context) {
 	})
 }
 
-// voiceNote 显示语音输入最近一次失败或空结果的原因，带关闭钮。成功时不占位。
+// voiceNote 显示语音输入最近一次失败或空结果、以及语音通话无法开启的原因，
+// 带关闭钮。没有提示时不占位。
 func voiceNote(a *app.App, c *ui.Context) {
 	note := a.VoiceNote()
 	if note == "" {
