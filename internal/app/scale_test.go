@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -100,12 +101,21 @@ func TestWindowSizeFitsWorkArea(t *testing.T) {
 	}
 }
 
-// TestUIScaleIndexRoundTrip 验证滑杆下标与档位互相还原：下标 0 是自动，
+// TestUIScaleIndexRoundTrip 验证步进滑杆下标与档位互相还原：下标 0 是自动，
 // 1..len 对应各手动档位，两个方向互为反函数。
 func TestUIScaleIndexRoundTrip(t *testing.T) {
 	opts := UIScaleOptions()
-	if opts[0] != "自动（跟随屏幕）" {
+	if opts[0] != UIScaleAutoLabel {
 		t.Fatalf("first option = %q, want auto", opts[0])
+	}
+	want := []string{"自动（跟随屏幕）", "100%", "110%", "120%", "130%", "150%"}
+	if len(opts) != len(want) {
+		t.Fatalf("options = %q, want %q", opts, want)
+	}
+	for i := range want {
+		if opts[i] != want[i] {
+			t.Fatalf("option %d = %q, want %q (all %q)", i, opts[i], want[i], opts)
+		}
 	}
 	for i := 1; i < len(opts); i++ {
 		z := UIScaleOfIndex(i)
@@ -126,8 +136,14 @@ func TestUIScaleIndexRoundTrip(t *testing.T) {
 	if got := UIScaleOfIndex(len(opts)); got != 0 {
 		t.Fatalf("out-of-range index mapped to %v, want 0", got)
 	}
-	if got := UIScaleIndexOf(1.33); got != 0 {
-		t.Fatalf("unknown scale mapped to index %d, want 0", got)
+	// 列表外的旧档位吸到最近的一格：125% 等距取上 → 130%，200% 落到顶格。
+	for _, tc := range []struct {
+		z    float32
+		want int
+	}{{1.25, 4}, {1.35, 4}, {2, 5}, {0.9, 1}} {
+		if got := UIScaleIndexOf(tc.z); got != tc.want {
+			t.Fatalf("UIScaleIndexOf(%v) = %d, want %d", tc.z, got, tc.want)
+		}
 	}
 }
 
@@ -150,7 +166,7 @@ func TestSettingsRoundTripUIZoom(t *testing.T) {
 }
 
 // TestSetUIScaleUpdatesState 验证档位落到 App 上：自动档跟随缓存的屏幕宽度，
-// 手动档原样采用，越界值夹回区间，且只有手动档写进偏好。
+// 手动档吸到步进滑杆的格子上，且只有手动档写进偏好。
 func TestSetUIScaleUpdatesState(t *testing.T) {
 	a, _ := newTester(t)
 	a.ScreenWork = mygo.Rectangle{Width: 3840, Height: 2160}
@@ -169,25 +185,36 @@ func TestSetUIScaleUpdatesState(t *testing.T) {
 		t.Fatal("auto should not persist a ui_zoom")
 	}
 
-	// 手动选 1.5：状态与偏好都记下来。
-	a.SetUIScale(1.5)
-	if !nearScale(a.UIScale, 1.5) || !nearScale(a.UIScaleChoice, 1.5) {
-		t.Fatalf("manual scale = %v choice = %v, want 1.5", a.UIScale, a.UIScaleChoice)
+	// 手动选 1.2：状态与偏好都记下来。
+	a.SetUIScale(1.2)
+	if !nearScale(a.UIScale, 1.2) || !nearScale(a.UIScaleChoice, 1.2) {
+		t.Fatalf("manual scale = %v choice = %v, want 1.2", a.UIScale, a.UIScaleChoice)
 	}
 	saved := ReadSettings(a.SettingsFile).UIZoom
-	if saved == nil || !nearScale(*saved, 1.5) {
-		t.Fatalf("saved ui_zoom = %v, want 1.5", saved)
+	if saved == nil || !nearScale(*saved, 1.2) {
+		t.Fatalf("saved ui_zoom = %v, want 1.2", saved)
 	}
 
-	// 越界值夹到上限。
+	// 列表外的档位吸到最近一格：1.35 落 1.3。
+	a.SetUIScale(1.35)
+	if !nearScale(a.UIScale, 1.3) || !nearScale(a.UIScaleChoice, 1.3) {
+		t.Fatalf("off-grid scale = %v choice = %v, want 1.3", a.UIScale, a.UIScaleChoice)
+	}
+
+	// 越界值吸到顶格 150%。
 	a.SetUIScale(9)
-	if !nearScale(a.UIScale, MaxUIScale) {
-		t.Fatalf("over-max scale = %v, want %v", a.UIScale, MaxUIScale)
+	if !nearScale(a.UIScale, 1.5) {
+		t.Fatalf("over-max scale = %v, want 1.5", a.UIScale)
+	}
+	// NaN 与负数都回到自动。
+	a.SetUIScale(-3)
+	if a.UIScaleChoice != 0 {
+		t.Fatalf("negative choice = %v, want auto 0", a.UIScaleChoice)
 	}
 }
 
 // TestAppearanceTabShowsUIScaleRow 验证设置的外观分区真的渲染出「界面缩放」
-// 一行，滑杆停在当前档位上。
+// 一行，步进滑杆停在当前档位上。
 func TestAppearanceTabShowsUIScaleRow(t *testing.T) {
 	a, tt := newTester(t)
 	a.OpenSettingsTab(SettingsAppearance)
@@ -204,8 +231,86 @@ func TestAppearanceTabShowsUIScaleRow(t *testing.T) {
 	if want := UIScaleIndexOf(1.5); a.UIScalePick != want {
 		t.Fatalf("pick = %d, want %d (150%%)", a.UIScalePick, want)
 	}
-	// 滑杆的最高档必须到 250%：这正是下拉框做不到的那一档。
-	if top := UIScaleOfIndex(len(UIScaleOptions()) - 1); top != MaxUIScale {
-		t.Fatalf("top slider index = %v, want MaxUIScale %v", top, MaxUIScale)
+	// 手动档位的顶格是 150%；自动档才按屏幕走到 200% 以上。
+	if top := UIScaleOfIndex(len(UIScaleOptions()) - 1); top != 1.5 {
+		t.Fatalf("top slider index = %v, want 1.5", top)
+	}
+}
+
+// TestUIScaleSliderClicks 点步进滑杆的不同位置，档位应随之单调走：最左是
+// 自动，逐格向右依次是 100%、110%、120%、130%、150%。
+func TestUIScaleSliderClicks(t *testing.T) {
+	a, tt := newTester(t)
+	a.UIScale = 1
+	a.OpenSettingsTab(SettingsAppearance)
+	tt.Frame()
+	cases := []struct {
+		frac float32
+		pick int
+	}{
+		{0.05, 0},
+		{0.25, 1},
+		{0.45, 2},
+		{0.65, 3},
+		{0.85, 4},
+		{0.98, 5},
+	}
+	// 同一个 tester 连续点：每次落档都会改窗口尺寸，所以每次都重新取当前帧
+	// 的控件位置。档位文字在滑杆下方，滑杆本体在它上方约一行。
+	for _, tc := range cases {
+		r, ok := tt.Find("自动（跟随屏幕）")
+		if !ok && tc.pick != 0 {
+			// 已经离开自动档后文字变了，按当前档位文案找。
+			r, ok = tt.Find(UIScaleLabel(UIScaleOfIndex(a.UIScalePick)))
+		}
+		if !ok {
+			t.Fatalf("frac %.2f: no scale value text (texts %q)", tc.frac, tt.Texts())
+		}
+		tt.ClickAt(r.X+r.W*tc.frac, r.Y-22)
+		tt.Frame()
+		if a.UIScalePick != tc.pick {
+			t.Fatalf("click at %.0f%% of the slider: pick = %d, want %d", tc.frac*100, a.UIScalePick, tc.pick)
+		}
+		if want := UIScaleOfIndex(tc.pick); !nearScale(a.UIScaleChoice, want) {
+			t.Fatalf("click at %.0f%%: choice = %v, want %v", tc.frac*100, a.UIScaleChoice, want)
+		}
+	}
+}
+
+// TestUIScaleSliderSnapsOnRelease 拖动时只动滑杆位置、不改缩放；抬手那一帧
+// 才把档位应用到窗口。缩放一改窗口尺寸就跟着变，边拖边落会让指针下的滑杆
+// 相对内容挪位，档位在首尾之间来回跳。
+func TestUIScaleSliderSnapsOnRelease(t *testing.T) {
+	a, tt := newTester(t)
+	a.UIScale = 1
+	a.OpenSettingsTab(SettingsAppearance)
+	tt.Frame()
+	r, _ := tt.Find("自动（跟随屏幕）")
+	y := r.Y - 22
+	tt.Press(r.X+12, y)
+	tt.Advance(16 * time.Millisecond)
+	// 中途停在半路：档位应已跟到指针，但缩放还没应用。
+	tt.Move(r.X+r.W/2, y)
+	tt.Advance(16 * time.Millisecond)
+	tt.Frame()
+	if a.UIScaleChoice != 0 {
+		t.Fatalf("scale applied mid-drag: choice = %v, want 0", a.UIScaleChoice)
+	}
+	if a.UIScalePick != 3 {
+		t.Fatalf("pick mid-drag = %d, want 3 (the knob follows the pointer)", a.UIScalePick)
+	}
+	tt.Move(r.X+r.W-12, y)
+	tt.Advance(16 * time.Millisecond)
+	tt.Frame()
+	if a.UIScaleChoice != 0 {
+		t.Fatalf("scale applied mid-drag at the far end: choice = %v, want 0", a.UIScaleChoice)
+	}
+	if a.UIScalePick != 5 {
+		t.Fatalf("pick mid-drag = %d, want 5 (the knob follows the pointer)", a.UIScalePick)
+	}
+	tt.Release(r.X+r.W-12, y)
+	tt.Frame()
+	if !nearScale(a.UIScaleChoice, 1.5) || !nearScale(a.UIScale, 1.5) {
+		t.Fatalf("after release: choice = %v scale = %v, want 1.5", a.UIScaleChoice, a.UIScale)
 	}
 }
