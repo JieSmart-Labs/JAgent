@@ -118,21 +118,43 @@ func WindowSize(z float32, work mygo.Rectangle) (w, h, minW, minH int) {
 	return max(w, minW), max(h, minH), minW, minH
 }
 
-// UIScaleOptions 是设置页「界面缩放」的档位文案，第一项是自动。设置页的滑杆
-// 按下标吃它，0 为自动、1..len 为各手动档位。
+// UIScaleOptions 是设置页「界面缩放」的档位文案，第一项是自动。设置页的步进
+// 滑杆按下标吃它，0 为自动、1..len 为各手动档位。
 func UIScaleOptions() []string {
 	out := make([]string, len(uiScaleChoices)+1)
-	out[0] = "自动（跟随屏幕）"
+	out[0] = UIScaleAutoLabel
 	for i, z := range uiScaleChoices {
 		out[i+1] = UIScaleLabel(z)
 	}
 	return out
 }
 
-// uiScaleChoices 是下拉框列出的手动档位。它覆盖自动推导会落到的值（1080P 的
-// 100%、2K 的 135%、4K 的 200%、5K 封顶的 250%），并补上中间档，让用户能在
-// 自动值附近微调。
-var uiScaleChoices = []float32{1, 1.25, 1.35, 1.5, 1.75, 2, 2.5}
+// UIScaleAutoLabel 是自动档在设置页里的文案。
+const UIScaleAutoLabel = "自动（跟随屏幕）"
+
+// uiScaleChoices 是设置页步进滑杆的手动档位：100% 到 150%，每 10% 一档，最后
+// 一档补到 150%。它只是用户手动能选的区间，不是缩放的上限——自动推导仍按屏幕
+// 走到 200%（4K）与 250%（5K 封顶），见 DeriveUIScale。
+var uiScaleChoices = []float32{1, 1.1, 1.2, 1.3, 1.5}
+
+// snapUIScaleChoice 把任意档位吸到最近的手动档位上。0 与非法值（NaN）表示
+// 自动，一律返回 0。等距时取较大的档（`<=`）：1.25 这种正中值往上取 130%，
+// 界面偏大更好读。
+//
+// 旧版本存过的档位（例如 135%）不在新列表里，吸到最近的 130%：设置页的步进
+// 滑杆只有这几格，留着列表外的值会让滑杆与状态行对不上实际缩放。
+func snapUIScaleChoice(choice float32) float32 {
+	if math.IsNaN(float64(choice)) || choice <= 0 {
+		return 0
+	}
+	best := uiScaleChoices[0]
+	for _, z := range uiScaleChoices {
+		if math.Abs(float64(z-choice)) <= math.Abs(float64(best-choice)) {
+			best = z
+		}
+	}
+	return best
+}
 
 // UIScaleLabel 把一个缩放写成百分比文案，供下拉框与状态行共用。
 func UIScaleLabel(z float32) string {
@@ -148,12 +170,13 @@ func UIScaleOfIndex(index int) float32 {
 	return uiScaleChoices[index-1]
 }
 
-// UIScaleIndexOf 把档位还原成滑杆下标，作为 UIScaleOfIndex 的反函数。
-// 自动与认不出的档位都落到 0。
+// UIScaleIndexOf 把档位还原成步进滑杆下标，作为 UIScaleOfIndex 的反函数。
+// 自动与列表外的档位都吸到最近的一格；0 表示自动。
 func UIScaleIndexOf(choice float32) int {
 	if choice <= 0 {
 		return 0
 	}
+	choice = snapUIScaleChoice(choice)
 	for i, z := range uiScaleChoices {
 		if z == choice {
 			return i + 1
@@ -162,7 +185,7 @@ func UIScaleIndexOf(choice float32) int {
 	return 0
 }
 
-// SyncUIScalePick 让设置页滑杆停在当前档位上。选择之后 SetUIScale 会改写
+// SyncUIScalePick 让设置页步进滑杆停在当前档位上。选择之后 SetUIScale 会改写
 // UIScaleChoice，这里只在两处不一致时写入，避免每帧都动控件绑定的值。
 func (a *App) SyncUIScalePick() {
 	if want := UIScaleIndexOf(a.UIScaleChoice); a.UIScalePick != want {
@@ -170,16 +193,16 @@ func (a *App) SyncUIScalePick() {
 	}
 }
 
-// SetUIScale 应用用户选的界面缩放档位，0 表示回到自动。它保持窗口里已经排好
-// 的内容尺寸不变地换算窗口尺寸：在 1360 内容宽下把档位从 100% 提到 125%，
-// 若不换算，内容 DIP 会掉到 1088，侧栏与输入卡会互相挤掉。
+// SetUIScale 应用用户选的界面缩放档位，0 表示回到自动。手动档先吸到步进滑杆
+// 的格子上，保证设置页的位置与状态行对得上。
+//
+// 它保持窗口里已经排好的内容尺寸不变地换算窗口尺寸：在 1360 内容宽下把档位
+// 从 100% 提到 110%，若不换算，内容 DIP 会掉到 1236，侧栏与输入卡会互相挤掉。
 //
 // 屏幕工作区取启动时缓存的 a.ScreenWork，不在选择时再问系统：mygo.Screen 要
 // 主循环才答得上，而这条路径在测试里也会走到。
 func (a *App) SetUIScale(choice float32) {
-	if math.IsNaN(float64(choice)) || choice < MinUIScale {
-		choice = 0
-	}
+	choice = snapUIScaleChoice(choice)
 	a.UIScaleChoice = min(choice, MaxUIScale)
 	z := ResolveUIScale(a.UIScaleChoice, float32(a.ScreenWork.Width))
 	old := a.UIScale

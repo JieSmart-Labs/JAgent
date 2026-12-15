@@ -129,6 +129,8 @@ func WindowSize(z float32, work mygo.Rectangle) (w, h, minW, minH int) {
 
 func UIScaleOptions() []string { return app.UIScaleOptions() }
 
+const UIScaleAutoLabel = app.UIScaleAutoLabel
+
 func UIScaleLabel(z float32) string { return app.UIScaleLabel(z) }
 
 func UIScaleOfIndex(index int) float32 { return app.UIScaleOfIndex(index) }

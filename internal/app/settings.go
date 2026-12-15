@@ -209,9 +209,10 @@ func (a *App) LoadSettings() {
 	// 这里只记用户选过的档位：真正的缩放要读屏幕工作区，而 mygo.Screen 只在
 	// App.Run 之后可用，所以留给窗口创建时解析（root.Run）。没有保存过档位
 	// 时复位为 0，表示按屏幕自动推导——不能沿用上一次 LoadSettings 留下的
-	// 值，否则删掉 ui_zoom 字段后仍按旧档位启动。
+	// 值，否则删掉 ui_zoom 字段后仍按旧档位启动。存过的档位吸到设置页步进
+	// 滑杆的格子上：旧版本可能存过 125%、135% 这类已不存在的档位。
 	if s.UIZoom != nil {
-		a.UIScaleChoice = clampUIScale(*s.UIZoom)
+		a.UIScaleChoice = snapUIScaleChoice(clampUIScale(*s.UIZoom))
 	} else {
 		a.UIScaleChoice = 0
 	}

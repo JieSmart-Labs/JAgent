@@ -263,24 +263,37 @@ func appearanceSettings(a *app.App, c *ui.Context) {
 			settingsDivider(c, 0.4)
 			settingsRow(a, c, "界面缩放",
 				"自动按屏幕推导。手动选择会等比放大整个界面，布局比例不变，窗口随之变大。", func() {
-					a.SyncUIScalePick()
-					// 用滑杆而不是下拉框：档位连自动共 8 个，下拉弹出层在窄窗
-					// 口里会被下边缘裁掉，滚不到 175% 以上。滑杆把全部档位平铺
-					// 在一条轨上，拖到哪一档都有文字回报。
+					// 用步进滑杆而不是下拉框：下拉弹出层在窄窗口里会被下边缘
+					// 裁掉。StepSlider 把每档画成一个刻度，拖动吸附到刻度，
+					// 方向键也能逐档走；档位文字标在滑杆下方。
 					//
-					// 滑杆的当前值挂在带稳定 Key 的列上：视图每帧重建，绑栈上
-					// 临时变量会让拖动过程的位置帧帧归位。没有拖动时把 App 的
-					// 档位同步回本地值，窗口与设置恢复那边的改动也能反映到
-					// 旋钮上。
+					// 滑杆的值挂在带稳定 Key 的列上：视图每帧重建，绑栈上临时
+					// 变量会让拖动过程的位置帧帧归位。
+					//
+					// 档位分三种时机落：按住期间只记本地值（缩放一改窗口尺寸
+					// 就跟着变，指针下的滑杆相对内容挪位，边拖边落会让档位在
+					// 首尾之间来回跳）；抬手那一帧才应用；方向键改档不经过按住，
+					// 按 Changed 当场应用。没按住也没在拖时滑杆跟随 App 的档位，
+					// 启动恢复与别的入口改了档位也能反映到旋钮上。
 					opts := app.UIScaleOptions()
 					col := ui.Column(c.Key("ui-scale-slider")).Width(210).Gap(4)
 					pick := ui.Local(col, "value", func() float64 { return float64(a.UIScalePick) })
 					col.Children(func() {
-						if ui.Slider(c, pick, 0, float64(len(opts)-1)).
-							Label("界面缩放").Step(1).Changed() {
+						slider := ui.StepSlider(c, pick, 0, float64(len(opts)-1), 1).
+							Label("界面缩放")
+						switch {
+						case slider.Pressed():
+							a.UIScaleDragging = true
+							a.UIScalePick = int(*pick + 0.5)
+						case a.UIScaleDragging:
+							a.UIScaleDragging = false
+							a.SetUIScale(app.UIScaleOfIndex(a.UIScalePick))
+							*pick = float64(a.UIScalePick)
+						case slider.Changed():
 							a.UIScalePick = int(*pick + 0.5)
 							a.SetUIScale(app.UIScaleOfIndex(a.UIScalePick))
-						} else {
+						default:
+							a.SyncUIScalePick()
 							*pick = float64(a.UIScalePick)
 						}
 						ui.Text(c, opts[a.UIScalePick]).
