@@ -316,3 +316,76 @@ func TestBuiltinPluginCreatorAutoTrustedAndWorkspaceShadowIsolated(t *testing.T)
 	}
 	c.StopPlugins()
 }
+
+// TestBuiltinPluginCreatorDocsCompleteness 验证内置 plugin-creator 的技能、子代理与
+// mention 提示完整覆盖需求引导、全方向选型、声明式组件、7 个 Hook 载荷、宿主通道、
+// 进度状态卡与排障规范，且正文未被 64KB 上限截断。
+func TestBuiltinPluginCreatorDocsCompleteness(t *testing.T) {
+	a := trustTestApp(t)
+	a.EnsureBuiltinPlugins()
+	a.LoadPlugins()
+	a.LoadSkills()
+	a.LoadAgentDefs()
+
+	var skillBody string
+	for _, s := range a.Skills {
+		if s.Name == "create-plugin" {
+			skillBody = s.Body
+			break
+		}
+	}
+	if skillBody == "" {
+		t.Fatal("未加载 create-plugin 技能正文")
+	}
+	if strings.Contains(skillBody, "技能内容过长，已截断") {
+		t.Fatal("create-plugin 技能正文超出 64KB 上限被截断")
+	}
+	for _, want := range []string{
+		"需求访谈与方案确认",
+		"五大插件方向与选型决策",
+		"mcpServers",
+		"lifecycle/activate",
+		"notifications/cancelled",
+		"notifications/tools/list_changed",
+		"SessionStart",
+		"UserPromptSubmit",
+		"PreToolUse",
+		"PermissionRequest",
+		"PostToolUse",
+		"PostToolUseFailure",
+		"Stop",
+		"[进行中]",
+		"[完成]",
+		"[失败]",
+		"sessions/update",
+		"models/list",
+		"models/get",
+		"JAGENT_LOG_MCP_STDERR=1",
+		"/plugins reload",
+	} {
+		if !strings.Contains(skillBody, want) {
+			t.Fatalf("create-plugin 技能缺少关键内容 %q", want)
+		}
+	}
+
+	var agentBody string
+	for _, ag := range a.Agents {
+		if ag.Name == "plugin-builder" {
+			agentBody = ag.Body
+			break
+		}
+	}
+	if agentBody == "" {
+		t.Fatal("未加载 plugin-builder 子代理正文")
+	}
+	for _, want := range []string{"create-plugin", "推荐默认值", "validate_plugin", "stderr"} {
+		if !strings.Contains(agentBody, want) {
+			t.Fatalf("plugin-builder 子代理缺少关键引导 %q", want)
+		}
+	}
+
+	promptSuffix := a.PluginMentionPrompt([]string{"plugin-creator"})
+	if !strings.Contains(promptSuffix, "推荐默认值") || !strings.Contains(promptSuffix, "create-plugin") {
+		t.Fatalf("plugin-creator mention.prompt 未包含需求对齐引导：%s", promptSuffix)
+	}
+}

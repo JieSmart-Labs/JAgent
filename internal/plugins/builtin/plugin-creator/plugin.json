@@ -1,7 +1,7 @@
 {
   "name": "plugin-creator",
   "version": "1.0.0",
-  "description": "创建、校验与打包 JAgent 插件（.jat），内置规范技能、构建子代理与脚手架工具",
+  "description": "创建、校验与打包 JAgent 插件（.jat），内置全方向开发指南、需求引导流程、构建子代理与脚手架工具",
   "engines": {
     "jagent": "^0.1.0"
   },
@@ -39,8 +39,8 @@
   },
   "mention": {
     "enabled": true,
-    "description": "创建、校验与打包 JAgent 插件（.jat）",
+    "description": "引导需求、创建、校验与打包 JAgent 插件（.jat）",
     "icon": "puzzle",
-    "prompt": "按 create-plugin 技能规范，优先使用插件创建器的脚手架、校验与 .jat 打包工具完成插件开发。"
+    "prompt": "按 create-plugin 技能规范执行：若用户需求尚不完整，先围绕目标产出、插件形态、触发方式、界面与设置项、所需宿主通道及安装交付方式用一轮精简问题（附推荐默认值）对齐方案，再优先使用插件创建器的脚手架、校验与 .jat 打包工具完成插件开发。"
   }
 }
