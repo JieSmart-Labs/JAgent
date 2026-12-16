@@ -119,8 +119,9 @@ func TestSuggestionHistoryBoundaries(t *testing.T) {
 	if !ok || len(history) != 1 {
 		t.Fatalf("oversized first message dropped: %+v ok=%v", history, ok)
 	}
-	if runes := len([]rune(history[0].Text)); runes != suggestionMessageRunes+1 {
-		t.Fatalf("oversized message kept %d runes", runes)
+	wantTail := "…" + strings.Repeat("长", suggestionMessageRunes)
+	if !strings.Contains(history[0].Text, wantTail) || strings.Contains(history[0].Text, strings.Repeat("长", suggestionMessageRunes+1)) {
+		t.Fatalf("oversized message truncation mismatch: len=%d", len([]rune(history[0].Text)))
 	}
 
 	// 预算耗尽后停止追加更早的消息。

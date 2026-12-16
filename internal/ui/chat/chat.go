@@ -859,16 +859,22 @@ func agentReport(a *app.App, c *ui.Context, m *app.ChatMessage) {
 	})
 }
 
-// stripReportHeader 剥掉 deliverReport 写在正文开头的「【子代理 x 汇报】」
-// 行，卡片自己会画出这层信息。
+// stripReportHeader 剥掉 deliverReport 写在正文外层的「【子代理 x 汇报】」行与
+// `<subagent-report ...>...</subagent-report>` 防注入包装，使卡片内 Markdown 正常渲染。
 func stripReportHeader(text string) string {
-	if !strings.HasPrefix(text, "【子代理 ") {
-		return text
+	s := strings.TrimSpace(text)
+	if strings.HasPrefix(s, "【子代理 ") {
+		if i := strings.Index(s, "\n\n"); i >= 0 {
+			s = strings.TrimSpace(s[i+2:])
+		}
 	}
-	if i := strings.Index(text, "\n\n"); i >= 0 {
-		return text[i+2:]
+	if strings.HasPrefix(s, "<subagent-report") {
+		if closeOpen := strings.IndexByte(s, '>'); closeOpen >= 0 {
+			s = strings.TrimSpace(s[closeOpen+1:])
+			s = strings.TrimSpace(strings.TrimSuffix(s, "</subagent-report>"))
+		}
 	}
-	return text
+	return s
 }
 
 // thinkingRow 是工作过程里的一段思考：折叠时是「思考」标签加一行滚动的
@@ -1054,8 +1060,13 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 		// 哪个工具。Expanded 是纯状态，不改变角色，仍然可给。
 		head := ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 			Expanded(expanded)
+		pq := a.PendingQuestionFor(m.Key, part.Round, call.StreamIndex)
 		if call.Status == app.ToolAwaiting {
-			head.Label("工具调用，" + toolHeadline(call) + "，等待批准")
+			if pq != nil {
+				head.Label("工具调用，" + toolHeadline(call) + "，等待回答")
+			} else {
+				head.Label("工具调用，" + toolHeadline(call) + "，等待批准")
+			}
 		} else {
 			head.Label(toggleAction(expanded, "工具详情") + "，" + toolHeadline(call))
 		}
@@ -1078,18 +1089,144 @@ func toolRow(a *app.App, c *ui.Context, m *app.ChatMessage, index int, part *app
 			call.Expanded = !call.Expanded
 			a.ChatList.HoldPlace()
 		}
-		if call.Approval != "" && call.Status == app.ToolAwaiting {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				kit.AppIcon(c, kit.IconHand, 12, t.Warning, false)
-				ui.Text(c, call.Approval).FontSize(kit.TextMeta).TextColor(t.Warning).Grow(1)
+		if call.Status == app.ToolAwaiting && pq != nil {
+			toolQuestionCard(a, c, m, part, pq)
+		} else {
+			if call.Approval != "" && call.Status == app.ToolAwaiting {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					kit.AppIcon(c, kit.IconHand, 12, t.Warning, false)
+					ui.Text(c, call.Approval).FontSize(kit.TextMeta).TextColor(t.Warning).Grow(1)
+				})
+			}
+			if call.Status == app.ToolAwaiting {
+				toolApprovalRow(a, c, m, part)
+			}
+			if expanded {
+				toolDetails(a, c, m, index, part)
+			}
+		}
+	})
+}
+
+// toolQuestionCard 按分步向导渲染 ask_user 的结构化提问卡：逐题作答，
+// 全部问题完成后进入最后一页「额外补充」，再提交给模型。
+func toolQuestionCard(a *app.App, c *ui.Context, m *app.ChatMessage, part *app.ChatPart, pq *app.PendingQuestion) {
+	call := part.Tool
+	t := c.Theme()
+	cardKey := app.ToolApprovalKey(m.Key, part.Round, call.StreamIndex)
+	total := pq.TotalSteps()
+	ui.Column(c).FillWidth().Gap(10).Padding(4, 2).Children(func() {
+		// 顶部步骤指示条：显示当前进度与最后一页「额外补充」。
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			stepLabel := fmt.Sprintf("第 %d / %d 步", pq.Step+1, total)
+			if pq.IsExtraStep() {
+				stepLabel += " · 额外补充"
+			}
+			ui.Text(c, stepLabel).FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Accent).SingleLine()
+			ui.Spacer(c)
+			ui.Text(c, fmt.Sprintf("共 %d 题 + 额外补充", len(pq.Questions))).FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+		})
+
+		if !pq.IsExtraStep() {
+			qi := pq.Step
+			q := pq.Questions[qi]
+			ui.Column(c).FillWidth().Gap(5).Children(func() {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					if q.Header != "" {
+						ui.Box(c).Padding(1, 6).Radius(kit.RadiusMicro).Background(t.Accent.Alpha(0.14)).Children(func() {
+							ui.Text(c, q.Header).FontSize(kit.TextMeta).FontWeight(500).TextColor(t.Accent).SingleLine()
+						})
+					}
+					title := q.Question
+					if len(pq.Questions) > 1 {
+						title = fmt.Sprintf("%d. %s", qi+1, q.Question)
+					}
+					ui.Text(c, title).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text).Grow(1)
+					if q.MultiSelect {
+						ui.Text(c, "可多选").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+					}
+				})
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					for oi, opt := range q.Options {
+						selected := pq.Selected[qi][oi]
+						btn := ui.ButtonBase(c.Key(fmt.Sprintf("ask:%s:%d:%d", cardKey, qi, oi))).
+							FillWidth().Padding(6, 10).Radius(kit.RadiusField).
+							AlignItems(ui.Start).Cursor(ui.CursorPointer).Label(opt.Label)
+						base, hover := t.Surface.Alpha(0.45), t.SurfaceHover.Alpha(hoverAction)
+						if selected {
+							base, hover = t.Accent.Alpha(0.16), t.Accent.Alpha(0.24)
+							btn.Border(1, t.Accent.Alpha(0.75))
+						} else {
+							btn.Border(1, t.Border.Alpha(0.55))
+						}
+						btn.Background(kit.HoverTint(btn, base, hover))
+						btn.Children(func() {
+							ui.Column(c).FillWidth().Gap(2).Children(func() {
+								ui.Text(c, opt.Label).FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text)
+								if opt.Description != "" {
+									ui.Text(c, opt.Description).FontSize(kit.TextMeta).TextColor(t.TextMuted)
+								}
+							})
+						})
+						if kit.PressFeedback(btn).Clicked() {
+							a.ToggleQuestionOption(m.Key, part.Round, call.StreamIndex, qi, oi)
+						}
+					}
+				})
+				kit.ConfigInputCompact(c, fmt.Sprintf("ask-custom:%s:%d", cardKey, qi), "自定义回答", "其他补充或直接输入本题想法…", &pq.Custom[qi])
+			})
+		} else {
+			// 最后一步：回顾前序问题答案 + 填写「额外补充」后提交。
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Box(c).FillWidth().Padding(7, 9).Radius(kit.RadiusField).
+					Background(t.Surface.Alpha(0.4)).Border(1, t.Border.Alpha(0.45)).Children(func() {
+					ui.Column(c).FillWidth().Gap(4).Children(func() {
+						ui.Text(c, "已选回答").FontSize(kit.TextMeta).FontWeight(500).TextColor(t.TextMuted)
+						for qi, q := range pq.Questions {
+							preview := app.QuestionAnswerPreview(pq, qi)
+							ui.Text(c, fmt.Sprintf("%d. %s → %s", qi+1, q.Question, preview)).
+								FontSize(kit.TextMeta).TextColor(t.Text)
+						}
+					})
+				})
+				ui.Text(c, "额外补充（可选）").FontSize(kit.TextSmall).FontWeight(500).TextColor(t.Text)
+				kit.ConfigInputCompact(c, fmt.Sprintf("ask-extra:%s", cardKey), "额外补充", "还有其他要求、约束或背景？留空可直接提交…", &pq.Extra)
 			})
 		}
-		if call.Status == app.ToolAwaiting {
-			toolApprovalRow(a, c, m, part)
-		}
-		if expanded {
-			toolDetails(a, c, m, index, part)
-		}
+
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if pq.Step > 0 {
+				prev := toolChoiceButton(c, "上一步", false, false)
+				if prev.Clicked() {
+					a.PrevQuestionStep(m.Key, part.Round, call.StreamIndex)
+				}
+			}
+			if !pq.IsExtraStep() {
+				canNext := app.CanAdvanceQuestion(pq)
+				nextLabel := "下一步"
+				if pq.Step == len(pq.Questions)-1 {
+					nextLabel = "下一步：额外补充"
+				}
+				next := kit.ConfigButton(c, nextLabel, kit.ConfigPrimary, !canNext)
+				if canNext && next.Clicked() {
+					a.NextQuestionStep(m.Key, part.Round, call.StreamIndex)
+				}
+			} else {
+				ready := app.CanSubmitQuestion(pq)
+				submit := kit.ConfigButton(c, "提交回答", kit.ConfigPrimary, !ready)
+				if ready && submit.Clicked() {
+					a.SubmitQuestionAnswer(m.Key, part.Round, call.StreamIndex)
+				}
+			}
+			skip := toolChoiceButton(c, "跳过", false, false)
+			if skip.Clicked() {
+				a.CancelQuestion(m.Key, part.Round, call.StreamIndex)
+			}
+			ui.Spacer(c)
+			if !pq.IsExtraStep() && !app.CanAdvanceQuestion(pq) {
+				ui.Text(c, "请先选择或输入本题回答").FontSize(kit.TextMeta).TextColor(t.TextMuted).SingleLine()
+			}
+		})
 	})
 }
 
@@ -1141,7 +1278,11 @@ func toolStatusView(a *app.App, c *ui.Context, call *app.ToolCall) {
 	t := c.Theme()
 	switch call.Status {
 	case app.ToolAwaiting:
-		ui.Text(c, "等待批准").FontSize(kit.TextMeta).TextColor(t.Warning).SingleLine()
+		statusText := "等待批准"
+		if call.Name == "ask_user" {
+			statusText = "等待回答"
+		}
+		ui.Text(c, statusText).FontSize(kit.TextMeta).TextColor(t.Warning).SingleLine()
 	case app.ToolRunning:
 		ui.Spinner(c).Size(12, 12).Label("运行中")
 	case app.ToolDone:
@@ -1325,6 +1466,8 @@ func toolTitle(call *app.ToolCall) string {
 		return "委派子代理"
 	case call.Name == "agent":
 		return "子代理"
+	case call.Name == "ask_user":
+		return "提问"
 	}
 	return call.Name
 }
@@ -1359,6 +1502,13 @@ func toolHeadline(call *app.ToolCall) string {
 	case "skill":
 		if name := app.ArgString(call.Arguments, "name"); name != "" {
 			return action + " " + name
+		}
+	case "ask_user":
+		if qs, err := app.ParseQuestions(call.Arguments); err == nil && len(qs) > 0 {
+			if len(qs) == 1 {
+				return action + " " + textutil.TruncateRunes(qs[0].Question, 40)
+			}
+			return fmt.Sprintf("向用户提问（%d 个问题）", len(qs))
 		}
 	}
 	if strings.HasPrefix(call.Name, app.McpToolPrefix) {
@@ -1427,6 +1577,8 @@ func toolIcon(call *app.ToolCall) kit.Icon {
 		return kit.IconSparkles
 	case call.Name == "task", call.Name == "agent":
 		return kit.IconSparkles
+	case call.Name == "ask_user":
+		return kit.IconMessageSquareDot
 	case call.Name == "list_dir":
 		return kit.IconFolder
 	case call.Name == "write_file", call.Name == "edit_file":

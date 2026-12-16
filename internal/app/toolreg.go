@@ -46,11 +46,16 @@ func (a *App) registerBuiltins(reg *tool.Registry) {
 		"skill": func(_ context.Context, in tool.Input) tool.Result {
 			return a.SkillTool(in.Call, in.Skills)
 		},
-		"task":         emptyHandler(a.TaskTool),
+		"task": func(ctx context.Context, in tool.Input) tool.Result {
+			return a.taskToolWithContext(ctx, in.Call)
+		},
 		"agent":        emptyHandler(a.AgentTool),
 		"session":      emptyHandler(a.SessionTool),
 		"session_list": emptyHandler(a.SessionListTool),
 		"todo_write":   emptyHandler(a.TodoWriteTool),
+		"ask_user": func(ctx context.Context, in tool.Input) tool.Result {
+			return a.AskUserTool(ctx, in.Call)
+		},
 	}
 	for _, spec := range tool.BuiltinSpecs() {
 		handle, ok := handlers[spec.Name]

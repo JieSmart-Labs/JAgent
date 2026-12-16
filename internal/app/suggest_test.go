@@ -41,8 +41,10 @@ func TestSuggestionAfterReplyAndAccept(t *testing.T) {
 	if !strings.Contains(gotReq.System, "预测") {
 		t.Fatalf("prediction system %q", gotReq.System)
 	}
-	if len(gotReq.History) != 2 || gotReq.History[0].Role != chatUser ||
-		gotReq.History[1].Role != chatAssistant || len(gotReq.History[1].Parts) == 0 {
+	if len(gotReq.History) != 1 || gotReq.History[0].Role != chatUser ||
+		!strings.Contains(gotReq.History[0].Text, "<dialogue>") ||
+		!strings.Contains(gotReq.History[0].Text, "帮我看下这个功能") ||
+		!strings.Contains(gotReq.History[0].Text, "好的") {
 		t.Fatalf("prediction history %+v", gotReq.History)
 	}
 	if got := a.SuggestionText(); got != want {

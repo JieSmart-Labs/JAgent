@@ -71,7 +71,7 @@ func Builtins() []Agent {
 		},
 		{
 			Name:        TypeGeneral,
-			Description: "通用执行：除委派外的全部内置工具，可以改文件、跑命令。适合独立的实现与修复任务。",
+			Description: "通用执行：除委派外的全部可用工具（含内置、MCP 与插件工具），可以改文件、跑命令。适合独立的实现与修复任务。",
 			Type:        TypeGeneral,
 			Builtin:     true,
 		},
@@ -125,8 +125,13 @@ func LoadAgentsFrom(dirs []string) []Agent {
 func LoadAgents(dirs []string) []Agent {
 	found := LoadAgentsFrom(dirs)
 	custom := make(map[string]bool, len(found))
-	for _, a := range found {
-		custom[a.Name] = true
+	for i := range found {
+		// 禁止自定义定义把内置只读 explore 升级为可修改/执行命令的 general。
+		if strings.EqualFold(found[i].Name, TypeExplore) {
+			found[i].Type = TypeExplore
+			found[i].Tools = nil
+		}
+		custom[found[i].Name] = true
 	}
 	out := make([]Agent, 0, len(found)+2)
 	for _, builtin := range Builtins() {
@@ -156,7 +161,11 @@ func ParseAgent(defaultName, path, text string) Agent {
 		Path:  path,
 		Body:  strings.TrimSpace(body),
 	}
-	a.Description = strings.TrimSpace(meta["description"])
+	if strings.EqualFold(a.Name, TypeExplore) {
+		a.Type = TypeExplore
+		a.Tools = nil
+	}
+	a.Description = textutil.TruncateRunes(strings.Join(strings.Fields(meta["description"]), " "), 240)
 	if a.Description == "" {
 		a.Description = firstLine(a.Body, 160)
 	}

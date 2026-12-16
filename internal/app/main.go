@@ -345,6 +345,8 @@ type App struct {
 	PendingApprovals map[string]chan ApprovalChoice
 	ToolAlways       map[string]bool
 	ToolApprover     func(*ToolCall, ToolSpec) bool
+	PendingQuestions map[string]*PendingQuestion
+	QuestionAsker    func(context.Context, []Question) (QuestionAnswer, error)
 
 	// attachments 是下一条消息携带的文件。
 	Attachments  []Attachment
@@ -668,6 +670,7 @@ func NewApp() *App {
 		Clipboard:        mygo.Clipboard.WriteText,
 		PasteImage:       pasteImageFromSystem,
 		PendingApprovals: map[string]chan ApprovalChoice{},
+		PendingQuestions: map[string]*PendingQuestion{},
 		ToolAlways:       map[string]bool{},
 		ToolCancels:      map[string]context.CancelFunc{},
 		Subagents:        map[string]*Subagent{},

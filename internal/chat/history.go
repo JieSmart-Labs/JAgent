@@ -36,11 +36,19 @@ func RequestHistory(conv *Conversation, last *Message) []Message {
 			continue
 		}
 		if m.Role == RoleUser {
+			text := m.Text
+			if rem := strings.TrimSpace(m.Reminder); rem != "" {
+				if strings.TrimSpace(text) == "" {
+					text = rem
+				} else {
+					text = rem + "\n\n" + text
+				}
+			}
 			// 只有图片没有文字也能发：模型看得到图，这里不能按文本为空丢掉。
-			if strings.TrimSpace(m.Text) == "" && len(m.Images) == 0 {
+			if strings.TrimSpace(text) == "" && len(m.Images) == 0 {
 				continue
 			}
-			out = append(out, Message{Role: m.Role, Text: m.Text, Images: m.Images})
+			out = append(out, Message{Role: m.Role, Text: text, Images: m.Images})
 			continue
 		}
 		if len(m.Parts) == 0 && strings.TrimSpace(m.Text) == "" {

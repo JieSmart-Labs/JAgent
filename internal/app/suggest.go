@@ -14,10 +14,10 @@ import (
 
 // suggestionPrompt 指示模型只预测用户的下一条消息。预测请求不带工具，
 // 也不进入会话历史。
-const suggestionPrompt = `你要预测对话中用户接下来最可能发送的一条消息。
+const suggestionPrompt = `你要站在对话中用户的第一人称视角，预测用户接下来最可能发送的一条消息。
 只输出这条消息本身，不要解释、不要引号、不要 Markdown，也不要以“预测”或“用户”开头。
 使用与用户相同的语言，尽量简短：一句话，不超过 40 个字。
-如果上下文不足以预测，输出空。`
+如果上下文不足以预测，只输出 <NONE>。`
 
 const (
 	// suggestionMessages、suggestionMessageRunes 与 suggestionHistoryRunes
@@ -136,7 +136,7 @@ func (a *App) suggestionHistory() ([]ChatMessage, bool) {
 	total := 0
 	for i := len(a.Chat.Messages) - 1; i >= 0; i-- {
 		m := a.Chat.Messages[i]
-		if m == nil || m.Role == ChatLocal || m.Status == ChatFailed {
+		if m == nil || m.Role == ChatLocal || m.Status == ChatFailed || strings.HasPrefix(m.Source, "plugin:") {
 			continue
 		}
 		// 摘要点之前的内容已经不在本次请求的上下文里，预测也不该读它。
@@ -161,34 +161,27 @@ func (a *App) suggestionHistory() ([]ChatMessage, bool) {
 	for left, right := 0, len(lines)-1; left < right; left, right = left+1, right-1 {
 		lines[left], lines[right] = lines[right], lines[left]
 	}
-
-	out := make([]ChatMessage, 0, len(lines))
-	for _, l := range lines {
-		if len(out) > 0 && out[len(out)-1].Role == l.role {
-			merged := out[len(out)-1].Text + "\n\n" + l.text
-			out[len(out)-1] = suggestionMessage(l.role, merged)
-			continue
-		}
-		out = append(out, suggestionMessage(l.role, l.text))
+	for len(lines) > 0 && lines[0].role != ChatUser {
+		lines = lines[1:]
 	}
-	// Anthropic 要求对话从用户轮开始；窗口截断后开头可能是助手回复。
-	for len(out) > 0 && out[0].Role != ChatUser {
-		out = out[1:]
-	}
-	if len(out) == 0 {
+	if len(lines) == 0 {
 		return nil, false
 	}
-	return out, true
-}
-
-// suggestionMessage 构造预测请求的历史轮次。助手内容必须放在 Parts 里，
-// 否则各协议的历史编码会把它当成空回合跳过。
-func suggestionMessage(role ChatRole, text string) ChatMessage {
-	m := ChatMessage{Role: role, Text: text}
-	if role == ChatAssistant {
-		m.Parts = []ChatPart{{Kind: PartText, Text: text}}
+	// 把最近对话包裹在 <dialogue> 标签中作为单条 ChatUser 消息发送，避免以
+	// assistant 结尾触发 Anthropic Prefill 续写或 HTTP 400。
+	var b strings.Builder
+	b.WriteString("以下是最近的对话记录，请站在用户第一人称视角预测用户下一条最可能发送的消息（若无法预测只输出 <NONE>）：\n<dialogue>\n")
+	for _, l := range lines {
+		if l.role == ChatAssistant {
+			b.WriteString("助手：")
+		} else {
+			b.WriteString("用户：")
+		}
+		b.WriteString(l.text)
+		b.WriteString("\n\n")
 	}
-	return m
+	b.WriteString("</dialogue>")
+	return []ChatMessage{{Role: ChatUser, Text: b.String()}}, true
 }
 
 // truncateSuggestionText 保留末尾的文本：越靠近当前的消息越能说明用户
@@ -219,8 +212,8 @@ func cleanSuggestion(text string) string {
 	if runes := []rune(text); len(runes) > suggestionMaxRunes {
 		text = string(runes[:suggestionMaxRunes]) + "…"
 	}
-	switch text {
-	case "", "空", "（空）", "(空)", "无", "（无）", "(无)", "…", "...", "——":
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "", "<none>", "none", "empty", "n/a", "na", "nothing", "null", "空", "（空）", "(空)", "无", "（无）", "(无)", "无预测", "…", "...", "——":
 		return ""
 	}
 	if strings.HasPrefix(text, "无法预测") || strings.HasPrefix(text, "（无法预测") || strings.HasPrefix(text, "(无法预测") {
@@ -237,7 +230,7 @@ func trimSuggestionQuotes(text string) string {
 	}
 	for _, pair := range pairs {
 		if strings.HasPrefix(text, pair[0]) && strings.HasSuffix(text, pair[1]) &&
-			len(text) > len(pair[0])+len(pair[1]) {
+			len(text) >= len(pair[0])+len(pair[1]) {
 			return strings.TrimSpace(text[len(pair[0]) : len(text)-len(pair[1])])
 		}
 	}
@@ -299,11 +292,13 @@ func (a *App) startSuggestion(m *ChatMessage) {
 		predictionModel.Output = 1024
 	}
 	req := StreamRequest{
-		Provider: provider,
-		Model:    predictionModel,
-		Level:    0,
-		System:   suggestionPrompt,
-		History:  history,
+		Provider:     provider,
+		Model:        predictionModel,
+		Level:        0,
+		NoThinking:   true,
+		DisableCache: true,
+		System:       suggestionPrompt,
+		History:      history,
 	}
 	logx.Noticef("chat", "suggestion start conversation=%s provider=%s model=%s history=%d",
 		a.Chat.ID, DisplayProviderName(provider), predictionModel.ID, len(history))

@@ -134,7 +134,7 @@ func ParseSkill(defaultName, path, text string) Skill {
 	if name == "" {
 		name = defaultName
 	}
-	description := strings.TrimSpace(meta["description"])
+	description := textutil.TruncateRunes(strings.Join(strings.Fields(meta["description"]), " "), 240)
 	if description == "" {
 		for _, line := range strings.Split(body, "\n") {
 			line = strings.TrimSpace(strings.TrimLeft(line, "#"))

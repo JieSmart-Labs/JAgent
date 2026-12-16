@@ -71,6 +71,10 @@ const (
 	// RiskPlugin 是插件进程提供的工具。它与插件代码同权限、内容不受信任，
 	// 按「至少等于执行命令」处理：在替我审批模式下同样按 Destructive 询问。
 	RiskPlugin
+	// RiskProtected 是触及受保护文件（~/.jagent 下的密钥与配置）的调用。
+	// 它与路径是否在工作区内、命令写了什么形式都无关：只要落点是受保护
+	// 文件，任何权限档位都要问一次，且不能被「总是允许」覆盖。
+	RiskProtected
 )
 
 // Label 是显示给用户的风险名称。
@@ -92,6 +96,8 @@ func (r Risk) Label() string {
 		return "MCP 工具"
 	case RiskPlugin:
 		return "插件工具"
+	case RiskProtected:
+		return "访问受保护文件"
 	}
 	return "工具"
 }
@@ -126,11 +132,11 @@ func BuiltinSpecs() []Spec {
 	return []Spec{
 		{
 			Name:        "read_file",
-			Description: "Read a text file from the workspace and return its lines with line numbers. Use it before editing a file.",
+			Description: "Read a text file from the workspace (or an absolute path) and return 1-based numbered lines (up to 4000 lines per call). Use it before editing a file.",
 			InputSchema: ObjectSchema(map[string]any{
 				"path":   StringProperty("File path, relative to the workspace or absolute."),
-				"offset": IntegerProperty("Zero-based line to start at. Defaults to 0."),
-				"limit":  IntegerProperty("Maximum lines to return. Defaults to 2000."),
+				"offset": IntegerProperty("Zero-based line index to start at (0 means line 1). Defaults to 0."),
+				"limit":  IntegerProperty("Maximum lines to return. Defaults to 2000, maximum 4000."),
 			}, "path"),
 			ReadOnly: true,
 		},
@@ -158,7 +164,7 @@ func BuiltinSpecs() []Spec {
 			Name:        "list_dir",
 			Description: "List a directory's entries, with a trailing slash on directories.",
 			InputSchema: ObjectSchema(map[string]any{
-				"path": StringProperty("Directory path, relative to the workspace. Defaults to the workspace root."),
+				"path": StringProperty("Directory path, relative to the workspace or absolute. Defaults to the workspace root."),
 			}),
 			ReadOnly: true,
 		},
@@ -167,7 +173,7 @@ func BuiltinSpecs() []Spec {
 			Description: "Find files by glob pattern, for example **/*.go or cmd/*.sh. Matches paths relative to the workspace.",
 			InputSchema: ObjectSchema(map[string]any{
 				"pattern": StringProperty("Glob pattern. ** crosses directories."),
-				"path":    StringProperty("Directory to search in. Defaults to the workspace root."),
+				"path":    StringProperty("Directory to search in, relative to the workspace or absolute. Defaults to the workspace root."),
 			}, "pattern"),
 			ReadOnly: true,
 		},
@@ -176,7 +182,7 @@ func BuiltinSpecs() []Spec {
 			Description: "Search file contents with a regular expression and return matching lines as path:line: text.",
 			InputSchema: ObjectSchema(map[string]any{
 				"pattern":     StringProperty("Regular expression (Go RE2 syntax)."),
-				"path":        StringProperty("File or directory to search. Defaults to the workspace root."),
+				"path":        StringProperty("File or directory to search, relative to the workspace or absolute. Defaults to the workspace root."),
 				"glob":        StringProperty("Only search files whose relative path matches this glob, for example **/*.go."),
 				"ignore_case": BooleanProperty("Match case-insensitively."),
 			}, "pattern"),
@@ -184,7 +190,7 @@ func BuiltinSpecs() []Spec {
 		},
 		{
 			Name:        "bash",
-			Description: "Run a shell command in the workspace and return its exit code and combined output. Prefer file tools when they do the job; commands that change the machine are subject to approval.",
+			Description: "Run a shell command in the workspace (via /bin/sh -c on Unix or cmd /c on Windows) and return its exit code and combined output. Prefer dedicated file/search tools when they fit; commands that change the machine are subject to approval.",
 			InputSchema: ObjectSchema(map[string]any{
 				"command": StringProperty("The command line to run."),
 				// 参数说明按 ZCode 的写法：说清做什么、不复述命令，这条会直接显示给用户。
@@ -204,7 +210,7 @@ func BuiltinSpecs() []Spec {
 		},
 		{
 			Name:        "skill",
-			Description: "Load the full instructions of a skill by name. Call it when a skill's description matches the task, or when the user names a skill.",
+			Description: "Load the full instructions of a skill by name. Call it when a skill's description matches the task. Do NOT call this tool if the skill's full instructions are already provided in the prompt or conversation history.",
 			InputSchema: ObjectSchema(map[string]any{
 				"name": StringProperty("The skill's name, as listed in the system prompt."),
 			}, "name"),
@@ -216,7 +222,7 @@ func BuiltinSpecs() []Spec {
 				"its conclusion is reported back into this conversation automatically and starts a new turn. Use it for research or multi-step work " +
 				"whose intermediate steps would clutter this conversation.",
 			InputSchema: ObjectSchema(map[string]any{
-				"description": StringProperty("A short title for this delegated task, shown to the user in their language. Six words at most."),
+				"description": StringProperty("A short title for this delegated task, shown to the user in their language (at most 6 words or ~15 CJK characters)."),
 				"prompt":      StringProperty("The complete, self-contained instructions for the subagent. It cannot see this conversation, so include every fact it needs."),
 				"agent":       StringProperty("Subagent name, as listed in the system prompt. Defaults to general."),
 			}, "description", "prompt"),
@@ -237,7 +243,7 @@ func BuiltinSpecs() []Spec {
 			Description: "Read another conversation the user referenced in the message, by its id or title: its title, workspace and recent messages. " +
 				"Use it when the user points at a conversation (as #title) and you need what was said there.",
 			InputSchema: ObjectSchema(map[string]any{
-				"id":    StringProperty("The conversation id, as session_list returns it. Takes precedence over title."),
+				"id":    StringProperty("The conversation id, from the referenced sessions context or session_list. Takes precedence over title."),
 				"title": StringProperty("The conversation's title, as the user wrote it after #. Used when id is empty."),
 			}),
 			ReadOnly: true,
@@ -266,12 +272,43 @@ func BuiltinSpecs() []Spec {
 				},
 			}, "todos"),
 		},
+		{
+			Name: "ask_user",
+			Description: "Ask the user 1 to 4 concise structured clarifying questions before acting when facing high-cost mutually exclusive choices, " +
+				"missing requirements that cannot be inferred from the workspace, or a conflict with the current codebase. " +
+				"Investigate with read-only tools first; do not ask for facts you can read yourself. " +
+				"Do not include an 'Other' option because the UI always provides a custom text input.",
+			InputSchema: ObjectSchema(map[string]any{
+				"questions": map[string]any{
+					"type":        "array",
+					"description": "1 to 4 clarifying questions to present to the user.",
+					"items": ObjectSchema(map[string]any{
+						"question": StringProperty("The clear, specific question in the user's language."),
+						"header":   StringProperty("Optional short label for the question (at most 12 characters)."),
+						"options": map[string]any{
+							"type":        "array",
+							"description": "2 to 4 concrete choices (omit any 'Other' option).",
+							"items": ObjectSchema(map[string]any{
+								"label":       StringProperty("Short option label (1 to 5 words)."),
+								"description": StringProperty("Brief explanation of what this choice means or its trade-off."),
+							}, "label"),
+						},
+						"multi_select": BooleanProperty("Set true if multiple options can be selected for this question."),
+					}, "question", "options"),
+				},
+			}, "questions"),
+			ReadOnly: true,
+		},
 	}
 }
 
 // NeedsApproval 把三档权限套到风险上。工作区内读写直接执行；工作区外
-// 访问、命令与网络由模式决定。
+// 访问、命令与网络由模式决定。受保护文件是唯一不分档位的类别：任何权限
+// 模式都要问一次。
 func NeedsApproval(mode int, risk Risk, spec Spec, name, arguments string) bool {
+	if risk == RiskProtected {
+		return true
+	}
 	if mode >= PermissionFull {
 		return false
 	}
@@ -279,7 +316,7 @@ func NeedsApproval(mode int, risk Risk, spec Spec, name, arguments string) bool 
 	case RiskRead, RiskWrite:
 		return false
 	case RiskReadOutside:
-		return mode == PermissionAsk
+		return mode <= PermissionAuto
 	case RiskWriteOutside:
 		return mode <= PermissionAuto
 	case RiskExec:
@@ -342,11 +379,79 @@ var riskyCommands = []string{
 	"> /dev/", "| sh", "| bash", "|sh", "|bash", "curl ", "wget ",
 }
 
-// RiskyCommand 报告命令是否命中风险词表。
+// HasCompoundShellSyntax 报告命令是否包含未加引号的管道、重定向、命令连接符或命令替换。
+// 单引号内的字符按字面处理；双引号内仅拦截命令替换（$(...) 与反引号）及换行，
+// 避免误伤 go test -run 'a|b' 或 grep 'x>y' 这类常规参数。
+func HasCompoundShellSyntax(command string) bool {
+	inSingle, inDouble, escaped := false, false, false
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		if c == '\n' || c == '\r' {
+			return true
+		}
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if c == '\\' {
+			escaped = true
+			continue
+		}
+		if inDouble {
+			switch c {
+			case '"':
+				inDouble = false
+			case '`':
+				return true
+			case '$':
+				if i+1 < len(command) && command[i+1] == '(' {
+					return true
+				}
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case '|', ';', '&', '>', '<', '`':
+			return true
+		case '$':
+			if i+1 < len(command) && command[i+1] == '(' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CanAlwaysAllow 报告一次工具调用是否允许被会话级“总是允许”白名单免审批放行。
+// 对 bash 命令，凡命中风险词表或包含复合 shell 元字符的调用均不适用首词白名单。
+func CanAlwaysAllow(name, arguments string) bool {
+	if name == "bash" {
+		cmd := ArgString(arguments, "command")
+		if RiskyCommand(cmd) || HasCompoundShellSyntax(cmd) {
+			return false
+		}
+	}
+	return true
+}
+
+// RiskyCommand 报告命令是否命中风险词表。受保护文件不在这里判定：那由
+// internal/tools 的 CommandTouchesProtected 按落点识别，并在审批层按
+// RiskProtected 无条件询问，不依赖命令的字面写法。
 func RiskyCommand(command string) bool {
-	command = " " + strings.ToLower(strings.TrimSpace(command)) + " "
+	lower := strings.ToLower(strings.TrimSpace(command))
+	padded := " " + lower + " "
 	for _, word := range riskyCommands {
-		if strings.Contains(command, " "+word) || strings.HasPrefix(strings.TrimSpace(command), word) {
+		if strings.Contains(padded, " "+word) || strings.HasPrefix(lower, word) {
 			return true
 		}
 	}

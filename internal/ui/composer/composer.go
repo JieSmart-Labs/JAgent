@@ -3,6 +3,7 @@ package composer
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"jagent/internal/app"
@@ -776,6 +777,19 @@ func ContextCard(a *app.App, c *ui.Context, anchor ui.Element) {
 			ui.Box(c).FillWidth().MarginTop(10).Children(func() {
 				usageRows(c, app.ConversationUsage(a.Chat), a.CacheSilent)
 			})
+			if a.Chat != nil && len(a.Chat.Messages) >= 2 {
+				ui.Column(c).FillWidth().MarginTop(10).Gap(6).Children(func() {
+					if strings.TrimSpace(a.Chat.Summary) != "" && a.Chat.SummaryAt > 0 {
+						ui.Text(c, "已启用对话摘要（/compact clear 可清除）").
+							FontSize(kit.TextSmall).TextColor(t.TextMuted)
+					}
+					btn := kit.ConfigButton(c, "压缩对话", kit.ConfigButtonStyle(0), a.Busy)
+					if btn.Clicked() && !a.Busy {
+						a.ContextOpen = false
+						a.RunCommand("/compact", "")
+					}
+				})
+			}
 		})
 	})
 }

@@ -384,7 +384,7 @@ func TestBuiltinPluginCreatorValidationParityAndHardening(t *testing.T) {
 	if strings.Contains(string(mainBytes), "\nprocess.exit(99)") {
 		t.Fatalf("description 换行符被注入到了生成代码：\n%s", string(mainBytes))
 	}
-	agentBytes, err := os.ReadFile(filepath.Join(demoDir, "agents", "safe-demo.md"))
+	agentBytes, err := os.ReadFile(filepath.Join(demoDir, "agents", "safe-demo-agent.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

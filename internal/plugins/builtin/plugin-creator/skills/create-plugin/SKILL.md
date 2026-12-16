@@ -186,6 +186,7 @@ model: openai/gpt-4o
 **安全与预算硬约束**：
 - 单次与整条 Hook 链共享 **5 秒**总预算，超时/报错按 `allow` 放行，防止卡死界面。
 - `payload` 内长字符串自动截断至 **8KB**；`arguments` 中的敏感键（`authorization`/`api_key`/`token`/`secret`/`password` 等）及文本里的 `Authorization:`、`sk-...` 会被宿主自动替换为 `（已隐藏）`。
+- 主对话与子代理的工具调用均会触发 `PreToolUse` / `PermissionRequest` / `PostToolUse` / `PostToolUseFailure`，输入框提交（含 `@子代理`）均会触发 `UserPromptSubmit`。
 
 ---
 
@@ -237,5 +238,5 @@ model: openai/gpt-4o
 6. **安装与调试排障**：
    - 本地联调目录：`<workspace>/.jagent/plugins/<name>`（项目级，优先级最高）或 `~/.jagent/plugins/<name>`（用户级）；修改后在聊天框运行 `/plugins reload` 即可热重载。
    - 跨设备安装：双击 `.jat`、拖入 JAgent 窗口、或「设置 → 插件 → 安装插件」。
-   - 排障定位：启动环境变量设 `JAGENT_LOG_MCP_STDERR=1` 查看插件 `stderr`（日志在 `~/.jagent/logs/jagent.log`）；若进程 5 分钟内连续崩溃 3 次会熔断为 `stopped`，修复后运行 `/plugins reload` 恢复。
+   - 排障定位：启动环境变量需同时设 `JAGENT_LOG_LEVEL=2` 与 `JAGENT_LOG_MCP_STDERR=1` 才能在日志中看到插件 `stderr`（日志位于系统 `PathLogs/jagent.log`，macOS 为 `~/Library/Logs/JAgent/jagent.log`，Linux 为 `~/.local/state/jagent/logs/jagent.log` 或对应 XDG 日志目录）；若进程 5 分钟内连续崩溃 3 次会熔断为 `stopped`，修复后运行 `/plugins reload` 恢复。
    - 交付时向用户清楚说明：产出路径、安装方式、以及首次启用会涉及哪些信任确认与 `grants` 通道授权。

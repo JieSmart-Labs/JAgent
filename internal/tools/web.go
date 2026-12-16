@@ -91,15 +91,17 @@ func looksLikeHTML(text string) bool {
 }
 
 var (
-	htmlDropRe  = regexp.MustCompile(`(?is)<script\b.*?</script>|<style\b.*?</style>|<noscript\b.*?</noscript>|<svg\b.*?</svg>`)
-	htmlBreakRe = regexp.MustCompile(`(?i)</p>|<br\s*/?>|</div>|</li>|</h[1-6]>|</tr>|</table>`)
-	htmlTagRe   = regexp.MustCompile(`(?s)<[^>]*>`)
-	spaceRe     = regexp.MustCompile(`[ \t\f\v]+`)
-	blankLineRe = regexp.MustCompile(`\n{3,}`)
+	htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
+	htmlDropRe    = regexp.MustCompile(`(?is)<script\b.*?</script>|<style\b.*?</style>|<noscript\b.*?</noscript>|<svg\b.*?</svg>`)
+	htmlBreakRe   = regexp.MustCompile(`(?i)</p>|<br\s*/?>|</div>|</li>|</h[1-6]>|</tr>|</table>`)
+	htmlTagRe     = regexp.MustCompile(`(?s)<[^>]*>`)
+	spaceRe       = regexp.MustCompile(`[ \t\f\v]+`)
+	blankLineRe   = regexp.MustCompile(`\n{3,}`)
 )
 
 // htmlToText 保留文字、去掉标记：模型从页面里需要的就这些。
 func htmlToText(text string) string {
+	text = htmlCommentRe.ReplaceAllString(text, " ")
 	text = htmlDropRe.ReplaceAllString(text, " ")
 	text = htmlBreakRe.ReplaceAllString(text, "\n")
 	text = htmlTagRe.ReplaceAllString(text, " ")

@@ -165,6 +165,7 @@ func TestStreamOpenAIChatUsage(t *testing.T) {
 	sink := newEventSink()
 	req := streamTestRequest(config.ProtocolOpenAIChat, server.URL, "test-model",
 		[]chat.Message{{Role: chat.RoleUser, Text: "你好"}})
+	req.Provider.ID = "openai"
 	req.CacheKey = "conv-1"
 	if err := streamOpenAIChat(context.Background(), req, sink.emit); err != nil {
 		t.Fatal(err)
@@ -405,7 +406,13 @@ func TestStreamAnthropic(t *testing.T) {
 func TestStreamAnthropicUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
-			System   string `json:"system"`
+			System []struct {
+				Type         string `json:"type"`
+				Text         string `json:"text"`
+				CacheControl struct {
+					Type string `json:"type"`
+				} `json:"cache_control"`
+			} `json:"system"`
 			Messages []struct {
 				Role    string          `json:"role"`
 				Content json.RawMessage `json:"content"`
@@ -414,8 +421,8 @@ func TestStreamAnthropicUsage(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("payload: %v", err)
 		}
-		if payload.System != "系统" {
-			t.Errorf("system %q", payload.System)
+		if len(payload.System) != 1 || payload.System[0].Text != "系统" || payload.System[0].CacheControl.Type != "ephemeral" {
+			t.Errorf("system %+v", payload.System)
 		}
 		if len(payload.Messages) != 1 {
 			t.Fatalf("messages %+v", payload.Messages)
@@ -481,19 +488,24 @@ func TestStreamAnthropicToolUse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
 			Tools []struct {
-				Name        string         `json:"name"`
-				InputSchema map[string]any `json:"input_schema"`
+				Name         string         `json:"name"`
+				InputSchema  map[string]any `json:"input_schema"`
+				CacheControl struct {
+					Type string `json:"type"`
+				} `json:"cache_control"`
 			} `json:"tools"`
-			System string `json:"system"`
+			System []struct {
+				Text string `json:"text"`
+			} `json:"system"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("payload: %v", err)
 		}
-		if len(payload.Tools) != 1 || payload.Tools[0].Name != "grep" {
+		if len(payload.Tools) != 1 || payload.Tools[0].Name != "grep" || payload.Tools[0].CacheControl.Type != "ephemeral" {
 			t.Errorf("tools %+v", payload.Tools)
 		}
-		if payload.System != "系统" {
-			t.Errorf("system %q", payload.System)
+		if len(payload.System) != 1 || payload.System[0].Text != "系统" {
+			t.Errorf("system %+v", payload.System)
 		}
 		writeEvents(w,
 			"event: content_block_start\n"+

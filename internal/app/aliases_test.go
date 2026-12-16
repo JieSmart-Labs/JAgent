@@ -207,6 +207,7 @@ const (
 	riskExec                  = app.RiskExec
 	riskMCP                   = app.RiskMCP
 	riskNetwork               = app.RiskNetwork
+	riskProtected             = app.RiskProtected
 	riskRead                  = app.RiskRead
 	riskReadOutside           = app.RiskReadOutside
 	riskWrite                 = app.RiskWrite

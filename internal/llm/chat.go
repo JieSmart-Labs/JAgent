@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -64,6 +65,11 @@ type Request struct {
 	// CacheKey 为 OpenAI 的提示缓存路由标识会话。固定键让重复请求落到
 	// 持有缓存的服务器。
 	CacheKey string
+	// DisableCache 为一次性辅助请求（/compact、下一句预测）关闭提示缓存断点，
+	// 避免白付缓存写入溢价。
+	DisableCache bool
+	// NoThinking 显式关闭扩展思考/高强度推理，供压缩、预测与语音闲聊通道使用。
+	NoThinking bool
 }
 
 // Func 向提供商发送请求，并在回复到达时逐块交给 emit。停止按钮取消时
@@ -111,9 +117,25 @@ func streamOpenAIChat(ctx context.Context, req Request, emit func(Event)) error 
 		// 只有请求要求时，流式用量才会出现在最后一个空 choices 块里。
 		"stream_options": map[string]any{"include_usage": true},
 	}
-	if key := strings.TrimSpace(req.CacheKey); key != "" {
-		// 固定键让重复请求落到持有提示缓存的服务器。
-		payload["prompt_cache_key"] = key
+	if !req.DisableCache {
+		if key := strings.TrimSpace(req.CacheKey); key != "" && supportsOpenAIPromptCacheKey(p) {
+			// 固定键让重复请求落到持有提示缓存的服务器（仅向 OpenAI 官方端点发送，避免兼容网关报 400/422）。
+			payload["prompt_cache_key"] = key
+		}
+	}
+	if req.NoThinking && m.Output > 0 {
+		if reasoningFamily(m.ID) {
+			payload["max_completion_tokens"] = m.Output
+		} else {
+			payload["max_tokens"] = m.Output
+		}
+	}
+	if reasoningFamily(m.ID) {
+		if req.NoThinking {
+			payload["reasoning_effort"] = openAIMinEffort(m.ID)
+		} else {
+			payload["reasoning_effort"] = openAIReasoningEffort(req.Level)
+		}
 	}
 	if tools := openAIChatTools(req.Tools); len(tools) > 0 {
 		payload["tools"] = tools
@@ -232,9 +254,14 @@ func streamOpenAIResponses(ctx context.Context, req Request, emit func(Event)) e
 		"stream": true,
 		"input":  responseInputItems(req.History),
 	}
-	if key := strings.TrimSpace(req.CacheKey); key != "" {
-		// 固定键让重复请求落到持有提示缓存的服务器。
-		payload["prompt_cache_key"] = key
+	if !req.DisableCache {
+		if key := strings.TrimSpace(req.CacheKey); key != "" {
+			// 固定键让重复请求落到持有提示缓存的服务器。
+			payload["prompt_cache_key"] = key
+		}
+	}
+	if req.NoThinking && m.Output > 0 {
+		payload["max_output_tokens"] = m.Output
 	}
 	if strings.TrimSpace(req.System) != "" {
 		payload["instructions"] = req.System
@@ -243,8 +270,15 @@ func streamOpenAIResponses(ctx context.Context, req Request, emit func(Event)) e
 		payload["tools"] = tools
 	}
 	if reasoningFamily(m.ID) {
-		// 摘要用于界面展示；对不公开原始推理的模型，原文是加密的。
-		payload["reasoning"] = map[string]any{"summary": "auto"}
+		if req.NoThinking {
+			payload["reasoning"] = map[string]any{"effort": openAIMinEffort(m.ID)}
+		} else {
+			// 摘要用于界面展示；对不公开原始推理的模型，原文是加密的。
+			payload["reasoning"] = map[string]any{
+				"effort":  openAIReasoningEffort(req.Level),
+				"summary": "auto",
+			}
+		}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -405,14 +439,19 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 	if maxTokens <= 0 {
 		maxTokens = 4096
 	}
-	budget := anthropicThinkingBudget(m.ID, req.Level, maxTokens)
-	if budget > 0 && !anthropicCanThink(req.History) {
-		budget = 0
+	budget := 0
+	if !req.NoThinking {
+		budget = anthropicThinkingBudget(m.ID, req.Level, maxTokens)
+		if budget > 0 && !anthropicCanThink(req.History) {
+			budget = 0
+		}
 	}
 	logx.Infof("chat", "%s stream model=%q base=%s messages=%d max_tokens=%d thinking_budget=%d tools=%d",
 		config.ProtocolLabel(p.Protocol), m.ID, logx.SafeURL(config.ProviderBaseURL(p)), len(req.History), maxTokens, budget, len(req.Tools))
 	messages := anthropicMessages(req.History)
-	cacheAnthropicLastMessage(messages)
+	if !req.DisableCache {
+		cacheAnthropicLastMessage(messages)
+	}
 	payload := map[string]any{
 		"model":      strings.TrimSpace(m.ID),
 		"max_tokens": maxTokens,
@@ -420,9 +459,20 @@ func streamAnthropic(ctx context.Context, req Request, emit func(Event)) error {
 		"messages":   messages,
 	}
 	if strings.TrimSpace(req.System) != "" {
-		payload["system"] = req.System
+		if req.DisableCache {
+			payload["system"] = req.System
+		} else {
+			payload["system"] = []map[string]any{{
+				"type":          "text",
+				"text":          req.System,
+				"cache_control": map[string]any{"type": "ephemeral"},
+			}}
+		}
 	}
 	if tools := anthropicTools(req.Tools); len(tools) > 0 {
+		if !req.DisableCache {
+			tools[len(tools)-1]["cache_control"] = map[string]any{"type": "ephemeral"}
+		}
 		payload["tools"] = tools
 	}
 	if budget > 0 {
@@ -1001,4 +1051,38 @@ func reasoningFamily(modelID string) bool {
 		return true
 	}
 	return false
+}
+
+// supportsOpenAIPromptCacheKey 报告该提供商是否应发送 OpenAI 专属的 prompt_cache_key。
+// 第三方 OpenAI 兼容网关往往严格校验未知字段，发送该字段可能返回 HTTP 400/422。
+func supportsOpenAIPromptCacheKey(p config.Provider) bool {
+	if strings.EqualFold(strings.TrimSpace(p.ID), "openai") {
+		return true
+	}
+	u, err := url.Parse(config.ProviderBaseURL(p))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "api.openai.com" || strings.HasSuffix(host, ".openai.com")
+}
+
+// openAIMinEffort 返回一次性辅助调用（关闭思考）使用的最低 reasoning_effort。
+func openAIMinEffort(modelID string) string {
+	id := strings.ToLower(modelID)
+	if strings.Contains(id, "gpt-5") || strings.Contains(id, "gpt5") {
+		return "minimal"
+	}
+	return "low"
+}
+
+// openAIReasoningEffort 把内部推理档位映射到 OpenAI reasoning_effort。
+func openAIReasoningEffort(level int) string {
+	if level <= 0 {
+		return "low"
+	}
+	if level == 1 {
+		return "medium"
+	}
+	return "high"
 }

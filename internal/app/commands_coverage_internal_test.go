@@ -187,8 +187,8 @@ func TestStartCompactStoreFailure(t *testing.T) {
 		if len(req.Tools) != 0 {
 			t.Errorf("compact carried %d tools", len(req.Tools))
 		}
-		if req.Level != 1 {
-			t.Errorf("compact level = %d", req.Level)
+		if req.Level != 0 || !req.NoThinking || !req.DisableCache {
+			t.Errorf("compact level=%d noThinking=%v disableCache=%v", req.Level, req.NoThinking, req.DisableCache)
 		}
 		if len(req.History) != 1 || req.History[0].Role != ChatUser {
 			t.Errorf("compact history %+v", req.History)

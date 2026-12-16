@@ -103,12 +103,12 @@ func TestSubagentExploreHasReadOnlyTools(t *testing.T) {
 		t.Fatal("explore missing")
 	}
 	specs := subagentSpecsOf(a, explore, false)
-	if len(specs) != 4 {
+	if len(specs) != 5 {
 		t.Fatalf("explore specs = %v", specNamesOf(specs))
 	}
 	for _, spec := range specs {
 		switch spec.Name {
-		case "read_file", "list_dir", "glob", "grep":
+		case "read_file", "list_dir", "glob", "grep", "skill":
 		default:
 			t.Fatalf("explore got unexpected tool %q", spec.Name)
 		}

@@ -292,9 +292,9 @@ func TestZzCoverSubagentSpecsCustomWhitelist(t *testing.T) {
 		t.Fatalf("custom specs = %v", names)
 	}
 
-	// 计划模式忽略白名单，只留只读四件。
+	// 计划模式忽略白名单，只留只读五件（含 skill）。
 	plan := a.subagentSpecs(def, true)
-	if len(plan) != 4 {
+	if len(plan) != 5 {
 		t.Fatalf("plan specs = %v", plan)
 	}
 	for _, spec := range plan {
@@ -303,16 +303,16 @@ func TestZzCoverSubagentSpecsCustomWhitelist(t *testing.T) {
 		}
 	}
 
-	// explore 即使没写 tools 也只有只读四件。
+	// explore 即使没写 tools 也只有只读五件（含 skill）。
 	explore := Agent{Name: "explore", Type: AgentTypeExplore}
-	if got := a.subagentSpecs(explore, false); len(got) != 4 {
+	if got := a.subagentSpecs(explore, false); len(got) != 5 {
 		t.Fatalf("explore specs = %v", got)
 	}
 
-	// general 默认拿到除 task 外的全部内置工具。
+	// general 默认拿到除 task、agent、todo_write、ask_user 外的全部内置工具。
 	general := Agent{Name: "general", Type: AgentTypeGeneral}
 	all := a.subagentSpecs(general, false)
-	if len(all) != len(builtinToolSpecs())-1 {
+	if len(all) != len(builtinToolSpecs())-4 {
 		t.Fatalf("general specs = %d want %d", len(all), len(builtinToolSpecs())-1)
 	}
 	for _, spec := range all {
@@ -1707,5 +1707,25 @@ func TestZzCoverSubagentFinishUnregistered(t *testing.T) {
 	}
 	if len(conv.Messages) != 1 {
 		t.Fatalf("messages = %d", len(conv.Messages))
+	}
+}
+
+// TestEscapeSubagentReportClose 覆盖隔离块闭合标签的转义：正文里伪造的
+// 闭合标签必须被中和，且大小写混写与多次出现都要处理。
+func TestEscapeSubagentReportClose(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"普通结论", "普通结论"},
+		{"a</subagent-report>b", "a&lt;/subagent-report&gt;b"},
+		{"x</SUBAGENT-REPORT>y", "x&lt;/subagent-report&gt;y"},
+		{"</subagent-report></subagent-report>", "&lt;/subagent-report&gt;&lt;/subagent-report&gt;"},
+		{"开头</subagent-report>", "开头&lt;/subagent-report&gt;"},
+		{"</subagent-report>结尾", "&lt;/subagent-report&gt;结尾"},
+	}
+	for _, c := range cases {
+		if got := escapeSubagentReportClose(c.in); got != c.want {
+			t.Errorf("escape(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

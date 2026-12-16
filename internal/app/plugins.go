@@ -157,12 +157,12 @@ func (a *App) trustedPlugins() []plugins.Plugin {
 // pluginSkills 返回插件带来的技能目录，追加在应用自带技能目录之后，因此
 // 同名技能由工作区或用户目录先到先得，插件最弱。
 func (a *App) pluginSkills() []string {
-	return plugins.Skills(a.Plugins)
+	return plugins.Skills(a.trustedPlugins())
 }
 
 // pluginAgents 返回插件带来的子代理目录。
 func (a *App) pluginAgents() []string {
-	return plugins.Agents(a.Plugins)
+	return plugins.Agents(a.trustedPlugins())
 }
 
 // mergedMCPServers 返回配置里的服务器在前、插件带来的在后，并给出被跳过的
@@ -751,17 +751,20 @@ func (a *App) mergePluginSkills(namedSkills, pluginNames []string) []string {
 	seen := make(map[string]bool, len(namedSkills))
 	out := make([]string, 0, len(namedSkills)+4)
 	for _, s := range namedSkills {
-		if !seen[s] {
-			seen[s] = true
+		key := strings.ToLower(strings.TrimSpace(s))
+		if key != "" && !seen[key] {
+			seen[key] = true
 			out = append(out, s)
 		}
 	}
+	trusted := a.trustedPlugins()
 	for _, sk := range a.Skills {
-		owner, ok := plugins.NameForPath(a.Plugins, sk.Path)
-		if !ok || !want[owner] || seen[sk.Name] {
+		owner, ok := plugins.NameForPath(trusted, sk.Path)
+		key := strings.ToLower(strings.TrimSpace(sk.Name))
+		if !ok || !want[owner] || seen[key] {
 			continue
 		}
-		seen[sk.Name] = true
+		seen[key] = true
 		out = append(out, sk.Name)
 	}
 	return out
@@ -793,11 +796,27 @@ func (a *App) PluginMentionPrompt(pluginNames []string) string {
 			b.WriteString("：" + desc)
 		}
 		b.WriteString("\n")
+		if p.HasExecutable() && !a.isPluginTrusted(p) {
+			b.WriteString("  - 状态：该插件尚未获得用户信任授权，其提示、技能与工具当前均未启用，请勿调用其工具。\n")
+			continue
+		}
 		if p.Manifest.Mention.Prompt != "" {
 			b.WriteString("  - 使用要求：" + p.Manifest.Mention.Prompt + "\n")
 		}
 		if tools := a.pluginToolNamesFor(p.Name); len(tools) > 0 {
 			b.WriteString("  - 可用工具：`" + strings.Join(tools, "`、`") + "`\n")
+		} else if p.HasExecutable() {
+			b.WriteString("  - 可用工具：（当前未就绪，插件进程可能未运行或已熔断，请勿猜测调用插件工具）\n")
+		}
+		var loadedSkills []string
+		trusted := a.trustedPlugins()
+		for _, sk := range a.Skills {
+			if owner, ok := plugins.NameForPath(trusted, sk.Path); ok && owner == p.Name {
+				loadedSkills = append(loadedSkills, sk.Name)
+			}
+		}
+		if len(loadedSkills) > 0 {
+			b.WriteString("  - 已自动加载技能：`" + strings.Join(loadedSkills, "`、`") + "`（无需再调 skill 工具）\n")
 		}
 	}
 	return b.String()

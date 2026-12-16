@@ -72,17 +72,8 @@ func (a *App) Send() bool {
 		a.RunCommand(name, arg)
 		return true
 	}
-	// 开头的 @子代理名 是一次手动委派：不进入主回合，直接交给子代理跑。
-	if def, task, ok := a.parseAgentMention(text); ok {
-		a.Doc.SetText(richtext.NewText(""))
-		a.Completion = Completion{}
-		a.Attachments = nil
-		a.syncSidebarTab()
-		a.FocusComposer = true
-		return a.StartAgentFromComposer(def, task)
-	}
-	// UserPromptSubmit 在消息进入回合之前跑；deny 时消息不发出，草稿与
-	// 附件都留着，用户可以改完再发。
+	// UserPromptSubmit 在消息进入回合或 @子代理委派之前跑；deny 时消息不发出，
+	// 草稿与附件都留着，用户可以改完再发。
 	if outcome := a.runHooks(context.Background(), plugins.HookUserPromptSubmit, plugins.HookDecisionAllow, a.promptHookPayload(text)); outcome.Decision == plugins.HookDecisionDeny {
 		reason := strings.TrimSpace(outcome.Text)
 		if reason == "" {
@@ -91,6 +82,18 @@ func (a *App) Send() bool {
 		logx.Noticef("chat", "send blocked by UserPromptSubmit hook")
 		a.addLocalMessage("消息没有发出：" + reason)
 		return true
+	}
+	// 开头的 @子代理名 是一次手动委派：不进入主回合，直接交给子代理跑。
+	// 若行首是用户通过补全选中的 @插件胶囊（PluginTag），则留给主回合处理，避免被同名子代理劫持。
+	if !a.docStartsWithPluginTag() {
+		if def, task, ok := a.parseAgentMention(text); ok {
+			a.Doc.SetText(richtext.NewText(""))
+			a.Completion = Completion{}
+			a.Attachments = nil
+			a.syncSidebarTab()
+			a.FocusComposer = true
+			return a.StartAgentFromComposer(def, task)
+		}
 	}
 	a.Doc.SetText(richtext.NewText(""))
 	a.Completion = Completion{}
@@ -238,4 +241,19 @@ func (a *App) SetPermission(i int) {
 	if err := a.ChatStore.UpdatePermission(a.Chat.ID, i); err != nil {
 		a.setChatError(err)
 	}
+}
+
+// docStartsWithPluginTag 报告输入框开头非空白片段是否带有 PluginTag（用户点选的 @插件胶囊）。
+func (a *App) docStartsWithPluginTag() bool {
+	if a.Doc == nil {
+		return false
+	}
+	doc := a.Doc.Text()
+	for _, run := range doc.Runs(0, doc.Len()) {
+		if strings.TrimSpace(run.Text) == "" {
+			continue
+		}
+		return run.Attributes.Tag == PluginTag
+	}
+	return false
 }

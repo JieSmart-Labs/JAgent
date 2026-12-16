@@ -138,6 +138,10 @@ type Message struct {
 	AgentName string
 	// AgentConvID 是汇报消息对应的子代理会话，供界面跳转。
 	AgentConvID string
+	// Reminder 是宿主为该轮用户消息注入的 <system-reminder> 上下文（如 $技能、
+	// #会话引用、@插件说明）。仅随请求历史发给模型，不渲染在界面气泡中，
+	// 从而保持 req.System 跨轮恒定以命中 Prompt Cache 且次轮不失忆。
+	Reminder string
 }
 
 // Conversation 是一条会话，启动时恢复并保存在 SQLite。Workspace 是会话
@@ -148,7 +152,10 @@ type Conversation struct {
 	Title     string
 	Workspace string
 	ProjectID string
-	Archived  bool
+	// InjectedSkills 记录本会话已通过 <system-reminder> 注入过正文的技能名（小写），
+	// 避免同会话多次 $ 点名重复塞入 64KB 正文。
+	InjectedSkills map[string]bool
+	Archived       bool
 	// Permission 是这条会话最后选择的审批模式下标；切换回会话或重启后
 	// 恢复，因此每个会话各自保留自己的选择。
 	Permission int

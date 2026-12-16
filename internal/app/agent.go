@@ -47,6 +47,36 @@ type turnContext struct {
 	skills []Skill
 }
 
+type turnSnapshotKey struct{}
+
+type turnSnapshot struct {
+	planMode       bool
+	permission     int
+	conversationID string
+	epoch          int
+	msgKey         int
+	round          int
+}
+
+func withTurnSnapshot(ctx context.Context, turn turnContext, epoch, msgKey, round int) context.Context {
+	return context.WithValue(ctx, turnSnapshotKey{}, turnSnapshot{
+		planMode:       turn.planMode,
+		permission:     turn.permission,
+		conversationID: turn.conversationID,
+		epoch:          epoch,
+		msgKey:         msgKey,
+		round:          round,
+	})
+}
+
+func turnSnapshotFrom(ctx context.Context) (turnSnapshot, bool) {
+	if ctx == nil {
+		return turnSnapshot{}, false
+	}
+	snap, ok := ctx.Value(turnSnapshotKey{}).(turnSnapshot)
+	return snap, ok
+}
+
 // newTurn 捕获本轮的设置；没有配置提供商时返回 false。refs 是这一轮草稿
 // 里被 # 引用的会话，为 nil 时系统提示不带引用段。
 func (a *App) newTurn(namedSkills []string, refs []SessionRef) (turnContext, bool) {
@@ -340,8 +370,7 @@ func (a *App) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 		return
 	}
 	risk := a.ToolRiskOf(call, spec)
-	key := ApprovalKey(call)
-	needs := NeedsApproval(turn.permission, risk, spec, call) && !a.toolAlwaysAllowed(key)
+	needs := a.requiresApproval(turn.permission, risk, spec, call)
 	// PreToolUse 在审批判定之前跑：初始决策是「本来要不要问」，插件只能把
 	// 它往 ask / deny 收紧，不能把需要审批的调用改成免审批。
 	if outcome := a.runHooks(ctx, plugins.HookPreToolUse, hookInitialDecision(needs), a.toolHookPayload(call, "")); outcome.Decision != plugins.HookDecisionAllow {
@@ -388,7 +417,7 @@ func (a *App) executeToolCall(ctx context.Context, epoch, msgKey, round int, cal
 		a.onMain(func() { delete(a.ToolCancels, stopKey) })
 		cancel()
 	}()
-	res := a.executeTool(callCtx, call, turn.skills)
+	res := a.executeTool(withTurnSnapshot(callCtx, turn, epoch, msgKey, round), call, turn.skills)
 	// PostToolUse / PostToolUseFailure 在写回结果之前跑：插件给出的文本替换
 	// 结果正文，IsError 保持不变。这两个事件不能阻断已经发生的调用，因此
 	// deny / ask 只记日志，不改状态。成功与失败用不同载荷键（result / error），

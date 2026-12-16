@@ -238,6 +238,17 @@ func (a *App) openReferencedSession(id, title string) (*Conversation, error) {
 		default:
 			return nil, fmt.Errorf("标题 %q 有多条会话，改用 id 指定：%s", title, sessionIDList(matches))
 		}
+	} else {
+		allowed := false
+		for _, ref := range a.ReferableSessions() {
+			if ref.ID == id {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, fmt.Errorf("会话 %q 不在可引用列表中；先调用 session_list 查看可引用的会话", id)
+		}
 	}
 	conv, err := a.ChatStore.ConversationByID(id)
 	if err != nil {
@@ -281,6 +292,9 @@ func sessionTranscript(conv *Conversation, limit int) string {
 	}
 	b.WriteString("\n")
 	for _, m := range messages {
+		if m == nil || m.Status == ChatFailed || strings.HasPrefix(m.Source, "plugin:") {
+			continue
+		}
 		text := strings.TrimSpace(m.Text)
 		if text == "" {
 			continue

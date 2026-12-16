@@ -11,6 +11,7 @@ import (
 	"jagent/internal/chat"
 	"jagent/internal/im"
 	"jagent/internal/logx"
+	"jagent/internal/prompt"
 	"jagent/internal/textutil"
 )
 
@@ -93,13 +94,11 @@ func (b *imBridge) runTurn(in im.Inbound) {
 		if err != nil {
 			return
 		}
-		turn, ok = a.newTurn(nil, nil)
+		turn, ok = a.imTurn(conv.ID)
 		if !ok {
 			return
 		}
-		// IM 回合固定只读：不下发会改动磁盘或执行命令的工具。工具表要读
-		// 注册表与工作区，和 newTurn 一起在主线程取。
-		tools = a.imToolSpecs(true)
+		tools = turn.tools
 	})
 	if err != nil {
 		logx.Warnf("im", "%s 准备会话失败：%s", in.Account, logx.SafeError(err))
@@ -174,7 +173,7 @@ func (b *imBridge) runExchange(ctx context.Context, conv *Conversation, assistan
 			Model:    turn.model,
 			Level:    turn.level,
 			System:   turn.system,
-			History:  imHistory(conv),
+			History:  imHistory(conv, assistant),
 			Tools:    tools,
 			CacheKey: conv.ID,
 		}
@@ -212,7 +211,7 @@ func (b *imBridge) runExchange(ctx context.Context, conv *Conversation, assistan
 				a.persistSubagent(conv, assistant)
 				return
 			}
-			b.execTool(ctx, conv, assistant, round, call, tools)
+			b.execTool(ctx, conv, assistant, round, call, tools, turn.skills)
 			if ctx.Err() != nil {
 				finishIMMessage(assistant, ctx.Err())
 				a.persistSubagent(conv, assistant)
@@ -224,17 +223,52 @@ func (b *imBridge) runExchange(ctx context.Context, conv *Conversation, assistan
 	}
 }
 
-// imToolSpecs 返回消息通道可用的工具集：只保留不改动磁盘、不执行命令、
-// 不访问网络的只读工具。
-//
-// 为什么在源头就裁掉而不是靠审批拒绝：IM 里没人能点审批按钮，让模型反复
-// 调用一个必然被拒的工具，只会把回合轮次耗在撞墙上。
+// imAllowedTools 是 IM 通道允许的显式只读白名单（剔除 task/agent/fetch/session/session_list/todo_write）。
+var imAllowedTools = map[string]bool{
+	"read_file": true,
+	"list_dir":  true,
+	"glob":      true,
+	"grep":      true,
+	"skill":     true,
+}
+
+// imTurn 为外部 IM 通道构造独立的只读回合快照：固定 PermissionAsk、planMode=true、
+// Agents=nil，避免复用桌面状态导致系统提示与实际只读权限失配。
+func (a *App) imTurn(convID string) (turnContext, bool) {
+	provider, model, ok := a.selectedModel()
+	if !ok {
+		return turnContext{}, false
+	}
+	system := prompt.Build(prompt.Input{
+		Workspace:    a.WorkspaceRoot,
+		Permission:   PermissionAsk,
+		PlanMode:     true,
+		Instructions: a.Instructions,
+		Skills:       a.Skills,
+		Agents:       nil,
+		ChannelNote:  "当前对话来自外部即时消息（IM）通道：本通道严格只读，不可修改文件、不可运行命令、不可访问网络、不可委派子代理，也不可读取其它桌面会话。",
+		DisplayPath:  a.ToolDisplayPath,
+	})
+	return turnContext{
+		provider:       provider,
+		model:          model,
+		level:          a.Level,
+		permission:     PermissionAsk,
+		planMode:       true,
+		system:         system,
+		tools:          a.imToolSpecs(true),
+		conversationID: convID,
+		skills:         append([]Skill(nil), a.Skills...),
+	}, true
+}
+
+// imToolSpecs 返回消息通道可用的工具集：显式只读白名单，不改动磁盘、不执行命令、
+// 不访问网络、不委派子代理、不读取桌面历史会话。
 func (a *App) imToolSpecs(planMode bool) []ToolSpec {
-	all := a.toolSpecs(true) // planMode 已过滤掉 Mutating 工具
-	out := make([]ToolSpec, 0, len(all))
+	all := a.toolSpecs(true)
+	out := make([]ToolSpec, 0, len(imAllowedTools))
 	for _, spec := range all {
-		risk := a.ToolRiskOf(&ToolCall{Name: spec.Name}, spec)
-		if needsApprovalForIM(risk) {
+		if !imAllowedTools[spec.Name] {
 			continue
 		}
 		out = append(out, spec)
@@ -243,18 +277,14 @@ func (a *App) imToolSpecs(planMode bool) []ToolSpec {
 }
 
 // needsApprovalForIM 报告某个风险类别在消息通道里是否一律拒绝。
-// 写文件、跑命令、越界写入、插件工具都属于「必须在桌面确认」的一类。
+// 仅放行工作区内只读（RiskRead），其余（含网络访问、工作区外读取、写入、命令、插件）一律拒绝。
 func needsApprovalForIM(risk ToolRisk) bool {
-	switch risk {
-	case RiskRead, RiskNetwork:
-		return false
-	}
-	return true
+	return risk != RiskRead
 }
 
 // execTool 执行一次工具调用。只读集合里没有需要审批的工具，但仍做一次
-// 审批判定：万一将来放进危险工具，这里会拒绝而不是静默执行。
-func (b *imBridge) execTool(ctx context.Context, conv *Conversation, m *ChatMessage, round int, call *ToolCall, specs []ToolSpec) {
+// 审批判定：万一将来放进危险工具或越界路径，这里会拒绝而不是静默执行。
+func (b *imBridge) execTool(ctx context.Context, conv *Conversation, m *ChatMessage, round int, call *ToolCall, specs []ToolSpec, skills []Skill) {
 	a := b.app
 	spec, ok := specNamed(specs, call.Name)
 	if !ok {
@@ -270,7 +300,7 @@ func (b *imBridge) execTool(ctx context.Context, conv *Conversation, m *ChatMess
 		return
 	}
 	a.setSubagentCallStatus(conv, m, round, call, ToolRunning, "")
-	res := a.executeToolIn(ctx, call, specs, nil)
+	res := a.executeToolIn(ctx, call, specs, skills)
 	a.setSubagentCallResult(conv, m, round, call, res)
 }
 
@@ -287,7 +317,7 @@ func (b *imBridge) conversationFor(in im.Inbound) (*Conversation, error) {
 			return nil, err
 		}
 		for _, item := range list {
-			if item.Title == title {
+			if imTitleMatchesInbound(item.Title, in) {
 				conv, err := a.ChatStore.ConversationByID(item.ID)
 				if err != nil {
 					return nil, err
@@ -312,13 +342,30 @@ func (b *imBridge) conversationFor(in im.Inbound) (*Conversation, error) {
 	return conv, nil
 }
 
-// imConversationTitle 生成会话标题，稳定可找回。
+// imConversationTitle 生成会话标题，绑定不可伪造的 (Platform, Account, ChatID)。
 func imConversationTitle(in im.Inbound) string {
 	name := strings.TrimSpace(in.UserName)
-	if name == "" {
-		name = in.ChatID
+	chatID := strings.TrimSpace(in.ChatID)
+	if name == "" || name == chatID {
+		return fmt.Sprintf("%s · %s · [%s]", in.Platform.Label(), in.Account, chatID)
 	}
-	return fmt.Sprintf("%s · %s · %s", in.Platform.Label(), in.Account, name)
+	return fmt.Sprintf("%s · %s · %s [%s]", in.Platform.Label(), in.Account, name, chatID)
+}
+
+// imTitleMatchesInbound 按 (Platform, Account, ChatID) 匹配既有会话，防止昵称碰撞串话；
+// 对升级前尚未带 `[ChatID]` 后缀的历史会话标题，仅在无后缀时回退匹配旧格式以兼容迁移。
+func imTitleMatchesInbound(title string, in im.Inbound) bool {
+	prefix := fmt.Sprintf("%s · %s · ", in.Platform.Label(), in.Account)
+	if !strings.HasPrefix(title, prefix) {
+		return false
+	}
+	rest := strings.TrimPrefix(title, prefix)
+	chatID := strings.TrimSpace(in.ChatID)
+	if strings.HasSuffix(rest, "]") && strings.Contains(rest, "[") {
+		return strings.HasSuffix(rest, "["+chatID+"]")
+	}
+	name := strings.TrimSpace(in.UserName)
+	return rest == chatID || (name != "" && rest == name)
 }
 
 // reply 把回复发回聊天。发送失败只记日志：回合结果已经落库，界面可见。
@@ -364,19 +411,28 @@ func finishIMMessage(m *ChatMessage, err error) {
 	m.Aggregate()
 }
 
-// imHistory 把会话里的消息转成请求历史。跳过思考、工具原文与本地提示，
-// 与前台历史的口径一致。
-func imHistory(conv *Conversation) []ChatMessage {
+// imHistory 把会话里的消息转成请求历史：保留当前正在累积工具结果的 active 消息，
+// 跳过失败与 plugin:* 进度消息，截断后确保首条为 RoleUser（兼容 Anthropic）。
+func imHistory(conv *Conversation, active ...*ChatMessage) []ChatMessage {
 	if conv == nil {
 		return nil
 	}
+	var current *ChatMessage
+	if len(active) > 0 {
+		current = active[0]
+	}
 	out := make([]ChatMessage, 0, len(conv.Messages))
 	for _, m := range conv.Messages {
-		if m.Role != chat.RoleUser && m.Role != chat.RoleAssistant {
+		if m == nil || (m.Role != chat.RoleUser && m.Role != chat.RoleAssistant) {
+			continue
+		}
+		if m.Status == ChatFailed || strings.HasPrefix(m.Source, "plugin:") {
 			continue
 		}
 		if m.Status == ChatStreaming {
-			continue
+			if m != current || len(m.Parts) == 0 {
+				continue
+			}
 		}
 		if strings.TrimSpace(m.Text) == "" && len(m.Parts) == 0 {
 			continue
@@ -385,6 +441,9 @@ func imHistory(conv *Conversation) []ChatMessage {
 	}
 	if len(out) > imHistoryLimit {
 		out = out[len(out)-imHistoryLimit:]
+	}
+	for len(out) > 0 && out[0].Role != chat.RoleUser {
+		out = out[1:]
 	}
 	return out
 }

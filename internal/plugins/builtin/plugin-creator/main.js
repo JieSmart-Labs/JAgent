@@ -887,9 +887,10 @@ function scaffoldPlugin(args) {
     );
   }
   if (includeAgent) {
+    const agentName = `${name}-agent`;
     writeFile(
-      path.join("agents", `${name}.md`),
-      `---\nname: ${name}\ndescription: ${quotedDesc}\ntype: general\n---\n\n你是 ${name} 专用子代理，请按插件规范完成任务。\n`
+      path.join("agents", `${agentName}.md`),
+      `---\nname: ${agentName}\ndescription: ${quotedDesc}\ntype: general\n---\n\n你是 ${name} 专用子代理，请按插件规范完成任务。\n`
     );
   }
   if (mode === "node") {

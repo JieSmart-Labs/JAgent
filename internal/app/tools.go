@@ -40,6 +40,7 @@ const (
 	RiskNetwork      = tool.RiskNetwork
 	RiskMCP          = tool.RiskMCP
 	RiskPlugin       = tool.RiskPlugin
+	RiskProtected    = tool.RiskProtected
 )
 
 func objectSchema(props map[string]any, required ...string) map[string]any {
@@ -84,7 +85,14 @@ func (a *App) ToolSpecNamed(name string) (ToolSpec, bool) {
 
 // toolRiskOf 对调用分类，供权限模式决定是否询问。它只读取参数，因此
 // 格式错误的调用也能得到合理的风险等级。
+//
+// 受保护文件优先于其余分类：只要这次调用的落点或命令可能触及 ~/.jagent
+// 下的凭据，就一律归为 RiskProtected，由审批层无条件问一次，不随后面的
+// 路径内外与命令写法变化。
 func (a *App) ToolRiskOf(call *ToolCall, spec ToolSpec) ToolRisk {
+	if a.toolTouchesProtected(call, spec) {
+		return RiskProtected
+	}
 	switch {
 	case strings.HasPrefix(call.Name, McpToolPrefix):
 		return RiskMCP
@@ -101,7 +109,7 @@ func (a *App) ToolRiskOf(call *ToolCall, spec ToolSpec) ToolRisk {
 		return RiskWriteOutside
 	case spec.Name == "skill":
 		return RiskRead
-	case spec.Name == "task" || spec.Name == "agent" || spec.Name == "todo_write":
+	case spec.Name == "task" || spec.Name == "agent" || spec.Name == "todo_write" || spec.Name == "ask_user":
 		// 这几个工具本身不触碰机器；子代理内部的调用会各自重新判定风险。
 		return RiskRead
 	default:
@@ -112,9 +120,46 @@ func (a *App) ToolRiskOf(call *ToolCall, spec ToolSpec) ToolRisk {
 	}
 }
 
+// toolTouchesProtected 报告这次调用是否可能读写受保护文件。bash 看命令文本
+// 是否提到受保护目录，其余工具看 path 参数解析后的落点；遍历型工具（glob、
+// grep、list_dir）还看根目录是否是受保护目录的祖先——那种情况遍历会走进去。
+func (a *App) toolTouchesProtected(call *ToolCall, spec ToolSpec) bool {
+	if spec.Name == "bash" {
+		return tools.CommandTouchesProtected(ArgString(call.Arguments, "command"))
+	}
+	path := ArgString(call.Arguments, "path")
+	if strings.TrimSpace(path) == "" {
+		// 不传 path 时工具默认落在工作区根；工作区是受保护目录祖先的罕见
+		// 情形交给遍历型工具的根判断，这里按工作区根算。
+		path = "."
+	}
+	// 原始参数先判一次：模型可能写 ~/.jagent/config.json 这种带 home 简写的
+	// 路径，ResolvePath 会把它当成工作区内的相对路径，丢掉 ~ 的原意。
+	if tools.IsProtectedPath(path) {
+		return true
+	}
+	abs, _ := a.ResolveToolPath(path)
+	if spec.Name == "glob" || spec.Name == "grep" || spec.Name == "list_dir" {
+		return tools.ReachesProtected(abs)
+	}
+	return tools.IsProtectedPath(abs)
+}
+
 // NeedsApproval 是 internal/tool 审批策略的薄封装。
 func NeedsApproval(mode int, risk ToolRisk, spec ToolSpec, call *ToolCall) bool {
 	return tool.NeedsApproval(mode, risk, spec, call.Name, call.Arguments)
+}
+
+// requiresApproval 是主回合与子代理共用的最终判定：策略说要问，且没有被
+// 会话级「总是允许」记住。受保护文件的调用不参与后半段——它每次都要问。
+func (a *App) requiresApproval(mode int, risk ToolRisk, spec ToolSpec, call *ToolCall) bool {
+	if risk == RiskProtected {
+		return true
+	}
+	if !NeedsApproval(mode, risk, spec, call) {
+		return false
+	}
+	return !(tool.CanAlwaysAllow(call.Name, call.Arguments) && a.toolAlwaysAllowed(ApprovalKey(call)))
 }
 
 // ApprovalKey 是 internal/tool 审批 key 的薄封装。
@@ -161,6 +206,12 @@ func (a *App) executeTool(ctx context.Context, call *ToolCall, skills []Skill) T
 
 // TaskTool 启动一个子代理并立即返回，把会话标识写进工具卡以便界面跳转。
 func (a *App) TaskTool(call *ToolCall) ToolResult {
+	return a.taskToolWithContext(context.Background(), call)
+}
+
+// taskToolWithContext 从本轮执行上下文读取计划模式/权限快照，并在主线程
+// 同步创建子代理，避免后台读取已复位的 a.PlanMode 或并发读写 a.Subagents。
+func (a *App) taskToolWithContext(ctx context.Context, call *ToolCall) ToolResult {
 	var args struct {
 		Description string `json:"description"`
 		Prompt      string `json:"prompt"`
@@ -169,19 +220,35 @@ func (a *App) TaskTool(call *ToolCall) ToolResult {
 	if err := decodeToolArgs(call.Arguments, &args); err != nil {
 		return ToolResult{Text: err.Error(), IsError: true}
 	}
-	def := a.defaultAgent()
-	if name := strings.TrimSpace(args.Agent); name != "" {
-		found, ok := a.agentByName(name)
-		if !ok {
-			return ToolResult{Text: fmt.Sprintf("没有子代理 %q。可用：%s", name, strings.Join(agentNames(a.Agents), "、")), IsError: true}
+	var opts subagentOptions
+	if snap, ok := turnSnapshotFrom(ctx); ok {
+		opts = subagentOptions{
+			hasPlanMode:   true,
+			planMode:      snap.planMode,
+			hasPermission: true,
+			permission:    snap.permission,
+			parentID:      snap.conversationID,
 		}
-		def = found
 	}
-	convID, _, note, err := a.SpawnSubagent(def, args.Description, args.Prompt)
-	if err != nil {
-		return ToolResult{Text: err.Error(), IsError: true}
-	}
-	return ToolResult{Text: note, ChildID: convID}
+	var res ToolResult
+	a.onMainSync(func() {
+		def := a.defaultAgent()
+		if name := strings.TrimSpace(args.Agent); name != "" {
+			found, ok := a.agentByName(name)
+			if !ok {
+				res = ToolResult{Text: fmt.Sprintf("没有子代理 %q。可用：%s", name, strings.Join(agentNames(a.Agents), "、")), IsError: true}
+				return
+			}
+			def = found
+		}
+		convID, _, note, err := a.SpawnSubagentWithOptions(def, args.Description, args.Prompt, opts)
+		if err != nil {
+			res = ToolResult{Text: err.Error(), IsError: true}
+			return
+		}
+		res = ToolResult{Text: note, ChildID: convID}
+	})
+	return res
 }
 
 // AgentTool 查询或干预一个在跑的子代理。

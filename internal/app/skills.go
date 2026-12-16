@@ -96,14 +96,16 @@ func (a *App) NamedSkillsFromDoc() []string {
 	seen := make(map[string]bool)
 	add := func(raw string) {
 		name := strings.TrimSpace(strings.TrimLeft(raw, "$¥￥"))
-		if name == "" || seen[name] {
+		key := strings.ToLower(name)
+		if key == "" || seen[key] {
 			return
 		}
-		if _, ok := a.skillByName(name); !ok {
+		sk, ok := a.skillByName(name)
+		if !ok {
 			return
 		}
-		seen[name] = true
-		names = append(names, name)
+		seen[key] = true
+		names = append(names, sk.Name)
 	}
 	text := a.Doc.Text()
 	for _, run := range text.Runs(0, text.Len()) {

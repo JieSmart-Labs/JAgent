@@ -11,6 +11,7 @@ import (
 
 	"jagent/internal/chat"
 	"jagent/internal/logx"
+	"jagent/internal/prompt"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/richtext"
@@ -87,20 +88,36 @@ func (a *App) startExchange(text string, namedSkills []string, refs []SessionRef
 	user.Images = images
 	assistant := a.Chat.Add(ChatAssistant, "", ChatStreaming)
 
+	namedPlugins := a.NamedPluginsFromText(text)
+	namedSkills = a.mergePluginSkills(namedSkills, namedPlugins)
+	freshSkills := make([]string, 0, len(namedSkills))
+	if a.Chat.InjectedSkills == nil {
+		a.Chat.InjectedSkills = make(map[string]bool)
+	}
+	for _, name := range namedSkills {
+		key := strings.ToLower(strings.TrimSpace(name))
+		if key == "" || a.Chat.InjectedSkills[key] {
+			continue
+		}
+		a.Chat.InjectedSkills[key] = true
+		freshSkills = append(freshSkills, name)
+	}
+	mentionPrompt := a.PluginMentionPrompt(namedPlugins)
+	if rem := prompt.BuildTurnReminder(a.resolveSkills(freshSkills), promptSessions(refs), mentionPrompt); rem != "" {
+		user.Reminder = rem
+	}
+
 	a.ChatEpoch++
 	epoch := a.ChatEpoch
 	a.persistExchange(user, assistant)
 
-	namedPlugins := a.NamedPluginsFromText(text)
-	namedSkills = a.mergePluginSkills(namedSkills, namedPlugins)
-	turn, ok := a.newTurn(namedSkills, refs)
+	// 保持 req.System 会话内静态恒定以命中 Prompt Cache：将单轮的 $技能、#引用会话、
+	// @插件说明放进当轮用户消息的 <system-reminder> 块，同会话已注入的技能按名去重。
+	turn, ok := a.newTurn(nil, nil)
 	if !ok {
 		logx.Eventf("chat", "send conversation=%s: no provider configured", a.Chat.ID)
 		a.failAssistant(epoch, assistant, "没有可用的模型提供商。请在设置 → 模型里添加提供商和模型。")
 		return
-	}
-	if mentionPrompt := a.PluginMentionPrompt(namedPlugins); mentionPrompt != "" {
-		turn.system += mentionPrompt
 	}
 
 	history := a.RequestHistory(assistant)
@@ -343,6 +360,7 @@ func (a *App) TruncateForEdit(key int) {
 		}
 	}
 	a.Chat.Messages = a.Chat.Messages[:index]
+	chat.RebuildInjectedSkills(a.Chat)
 	a.Diffs = nil
 	a.ChatEpoch++
 }

@@ -90,8 +90,8 @@ func TestSubagentSpecsSeeRegistry(t *testing.T) {
 
 	general := Agent{Name: "general", Type: AgentTypeGeneral}
 	specs := a.subagentSpecs(general, false)
-	if len(specs) != len(tool.BuiltinSpecs())-1 {
-		t.Fatalf("general specs = %d want %d", len(specs), len(tool.BuiltinSpecs())-1)
+	if len(specs) != len(tool.BuiltinSpecs())-4 {
+		t.Fatalf("general specs = %d want %d", len(specs), len(tool.BuiltinSpecs())-4)
 	}
 	for _, spec := range specs {
 		if spec.Name == "task" {
@@ -100,8 +100,8 @@ func TestSubagentSpecsSeeRegistry(t *testing.T) {
 	}
 
 	explore := Agent{Name: "explore", Type: AgentTypeExplore}
-	if got := a.subagentSpecs(explore, false); len(got) != 4 {
-		t.Fatalf("explore specs = %d want 4", len(got))
+	if got := a.subagentSpecs(explore, false); len(got) != 5 {
+		t.Fatalf("explore specs = %d want 5", len(got))
 	}
 
 	// 白名单写 MCP 名字：MCP 管理器还没暴露工具时跳过，不报错。

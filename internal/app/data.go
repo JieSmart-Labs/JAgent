@@ -60,7 +60,7 @@ type commandInfo struct {
 
 var commandList = []commandInfo{
 	{Name: "/clear", Description: "开始新对话"},
-	{Name: "/compact", Description: "压缩上下文，保留摘要与最近消息"},
+	{Name: "/compact", Description: "压缩上下文，可附关注点（/compact <重点>）或 /compact clear 清除摘要"},
 	{Name: "/model", Description: "切换模型"},
 	{Name: "/thinking", Description: "切换推理强度"},
 	{Name: "/plan", Description: "切换计划模式"},

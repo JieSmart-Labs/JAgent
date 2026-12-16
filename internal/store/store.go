@@ -103,12 +103,13 @@ func (s *Store) migrate() error {
 		}
 	}
 	if err := s.ensureColumns("messages", map[string]string{
-		"parts":   "TEXT NOT NULL DEFAULT ''",
-		"usage":   "TEXT NOT NULL DEFAULT ''",
-		"source":  "TEXT NOT NULL DEFAULT ''",
-		"agent":   "TEXT NOT NULL DEFAULT ''",
-		"agentid": "TEXT NOT NULL DEFAULT ''",
-		"images":  "TEXT NOT NULL DEFAULT ''",
+		"parts":    "TEXT NOT NULL DEFAULT ''",
+		"usage":    "TEXT NOT NULL DEFAULT ''",
+		"source":   "TEXT NOT NULL DEFAULT ''",
+		"agent":    "TEXT NOT NULL DEFAULT ''",
+		"agentid":  "TEXT NOT NULL DEFAULT ''",
+		"images":   "TEXT NOT NULL DEFAULT ''",
+		"reminder": "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -179,11 +180,11 @@ func (s *Store) AppendExchange(conv *chat.Conversation, user, assistant *chat.Me
 				conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask},
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images, reminder) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, user),
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images, reminder) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, assistant),
 		},
 		{
@@ -216,7 +217,7 @@ func (s *Store) AppendMessage(conv *chat.Conversation, m *chat.Message) error {
 				conv.ParentID, conv.AgentName, conv.AgentType, conv.AgentTask},
 		},
 		{
-			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SQL:  `INSERT INTO messages(conversation_id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images, reminder) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			Args: messageArgs(conv.ID, m),
 		},
 		{
@@ -654,7 +655,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		AgentTask:  asString(row[13]),
 	}
 	messages, err := s.db.Query(ctx,
-		`SELECT id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images FROM messages WHERE conversation_id = ? ORDER BY id`,
+		`SELECT id, role, text, thinking, status, error, parts, usage, source, agent, agentid, created_at, images, reminder FROM messages WHERE conversation_id = ? ORDER BY id`,
 		conv.ID)
 	if err != nil {
 		return nil, fmt.Errorf("读取消息：%w", err)
@@ -672,6 +673,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 			AgentName:   asString(values[9]),
 			AgentConvID: asString(values[10]),
 			CreatedAt:   asInt64(values[11]),
+			Reminder:    asString(values[13]),
 		}
 		if raw := asString(values[6]); raw != "" {
 			if err := json.Unmarshal([]byte(raw), &m.Parts); err != nil {
@@ -704,6 +706,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 		conv.NextKey++
 		conv.Messages = append(conv.Messages, m)
 	}
+	chat.RebuildInjectedSkills(conv)
 	if interrupted {
 		if _, err := s.db.Execute(ctx,
 			`UPDATE messages SET status = 'stopped' WHERE conversation_id = ? AND status = 'streaming'`, conv.ID); err != nil {
@@ -717,7 +720,7 @@ func (s *Store) ConversationByID(id string) (*chat.Conversation, error) {
 // messageArgs 按插入列的顺序返回一条消息的值。
 func messageArgs(convID string, m *chat.Message) []any {
 	return []any{convID, string(m.Role), m.Text, m.Thinking, string(m.Status), m.Error,
-		partsJSON(m), usageJSON(m), m.Source, m.AgentName, m.AgentConvID, m.CreatedAt, imagesJSON(m)}
+		partsJSON(m), usageJSON(m), m.Source, m.AgentName, m.AgentConvID, m.CreatedAt, imagesJSON(m), m.Reminder}
 }
 
 // imagesJSON 编码消息携带的图片，没有图片或编码失败时返回空串。

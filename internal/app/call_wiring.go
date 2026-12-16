@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"jagent/internal/logx"
+	"jagent/internal/prompt"
 	"jagent/internal/sherpac"
 	"jagent/internal/voice/sherpa"
 	"jagent/internal/voice/speech"
@@ -538,20 +539,27 @@ func (a *App) runCallTalk(ctx context.Context, text string, emit func(full strin
 	// 最多 2 轮：第 1 轮可能调用 dispatch_work/stop_work，第 2 轮简短口语确认。
 	const maxCallRounds = 2
 	var lastErr error
+	callCacheKey := ""
+	if turnCtx.conversationID != "" {
+		callCacheKey = turnCtx.conversationID + ":call"
+	}
 	for round := 0; round < maxCallRounds; round++ {
 		req := StreamRequest{
-			Provider: turnCtx.provider,
-			Model:    turnCtx.model,
-			Level:    turnCtx.level,
-			System:   turnCtx.system,
-			History:  localHistory,
-			Tools:    callChatTools,
-			CacheKey: turnCtx.conversationID,
+			Provider:   turnCtx.provider,
+			Model:      turnCtx.model,
+			Level:      0,
+			NoThinking: true,
+			System:     turnCtx.system,
+			History:    localHistory,
+			Tools:      callChatTools,
+			CacheKey:   callCacheKey,
 		}
 		var calls []*ToolCall
 		var roundText strings.Builder
+		assistantRound := ChatMessage{Role: ChatAssistant, Status: ChatDone}
 		err := a.Stream(ctx, req, func(ev StreamEvent) {
-			if ev.Kind == StreamText {
+			switch ev.Kind {
+			case StreamText:
 				roundText.WriteString(ev.Text)
 				reply.WriteString(ev.Text)
 				a.onMain(func() {
@@ -568,6 +576,27 @@ func (a *App) runCallTalk(ctx context.Context, text string, emit func(full strin
 				})
 				emit(reply.String())
 				return
+			case StreamThinking:
+				if part := assistantRound.LastPart(0, PartThinking); part != nil {
+					part.Text += ev.Text
+				} else {
+					assistantRound.AppendPart(ChatPart{Kind: PartThinking, Round: 0, Text: ev.Text})
+				}
+				return
+			case StreamSignature:
+				for i := len(assistantRound.Parts) - 1; i >= 0; i-- {
+					if assistantRound.Parts[i].Kind == PartThinking {
+						assistantRound.Parts[i].Signature = ev.Text
+						break
+					}
+				}
+				return
+			case StreamRedacted:
+				assistantRound.AppendPart(ChatPart{Kind: PartThinking, Round: 0, Redacted: true, Text: ev.Text})
+				return
+			case StreamRawItem:
+				assistantRound.AppendPart(ChatPart{Kind: PartRaw, Round: 0, Raw: append(json.RawMessage(nil), ev.Raw...)})
+				return
 			}
 			calls = assembleToolCalls(calls, ev)
 		})
@@ -579,7 +608,7 @@ func (a *App) runCallTalk(ctx context.Context, text string, emit func(full strin
 			break
 		}
 		// 仅把工具调用与结果留在局部 localHistory 完成二轮口语确认，绝不污染 a.Chat。
-		assistantRound := ChatMessage{Role: ChatAssistant, Text: roundText.String(), Status: ChatDone}
+		assistantRound.Text = roundText.String()
 		if roundText.Len() > 0 {
 			assistantRound.AppendPart(ChatPart{Kind: PartText, Round: 0, Text: roundText.String()})
 		}
@@ -645,7 +674,8 @@ func (a *App) spawnCallWorkSubagent(task string) string {
 	if !ok {
 		return "没有可用的后台工作子代理定义。"
 	}
-	convID, title, _, err := a.SpawnSubagent(def, "", task)
+	const callReportNote = "\n\n[语音汇报格式要求] 你完成后结论会直接经语音合成朗读给用户：请用 2～4 句自然口语概括核心结果，不要使用 Markdown、列表、代码块、文件路径或长串标识符。"
+	convID, title, _, err := a.SpawnSubagent(def, "", strings.TrimSpace(task)+callReportNote)
 	if err != nil {
 		logx.Warnf("voice", "call dispatch_work failed: %v", logx.SafeError(err))
 		return "启动后台工作失败：" + err.Error()
@@ -678,7 +708,7 @@ func (a *App) callTurn() (turnContext, bool) {
 			provider, model = p, m
 		}
 	}
-	system := a.systemPromptWith(a.Permission, a.PlanMode, nil, nil) + callPromptSuffix
+	system := prompt.BuildCall(a.WorkspaceRoot, a.PlanMode)
 	convID := ""
 	if a.Chat != nil {
 		convID = a.Chat.ID

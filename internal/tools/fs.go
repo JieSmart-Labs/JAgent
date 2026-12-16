@@ -401,7 +401,7 @@ func WalkFiles(root string, fn func(path, rel string, entry fs.DirEntry) error) 
 		}
 		if entry.IsDir() && path != root {
 			name := entry.Name()
-			if toolSkipDirs[name] || (strings.HasPrefix(name, ".") && name != ".agents" && name != ".agent") {
+			if toolSkipDirs[name] || (strings.HasPrefix(name, ".") && name != ".agents" && name != ".agent" && name != ".jagent" && name != ".github") {
 				return filepath.SkipDir
 			}
 		}

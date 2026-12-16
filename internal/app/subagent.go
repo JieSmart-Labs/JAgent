@@ -12,9 +12,9 @@ import (
 
 	"jagent/internal/agents"
 	"jagent/internal/logx"
+	"jagent/internal/plugins"
 	"jagent/internal/prompt"
 	"jagent/internal/textutil"
-	"jagent/internal/tool"
 )
 
 // 子代理与主回合并行：主模型调用 task 后立即拿到会话标识，子代理在自己的
@@ -215,12 +215,12 @@ func (a *App) subagentSpecs(def Agent, planMode bool) []ToolSpec {
 	var names []string
 	switch {
 	case planMode || def.Type == AgentTypeExplore:
-		names = []string{"read_file", "list_dir", "glob", "grep"}
+		names = []string{"read_file", "list_dir", "glob", "grep", "skill"}
 	case len(def.Tools) > 0:
 		names = def.Tools
 	default:
 		for _, spec := range all {
-			if spec.Name != "task" {
+			if spec.Name != "task" && spec.Name != "agent" && spec.Name != "todo_write" && spec.Name != "ask_user" {
 				names = append(names, spec.Name)
 			}
 		}
@@ -228,8 +228,8 @@ func (a *App) subagentSpecs(def Agent, planMode bool) []ToolSpec {
 	out := make([]ToolSpec, 0, len(names))
 	for _, name := range names {
 		spec, ok := byName[name]
-		// task 永不下发给子代理。
-		if !ok || spec.Name == "task" {
+		// task、agent、todo_write、ask_user 永不下发给子代理。
+		if !ok || spec.Name == "task" || spec.Name == "agent" || spec.Name == "todo_write" || spec.Name == "ask_user" {
 			continue
 		}
 		if planMode && spec.Mutating {
@@ -247,12 +247,16 @@ func (a *App) subagentSystemPrompt(def Agent, permission int, planMode bool, spe
 		names = append(names, spec.Name)
 	}
 	return prompt.BuildAgent(prompt.AgentInput{
-		Name:       def.Name,
-		Workspace:  a.WorkspaceRoot,
-		Permission: permission,
-		PlanMode:   planMode,
-		Tools:      names,
-		Body:       def.Body,
+		Name:         def.Name,
+		Workspace:    a.WorkspaceRoot,
+		Permission:   permission,
+		PlanMode:     planMode,
+		ReadOnly:     def.Type == AgentTypeExplore,
+		Tools:        names,
+		Instructions: a.Instructions,
+		Skills:       a.Skills,
+		DisplayPath:  a.ToolDisplayPath,
+		Body:         def.Body,
 	})
 }
 
@@ -309,9 +313,24 @@ func (a *App) openAgentConversation(parent *Conversation, def Agent, task string
 	return conv, nil
 }
 
+// subagentOptions 允许调用方（如主回合 task 工具）透传本轮快照的 planMode/permission/parentID，
+// 避免读取已被 composer 复位的实时 a.PlanMode。
+type subagentOptions struct {
+	hasPlanMode   bool
+	planMode      bool
+	hasPermission bool
+	permission    int
+	parentID      string
+}
+
 // SpawnSubagent 启动一个子代理并在后台运行，立即返回 {会话标识, 桌面标题}
-// 以及给模型的一句话。调用方在 executeToolCall 里，因此处于视图线程。
+// 以及给模型的一句话。调用方应在视图线程上执行。
 func (a *App) SpawnSubagent(def Agent, description, task string) (convID, title, note string, err error) {
+	return a.SpawnSubagentWithOptions(def, description, task, subagentOptions{})
+}
+
+// SpawnSubagentWithOptions 使用显式快照选项启动子代理。
+func (a *App) SpawnSubagentWithOptions(def Agent, description, task string, opts subagentOptions) (convID, title, note string, err error) {
 	if strings.TrimSpace(task) == "" {
 		return "", "", "", fmt.Errorf("task 需要 prompt：子代理看不到本对话，必须带完整任务说明")
 	}
@@ -330,6 +349,16 @@ func (a *App) SpawnSubagent(def Agent, description, task string) (convID, title,
 	if err != nil {
 		return "", "", "", err
 	}
+	if opts.parentID != "" && conv.ParentID == "" {
+		conv.ParentID = opts.parentID
+	}
+	if opts.hasPermission {
+		conv.Permission = clampPermission(opts.permission)
+	}
+	planMode := a.PlanMode
+	if opts.hasPlanMode {
+		planMode = opts.planMode
+	}
 	title = strings.TrimSpace(description)
 	if title == "" {
 		title = toolTitleOf(task)
@@ -339,11 +368,11 @@ func (a *App) SpawnSubagent(def Agent, description, task string) (convID, title,
 	sub.step("已启动，正在准备")
 	a.Subagents[conv.ID] = sub
 
-	logx.Noticef("agent", "subagent start id=%s agent=%s type=%s provider=%s model=%s parent=%s",
-		conv.ID, def.Name, def.Type, DisplayProviderName(provider), model.ID, conv.ParentID)
+	logx.Noticef("agent", "subagent start id=%s agent=%s type=%s provider=%s model=%s parent=%s plan=%v",
+		conv.ID, def.Name, def.Type, DisplayProviderName(provider), model.ID, conv.ParentID, planMode)
 
-	specs := a.subagentSpecs(def, a.PlanMode)
-	system := a.subagentSystemPrompt(def, conv.Permission, a.PlanMode, specs)
+	specs := a.subagentSpecs(def, planMode)
+	system := a.subagentSystemPrompt(def, conv.Permission, planMode, specs)
 	// 技能与权限在启动时快照，运行期间切换工作区不会影响这个子代理。
 	skills := append([]Skill(nil), a.Skills...)
 	go func() {
@@ -530,6 +559,8 @@ func applySubagentEvent(m *ChatMessage, round int, ev StreamEvent) {
 				Arguments:   ev.Text,
 			}})
 		}
+	case StreamRawItem:
+		m.AppendPart(ChatPart{Kind: PartRaw, Round: round, Raw: append(json.RawMessage(nil), ev.Raw...)})
 	case StreamUsage:
 		m.Usage = m.Usage.Add(ev.Usage)
 	}
@@ -548,7 +579,27 @@ func (a *App) execSubagentTool(ctx context.Context, conv *Conversation, m *ChatM
 		return
 	}
 	risk := a.ToolRiskOf(call, spec)
-	if tool.NeedsApproval(conv.Permission, risk, spec, call.Name, call.Arguments) && !a.toolAlwaysAllowed(ApprovalKey(call)) {
+	needs := a.requiresApproval(conv.Permission, risk, spec, call)
+	if outcome := a.runHooks(ctx, plugins.HookPreToolUse, hookInitialDecision(needs), a.toolHookPayload(call, "")); outcome.Decision != plugins.HookDecisionAllow {
+		if outcome.Decision == plugins.HookDecisionDeny {
+			reason := strings.TrimSpace(outcome.Text)
+			if reason == "" {
+				reason = "插件拒绝了这个工具调用。"
+			}
+			a.setSubagentCallResult(conv, m, round, call, ToolResult{Text: reason, IsError: true})
+			return
+		}
+		needs = true
+	}
+	if needs {
+		if outcome := a.runHooks(ctx, plugins.HookPermissionRequest, plugins.HookDecisionAllow, a.toolHookPayload(call, "")); outcome.Decision == plugins.HookDecisionDeny {
+			reason := strings.TrimSpace(outcome.Text)
+			if reason == "" {
+				reason = "插件拒绝了这个工具调用。"
+			}
+			a.setSubagentCallResult(conv, m, round, call, ToolResult{Text: reason, IsError: true})
+			return
+		}
 		a.setSubagentStep(conv.ID, "等待批准："+call.Name)
 		if !a.askSubagentApproval(ctx, conv.ID, round, call, spec, risk) {
 			if ctx.Err() != nil {
@@ -561,6 +612,15 @@ func (a *App) execSubagentTool(ctx context.Context, conv *Conversation, m *ChatM
 	a.setSubagentStep(conv.ID, callStepLabel(call))
 	a.setSubagentCallStatus(conv, m, round, call, ToolRunning, "")
 	res := a.executeToolIn(ctx, call, specs, skills)
+	postEvent := plugins.HookPostToolUse
+	postPayload := a.toolHookResultPayload(call, res.Text)
+	if res.IsError {
+		postEvent = plugins.HookPostToolUseFailure
+		postPayload = a.toolHookPayload(call, res.Text)
+	}
+	if outcome := a.runHooks(ctx, postEvent, plugins.HookDecisionAllow, postPayload); outcome.Text != "" {
+		res.Text = TruncateToolText(outcome.Text)
+	}
 	a.setSubagentCallResult(conv, m, round, call, res)
 }
 
@@ -892,11 +952,14 @@ func (a *App) deliverReport(conv *Conversation, conclusion string, status Subage
 	if len(body) > subagentReportLimit {
 		body = truncateRunes(body, subagentReportLimit) + "\n…（结论过长，已截断，完整内容在子代理会话里）"
 	}
+	statusTag := "done"
 	header := fmt.Sprintf("【子代理 %s 汇报】%s\n\n", conv.AgentName, conv.AgentTask)
 	if status == SubagentFailed {
+		statusTag = "failed"
 		header = fmt.Sprintf("【子代理 %s 失败】%s\n\n", conv.AgentName, conv.AgentTask)
 	}
-	text := header + body
+	safeBody := escapeSubagentReportClose(body)
+	text := fmt.Sprintf("%s<subagent-report agent=%q status=%q>\n%s\n</subagent-report>", header, conv.AgentName, statusTag, safeBody)
 
 	var live, inCall bool
 	a.onMainSync(func() {
@@ -1261,4 +1324,26 @@ func (a *App) StartAgentFromComposer(def Agent, task string) bool {
 // ParseAgentMention 是 parseAgentMention 的导出形式，供测试与命令复用。
 func (a *App) ParseAgentMention(text string) (Agent, string, bool) {
 	return a.parseAgentMention(text)
+}
+
+// escapeSubagentReportClose 转义子代理正文中可能出现的闭合标签，防止提示注入逃逸隔离块。
+func escapeSubagentReportClose(s string) string {
+	const tag = "</subagent-report>"
+	lower := strings.ToLower(s)
+	if !strings.Contains(lower, tag) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 16)
+	for i := 0; i < len(s); {
+		idx := strings.Index(lower[i:], tag)
+		if idx < 0 {
+			b.WriteString(s[i:])
+			break
+		}
+		b.WriteString(s[i : i+idx])
+		b.WriteString("&lt;/subagent-report&gt;")
+		i += idx + len(tag)
+	}
+	return b.String()
 }

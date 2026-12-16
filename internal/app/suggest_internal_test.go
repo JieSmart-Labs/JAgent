@@ -16,6 +16,10 @@ func TestCleanSuggestion(t *testing.T) {
 		{"无法预测", ""},
 		{"（空）", ""},
 		{"...", ""},
+		{"<NONE>", ""},
+		{"none", ""},
+		{`""`, ""},
+		{"“”", ""},
 	}
 	for _, c := range cases {
 		if got := cleanSuggestion(c.in); got != c.want {
@@ -58,22 +62,21 @@ func TestSuggestionHistoryShape(t *testing.T) {
 	if !ok {
 		t.Fatal("no history")
 	}
-	if len(history) != 4 {
+	if len(history) != 1 || history[0].Role != ChatUser {
 		t.Fatalf("history %+v", history)
 	}
-	for i, m := range history {
-		want := ChatUser
-		if i%2 == 1 {
-			want = ChatAssistant
-		}
-		if m.Role != want {
-			t.Fatalf("history[%d] role %q, want %q", i, m.Role, want)
-		}
-		if m.Role == ChatAssistant && len(m.Parts) == 0 {
-			t.Fatalf("assistant history[%d] has no parts", i)
+	got := history[0].Text
+	if !strings.Contains(got, "<dialogue>") || !strings.Contains(got, "</dialogue>") {
+		t.Fatalf("dialogue wrapper missing: %q", got)
+	}
+	for _, want := range []string{"u2", "u3", "a3", "u4", "a4"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %q", want, got)
 		}
 	}
-	if !strings.Contains(history[0].Text, "u2") || !strings.Contains(history[0].Text, "u3") {
-		t.Fatalf("adjacent user turns not merged: %q", history[0].Text)
+	for _, skip := range []string{"帮助文本", "a2"} {
+		if strings.Contains(got, skip) {
+			t.Fatalf("unexpected %q in %q", skip, got)
+		}
 	}
 }

@@ -25,7 +25,7 @@ func TestPlanModeKeepsTask(t *testing.T) {
 			t.Fatalf("plan mode leaked mutating tool %q", s.Name)
 		}
 	}
-	if len(specs) != 4 {
+	if len(specs) != 5 {
 		t.Fatalf("plan-mode subagent should be read-only, got %d tools", len(specs))
 	}
 }
